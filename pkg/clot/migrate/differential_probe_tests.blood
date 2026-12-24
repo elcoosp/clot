@@ -1,0 +1,148 @@
+/// Sonde Blood du fuzz différentiel : lit un lot de cas (variables d'env `CLOT_PROBE_IN` /
+/// `CLOT_PROBE_OUT`), calcule pour chacun `model_catalog_direct` (catalogue cible), le catalogue
+/// vivant (SQLite mémoire) et le plan `diff`, puis écrit une ligne JSON par cas.
+/// Sans variables d'env, le test est un no-op.
+namespace clot.migrate
+
+priv fn pdp_esc(s: str) -> str {
+    let out: str = std.text.with_capacity(s.len() + 8u64)
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b: u8 = std.text.byte(s, i)
+        if b == 34u8 || b == 92u8 || b < 32u8 {
+            if i > start { std.text.push(mut out, s[start..i]) }
+            if b == 34u8 {
+                std.text.push(mut out, "\\\"")
+            } else if b == 92u8 {
+                std.text.push(mut out, "\\\\")
+            } else if b == 10u8 {
+                std.text.push(mut out, "\\n")
+            } else if b == 13u8 {
+                std.text.push(mut out, "\\r")
+            } else if b == 9u8 {
+                std.text.push(mut out, "\\t")
+            } else {
+                std.text.push(mut out, "\\u00")
+                std.text.push(mut out, "0")
+            }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    if s.len() > start { std.text.push(mut out, s[start..s.len()]) }
+    out
+}
+
+priv fn pdp_kind(k: clot.ProblemKind) -> str {
+    match k {
+        clot.ProblemKind.MissingInDb => "MissingInDb",
+        clot.ProblemKind.MissingInModel => "MissingInModel",
+        clot.ProblemKind.TypeChanged => "TypeChanged",
+        clot.ProblemKind.NullabilityChanged => "NullabilityChanged",
+        clot.ProblemKind.DefaultChanged => "DefaultChanged",
+        clot.ProblemKind.UniqueChanged => "UniqueChanged",
+        clot.ProblemKind.ForeignKeyChanged => "ForeignKeyChanged",
+        clot.ProblemKind.PrimaryKeyChanged => "PrimaryKeyChanged",
+        clot.ProblemKind.NeedsRewrite => "NeedsRewrite",
+    }
+}
+
+priv fn pdp_emit(mut out: str, id: str, tables: [clot.Table], live_sqls: [str]) -> bool needs { sql.Db } fails { sql.Error } {
+    let model: Catalog = model_catalog_direct(tables.clone())
+    for i in 0u64..live_sqls.len() {
+        let _ = sql.exec(live_sqls[i].clone(), [])?
+    }
+    let live: Catalog = live_catalog()?
+    let plan: clot.Plan = diff(tables.clone(), model, live, [])
+    std.text.push(mut out, "{\"id\":\"")
+    std.text.push(mut out, pdp_esc(id))
+    std.text.push(mut out, "\",\"model\":\"")
+    std.text.push(mut out, pdp_esc(canonical(model)))
+    std.text.push(mut out, "\",\"live\":\"")
+    std.text.push(mut out, pdp_esc(canonical(live)))
+    std.text.push(mut out, "\",\"steps\":[")
+    for i in 0u64..plan.steps.len() {
+        if i > 0u64 { std.text.push(mut out, ",") }
+        let s: clot.Step = plan.steps[i].clone()
+        std.text.push(mut out, "{\"sql\":\"")
+        std.text.push(mut out, pdp_esc(s.sql))
+        std.text.push(mut out, "\",\"destructive\":")
+        std.text.push(mut out, if s.destructive { "true" } else { "false" })
+        std.text.push(mut out, ",\"table\":\"")
+        std.text.push(mut out, pdp_esc(s.table))
+        std.text.push(mut out, "\"}")
+    }
+    std.text.push(mut out, "],\"problems\":[")
+    for i in 0u64..plan.problems.len() {
+        if i > 0u64 { std.text.push(mut out, ",") }
+        let p: clot.Problem = plan.problems[i].clone()
+        std.text.push(mut out, "{\"table\":\"")
+        std.text.push(mut out, pdp_esc(p.table))
+        std.text.push(mut out, "\",\"column\":\"")
+        std.text.push(mut out, pdp_esc(p.column))
+        std.text.push(mut out, "\",\"kind\":\"")
+        std.text.push(mut out, pdp_kind(p.kind))
+        std.text.push(mut out, "\",\"message\":\"")
+        std.text.push(mut out, pdp_esc(p.message))
+        std.text.push(mut out, "\"}")
+    }
+    std.text.push(mut out, "]}\n")
+    true
+}
+
+test "differential probe" {
+    provide { std.sys.Host } {
+    let has_in: bool = match std.os.env_bytes("CLOT_PROBE_IN") {
+        Option.None => false,
+        Option.Some(b) => !std.bytes.Bytes.is_empty(b),
+    }
+    if has_in {
+        let in_path: str = std.os.env("CLOT_PROBE_IN")?
+        let out_path: str = std.os.env("CLOT_PROBE_OUT")?
+        let text: str = std.sys.Fs.read_text(in_path)?
+        let lines: Vec<str> = std.text.split(text, "\n")
+        let out: str = std.text.with_capacity(1024u64 * lines.len())
+        let cur_id: str = ""
+        let model: Vec<clot.Table> = []
+        let live: Vec<str> = []
+        for li in 0u64..lines.len() {
+            let line: str = lines[li].clone()
+            if line.len() == 0u64 { continue }
+            if line.starts_with("#CASE ") {
+                if cur_id.len() > 0u64 {
+                    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+                        pdp_emit(mut out, cur_id, model.clone(), live.clone())?
+                    }
+                    assert ok
+                }
+                cur_id = std.text.trim(line[6u64..line.len()]).clone()
+                model.clear()
+                live.clear()
+                continue
+            }
+            if line.starts_with("#M ") {
+                let parts: Vec<str> = std.text.split(line[3u64..line.len()].clone(), "|")
+                assert parts.len() == 2u64
+                model.push(clot.Table { name: parts[0u64].clone(), create_sql: parts[1u64].clone() })
+                continue
+            }
+            if line.starts_with("#C ") {
+                let parts: Vec<str> = std.text.split(line[3u64..line.len()].clone(), "|")
+                assert parts.len() == 2u64
+                live.push(parts[1u64].clone())
+                continue
+            }
+        }
+        if cur_id.len() > 0u64 {
+            let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+                pdp_emit(mut out, cur_id, model.clone(), live.clone())?
+            }
+            assert ok
+        }
+        std.sys.write_text(out_path, out)?
+    } else {
+        assert !has_in
+    }
+    }
+}
