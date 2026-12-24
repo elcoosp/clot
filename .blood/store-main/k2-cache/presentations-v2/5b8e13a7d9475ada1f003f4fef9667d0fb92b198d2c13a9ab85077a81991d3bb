@@ -1,1523 +1,0 @@
-—¬ßÉÿó†ùŞ¢à’ é…ï‘•ÇÙ·˜ç…¤èéòÑµË ù¥ÍÄ™ç¿œèÂ·—ìŠÀæ‚íœ9ó²Ù…îâÏÚ¿¶…­¸¹üš	Š³µ™Òùàº¿ëÜà©•¢ÁƒßšÑ]¤ºşæúãæ p.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodĞŸ©¤ùçô‰›ƒ¨ßÎ£[ş¡ù›Ò¹¾ãgÙâ©èöÜå ÈŒnamespace bsqlite;
-priv fn fast_update_checked(mut s: Session, fast: FastUpdateChecked, lits: [u8], values: [OwnedVal]) -> bool needs { std.sys.Fs } fails { Error } {
-    if !fd_ready_session(s) { return false }
-    let .Some(cat) = s.catalog else { return false }
-    let epoch = cat.epoch
-    if epoch != s.pager.schema_epoch { return false }
-    if fast.table.raw.to_u64() >= cat.tables.len() || fast.table.raw.to_u64() >= cat.schema.tables.len() { return false }
-    let t = cat.schema.tables[fast.table.raw]
-    let rules = cat.tables[fast.table.raw]
-    let primary = cat.trees[rules.primary.raw]
-    if t.without_rowid || !(primary.kind is .Rowids) || t.generated.len() != 0 { return false }
-    let sets = fast.sets.view_of()
-    let child_tracked = fd_tracked(s.facts, fast.table, sets, false)
-    let usable = s.pager.pool.geometry.usable
-    if usable < 35 { return false }
-    let max_local = usable - 35
-    if fast.has_sec {
-        let sec = cat.trees[fast.sec_tree.raw]
-        if sec.partial is .Some || !mu_coverage_exact(cat, s.pager, s.facts, sec) { return false }
-        if tr_index_max_local(s.pager.pool.geometry) == 0 { return false }
-    }
-    let none_sets: [FastSet; 0] = []
-    let audit_tracked = fast.trig.active && fd_tracked(s.facts, fast.trig.target, none_sets, true)
-    defer {
-        if s.work.key_buf.bytes.len() != 0 { s.work.key_buf.bytes.clear() }
-        if s.work.val_buf.bytes.len() != 0 { s.work.val_buf.bytes.clear() }
-        if s.exec.decode.bytes.len() != 0 { s.exec.decode.bytes.clear() }
-    }
-    s.rules.schema_used = true
-    let .Some(key_opt) = fd_integer(fast.key, values) else { return false }
-    let before = s.pager.mutation
-    let .Some(id) = key_opt else {
-        fd_finish(mut s, epoch, before, 0)
-        return true
-    }
-    let hit = empty_rowid_hit()
-    let .Some(cticket) = tr_rowid_lookup(mut s.pager, primary, id, mut s.tree, mut hit)? else {
-        fd_finish(mut s, epoch, before, 0)
-        return true
-    }
-    if hit.has_overflow { return false }
-    let off = hit.off.to_u64()
-    let total = hit.total
-    let pslots_len = primary.slots.len()
-    let leaf = hit.leaf
-    let slot = hit.slot
-    let node = hit.node
-    let fk_vals: [Option<i64>; 4] = [.None; 4]
-    let plan: FdPlan = .Reject
-    {
-        let page = page_view(s.pager, cticket)?
-        if off > page.len() || total > page.len() - off { fail Error.Corrupt }
-        let record = page[off..(off + total)]
-        checked_record(record, total, mut s.exec.decode.left)?
-        if s.exec.decode.left.types.len() != pslots_len { return false }
-        plan = fd_splice(sets, t, rules, record, s.exec.decode.left, values, lits, max_local, true,
-                         mut s.insert.cells, mut s.insert.record.bytes)?
-        if plan is .Reject { return false }
-        let cells = s.insert.cells.view_of()
-        for ci in 0..fast.nchecks.to_u64() {
-            let ck = fast.checks[ci]
-            let .Some(vo) = fd_col_int_or_null(record, s.exec.decode.left, sets, cells, primary, ck.col, true)? else { return false }
-            if vo is .Some(v) && !fd_eval_cmp_i64(v, ck.op, ck.rhs) { return false }
-        }
-        if s.rules.foreign_keys {
-            for fi in 0..fast.nfks.to_u64() {
-                let si = fast.fks[fi].set_idx
-                match cells[si] {
-                    .Null => fk_vals[fi] = .None,
-                    .Int(pid) => fk_vals[fi] = .Some(pid),
-                    _ => return false,
-                }
-            }
-        }
-        if fast.has_sec {
-            let sec_max = tr_index_max_local(s.pager.pool.geometry)
-            let nc = fast.sec_ncols.to_u64()
-            if !fd_encode_sec_from(fast.sec_cols, nc, id, record, s.exec.decode.left, sets, cells, values, lits, t, primary,
-                                   false, sec_max, 0, mut s.work.val_buf.bytes)? { return false }
-            if !fd_encode_sec_from(fast.sec_cols, nc, id, record, s.exec.decode.left, sets, cells, values, lits, t, primary,
-                                   true, sec_max, fast.sec_unique_terms.to_u64(), mut s.work.key_buf.bytes)? { return false }
-        }
-        if fast.trig.active {
-            let at = cat.schema.tables[fast.trig.target.raw]
-            let arules = cat.tables[fast.trig.target.raw]
-            if !fd_encode_trig_rec(fast.trig, t, at, arules, id, record, s.exec.decode.left, sets, cells, values, lits,
-                                   primary, max_local, mut s.exec.decode.bytes)? { return false }
-        }
-        if child_tracked && !fd_class_row(s.facts, t, primary, fast.table, id, record, s.exec.decode.left, mut s.insert.row)? { return false }
-    }
-    let sec_changed = fast.has_sec && !mu_bytes(s.work.val_buf.bytes.view_of(), s.work.key_buf.bytes.view_of())
-    let u_land: Option<(Node, Ticket, PageId, u32)> = .None
-    if sec_changed && fast.sec_unique_terms != 0 {
-        let sec = cat.trees[fast.sec_tree.raw]
-        let (uhit, unode, uticket) = fd_find_record_fast(mut s.pager, sec, s.work.key_buf.bytes.view_of(), fast.sec_unique_terms, mut s.tree)?
-        if uhit { return false }
-        let plen = s.tree.path.len()
-        if plen != 0 && unode.kind is .IndexLeaf && s.tree.path[plen - 1].page != leaf {
-            let st = s.tree.path[plen - 1]
-            u_land = .Some((unode, uticket, st.page, st.child))
-        }
-    }
-    if s.rules.foreign_keys {
-        for fi in 0..fast.nfks.to_u64() {
-            if fk_vals[fi] is .Some(pid) {
-                let ptree = cat.trees[fast.fks[fi].parent_tree.raw]
-                let fhit = empty_rowid_hit()
-                if fd_fk_lookup_rowid(mut s.pager, ptree, pid, primary.root.raw, mut s.tree, mut fhit)? is .None { return false }
-            }
-        }
-    }
-    let was_virtual = s.pager.edits.live is .Some(lv) && lv.extent is .Virtual
-    let audit_cached: Option<RightEdge> = if fast.trig.active { fast_edge(s, fast.trig.target, epoch) } else { .None }
-    let audit_edge_ok = !was_virtual && audit_cached is .Some(ae) && ae.initial == ae.count && ae.page != leaf
-    let audit_id = 0i64
-    let seq_cache: SeqCache = .Unknown
-    let seq_fast: Option<(PageId, u64, u32, u64)> = .None
-    if fast.trig.active {
-        let at = cat.schema.tables[fast.trig.target.raw]
-        let aprim = cat.trees[cat.tables[fast.trig.target.raw].primary.raw]
-        let last_opt = match audit_cached {
-            .Some(e) => e.last,
-            .None => tr_max_rowid(mut s.pager, aprim)?,
-        }
-        if fast.trig.autoinc {
-            let .Some(si) = seq_table(cat) else { return false }
-            if si >= cat.tables.len() { return false }
-            let seq_root = cat.trees[cat.tables[si].primary.raw].root
-            let .Some(old_seq) = seq_cached(mut s.pager, cat, at.name, mut seq_cache)? else { return false }
-            let base_id = match last_opt {
-                .Some(l) => if l > old_seq.seq { l } else { old_seq.seq },
-                .None => if old_seq.seq > 0 { old_seq.seq } else { 0 },
-            }
-            if base_id == std.i64.MAX { return false }
-            audit_id = base_id + 1
-            if audit_cached is .Some(ae) && ae.page == seq_root { audit_edge_ok = false }
-            let want_serial = serial_int(audit_id)
-            if seq_cache_can_use(s.pager, cat, seq_root) && seq_cache_matches(s.pager, cat, seq_root) &&
-                s.pager.edits.seq.complete {
-                if seq_cache_find(s.pager.edits.seq, at.name) is .Some(ei) {
-                    let entry = s.pager.edits.seq.entries[ei]
-                    if entry.rowid == old_seq.rowid && entry.seq_off != 0 && entry.serial.to_u64() == want_serial {
-                        seq_fast = .Some((seq_root, ei, entry.seq_off, tr_int_width(want_serial)))
-                    }
-                }
-            }
-            if audit_edge_ok && seq_fast is .None { audit_edge_ok = false }
-        } else {
-            audit_id = match last_opt {
-                .Some(l) => if l == std.i64.MAX { return false } else { l + 1 },
-                .None => 1i64,
-            }
-        }
-        if s.exec.decode.bytes.len() > max_local { return false }
-    }
-    // All constraints, checks, FKs, unique keys, and trigger limits succeeded.
-    let live_ct = if tr_ticket_live(s.pager, cticket, leaf) { cticket } else { fetch(mut s.pager, leaf, .Current, .Seek)? }
-    let keep_free: Option<u32> = if hit.has_free { .Some(hit.free_bytes) } else { .None }
-    errdefer { if s.pager.mutation != before { s.pager.phase = .Poisoned } }
-    s.insert.mark = .None
-    if !(plan is .Spliced) {
-        s.tree.out.ops.clear()
-        s.tree.out.bytes.clear()
-        {
-            let page = page_view(s.pager, live_ct)?
-            if off > page.len() || total > page.len() - off { fail Error.Corrupt }
-            let record = page[off..(off + total)]
-            fd_emit_same(sets, s.insert.cells.view_of(), s.exec.decode.left, record, off, plan, values, lits, mut s.tree.out)?
-        }
-        if s.tree.out.ops.len() != 0 {
-            tr_maybe_materialize(mut s.pager)?
-            let w = writable_known(mut s.pager, permit_page(s.pager, leaf, .Existing)?, live_ct)?
-            let (ws, wt, wi) = (w.frame.slot, w.frame.tag, w.frame.incarnation)
-            patch_page(mut s.pager, move w, .Program(s.tree.out.ops.view_of(), s.tree.out.bytes.view_of()))?
-            if !was_virtual {
-                match tr_ticket_after_patch(s.pager, ws, wt, wi) {
-                    .Some(nt) => tr_lc_update(mut s.tree, leaf, nt, hit.has_free, hit.free_bytes, s.pager.mutation),
-                    .None => tr_lc_drop(mut s.tree, leaf, s.pager.mutation),
-                }
-            }
-        }
-    } else if s.insert.record.bytes.len() == total {
-        let diff_opt: Option<(u64, u64)> = {
-            let page = page_view(s.pager, live_ct)?
-            if off > page.len() || total > page.len() - off { fail Error.Corrupt }
-            fd_diff(page[off..(off + total)], s.insert.record.bytes.view_of())
-        }
-        if diff_opt is .Some((first, last)) {
-            let next = s.insert.record.bytes.view_of()
-            let nt = fd_replace_page(mut s.pager, leaf, live_ct, (off + first).to_u32(), next[first..(last + 1)])?
-            fd_lc_finish(mut s.tree, leaf, nt, was_virtual, keep_free, s.pager.mutation)
-        }
-    } else {
-        let payload = s.insert.record.bytes.view_of()
-        let next_t: Option<Ticket> = .None
-        if tr_local_leaf_swap(mut s.pager, primary, leaf, live_ct, node, slot,
-                              hit.begin.to_u64(), (hit.end - hit.begin).to_u64(),
-                              id, payload, mut s.tree, mut next_t)? {
-            fd_lc_finish(mut s.tree, leaf, next_t, was_virtual, .None, s.pager.mutation)
-        } else {
-            audit_edge_ok = false
-            u_land = .None
-            change_cell(mut s.pager, primary, .Replace(.Rowid(id), payload), mut s.tree)?
-        }
-    }
-    if sec_changed {
-        let sec = cat.trees[fast.sec_tree.raw]
-        let old_sec = s.work.val_buf.bytes.view_of()
-        let new_sec = s.work.key_buf.bytes.view_of()
-        let swapped_in_place = false
-        if fast.sec_unique_terms != 0u32 && old_sec.len() == new_sec.len() && old_sec.len() != 0u64 {
-            if u_land is .Some((unode, uticket, uleaf, uslot)) {
-                if uleaf != leaf && unode.kind is .IndexLeaf && tr_ticket_live(s.pager, uticket, uleaf) {
-                    if fd_find_adj_index_cell(s.pager, uticket, uleaf, unode, uslot, old_sec) is .Some(poff) {
-                        if fd_diff(old_sec, new_sec) is .Some((first, last)) {
-                            let sec_mut = s.pager.mutation
-                            let nt = fd_replace_page(mut s.pager, uleaf, uticket, (poff + first).to_u32(), new_sec[first..(last + 1u64)])?
-                            if s.tree.lc_mutation == sec_mut {
-                                fd_lc_finish(mut s.tree, uleaf, nt, was_virtual, .None, s.pager.mutation)
-                            }
-                            if audit_edge_ok && audit_cached is .Some(ae) && uleaf == ae.page {
-                                audit_edge_ok = false
-                            }
-                            swapped_in_place = true
-                        }
-                    }
-                }
-            }
-        }
-        if !swapped_in_place {
-            let rem_mut = s.pager.mutation
-            remove_certified(mut s.pager, t, sec, old_sec, mut s.tree)?
-            let rem_single = s.pager.mutation.raw == rem_mut.raw + 1 && s.tree.path.len() != 0
-            let rem_page = if rem_single { s.tree.path[s.tree.path.len() - 1].page } else { PageId { raw: 0 } }
-            if audit_edge_ok {
-                if !rem_single {
-                    audit_edge_ok = false
-                } else if audit_cached is .Some(ae) && rem_page == ae.page {
-                    audit_edge_ok = false
-                }
-            }
-            let inserted = false
-            let ileaf = PageId { raw: 0 }
-            let sec_local = false
-            if rem_single {
-                if u_land is .Some((unode, uticket, uleaf, uslot)) {
-                    if rem_page != uleaf && tr_ticket_live(s.pager, uticket, uleaf) {
-                        if tr_local_index_add(mut s.pager, sec, uleaf, uticket, unode, uslot, new_sec, mut s.tree)? {
-                            inserted = true
-                            ileaf = uleaf
-                            sec_local = true
-                        }
-                    }
-                }
-            }
-            if !inserted {
-                let terms = sec.order.len().to_u32()
-                let (ihit, inode, iticket) = tr_find_record(mut s.pager, sec, new_sec, terms, mut s.tree)?
-                if ihit || s.tree.path.len() == 0 { fail Error.Corrupt }
-                ileaf = s.tree.path[s.tree.path.len() - 1].page
-                sec_local = fd_insert_index_landed(mut s.pager, sec, inode, iticket, new_sec, mut s.tree)?
-            }
-            if audit_edge_ok {
-                if !sec_local { audit_edge_ok = false }
-                else if audit_cached is .Some(ae) && ileaf == ae.page { audit_edge_ok = false }
-            }
-        }
-    }
-    let nested = 0i64
-    if fast.trig.active {
-        let at = cat.schema.tables[fast.trig.target.raw]
-        let aprim = cat.trees[cat.tables[fast.trig.target.raw].primary.raw]
-        if fast.trig.autoinc {
-            let patched = false
-            if audit_id > 0 {
-                if seq_fast is .Some((seq_root, ei, seq_off, w)) {
-                    if seq_cache_can_use(s.pager, cat, seq_root) && seq_cache_matches(s.pager, cat, seq_root) &&
-                        s.pager.edits.seq.complete && ei < s.pager.edits.seq.entries.len() {
-                        let t_opt: Option<Ticket> = match s.pager.edits.seq.ticket {
-                            .Some(st) => if tr_ticket_live(s.pager, st, seq_root) { .Some(st) } else { .None },
-                            .None => .None,
-                        }
-                        let buf: [u8; 8] = [0u8; 8]
-                        let bits = audit_id.to_u64()
-                        for k in 0..w {
-                            buf[k] = ((bits >> ((w - 1 - k) * 8)) & 0xff).to_u8()
-                        }
-                        let seq_mut = s.pager.mutation
-                        let next_t = seq_patch_value(mut s.pager, seq_root, t_opt, seq_off, buf[0..w])?
-                        if s.tree.lc_mutation == seq_mut {
-                            fd_lc_finish(mut s.tree, seq_root, next_t, was_virtual, .None, s.pager.mutation)
-                        }
-                        s.pager.edits.seq.entries[ei].seq = audit_id
-                        s.pager.edits.seq.ticket = next_t
-                        s.pager.edits.seq.complete = true
-                        s.pager.edits.seq.root = seq_root.raw
-                        patched = true
-                    }
-                }
-            }
-            if !patched {
-                audit_edge_ok = false
-                seq_advance_cached(mut s.pager, cat, at.name, audit_id, mut seq_cache)?
-            }
-        }
-        s.insert.record.bytes.clear()
-        s.insert.record.bytes.push_bytes(s.exec.decode.bytes.view_of())
-        let edge = if audit_edge_ok {
-            if audit_cached is .Some(ae) {
-                let live_et: Option<Ticket> = match ae.ticket {
-                    .Some(et) => if tr_ticket_live(s.pager, et, ae.page) { .Some(et) } else { .None },
-                    .None => .None,
-                }
-                RightEdge { page: ae.page, initial: ae.count, count: ae.count, last: ae.last, revision: s.pager.mutation, ticket: live_et }
-            } else {
-                tr_right_lazy(mut s.pager, aprim, mut s.insert.image, mut s.tree)?
-            }
-        } else {
-            tr_right_lazy(mut s.pager, aprim, mut s.insert.image, mut s.tree)?
-        }
-        let aud_mut = s.pager.mutation
-        let next_aud = fd_append_rowid(mut s, fast.trig.target, epoch, aprim, edge, audit_id)?
-        if audit_edge_ok && s.tree.lc_mutation == aud_mut {
-            if next_aud is .Some(ne) {
-                fd_lc_finish(mut s.tree, ne.page, ne.ticket, was_virtual, .None, s.pager.mutation)
-            }
-        }
-        nested = 1i64
-    }
-    if child_tracked { fd_account(mut s.facts, fast.table, sets, s.insert.cells.view_of(), mut s.insert.row) }
-    if audit_tracked {
-        let at = cat.schema.tables[fast.trig.target.raw]
-        let aprim = cat.trees[cat.tables[fast.trig.target.raw].primary.raw]
-        let abytes = s.exec.decode.bytes.view_of()
-        checked_record(abytes, abytes.len(), mut s.exec.decode.right)?
-        if !fd_class_row(s.facts, at, aprim, fast.trig.target, audit_id, abytes, s.exec.decode.right, mut s.insert.row)? {
-            fail Error.Corrupt
-        }
-        mu_account(mut s.facts, fast.trig.target, s.insert.row, true)
-    }
-    fd_finish_nested(mut s, epoch, before, 1, nested)
-    true
-}Pùû©Ü©ÔÇ¿Á¿Ë«¦ÁÕïëDü™Ÿ—à¯“—‰Ù…Ç£§Ğ‡q ²’£‹˜(›œ­²¹˜(ÅïŠÖ	ÖçîúºŠ†	†” Š”1——   ·¾”1ÊuÍaÍ+ÍÍÍ
-Íèè
-èü2üüü
-ü———
-—±¸ÊuÄğˆÌ!ÌÌ
-ÌŞŞ
-ŞòÂˆşş
-ş‰‰
-‰—ˆ««	«µµµÌè‡Ì[ÏGÏ-ÏÏâãää€€€€•™ Ì[¬ˆ‡··	·Ïå†ã,îî÷
-÷ƒ‰” †¡¡¡¡¡Âò…ÂÅÅÎÓÚÂæÎ…ööÿ†®…†ô‰‰ Ùªª	ª´´´ÏªÏZÒFÒÒÒê.ë-ı‚‚‹‹”›¢ÏZ²Bµ.µ)ÈÈÈÈâæí²B†ôÿµƒ	¤	ƒ¸	J¸	¸		¸	Ì	6×	×	à	à		à	ò		ı	‡
-­‚
-é—
-Cš
-š
-š
-š
-š
-š
-¸
-¼
-¼
-¼
-¼
-¼
-—
-Cã
-Cæ
-æ
-æ
-æ
-æ
-æ
-„ˆˆˆˆˆã
-C¯A²²²²²²ÏÓÓÓÓÓ¯Aû¹€ûûûû‘šš€¯ººÄÓÚæÎóóóˆ¬˜¥F¯"½ÀÇÏÚáğÄ~ú¤~¥?¥>¹¹ÂËÓÓßêFô"‚…Œ”Ÿ¦µÿ|µ$¸¸ËÒµ$ŞÖ|èèèı·|‰	‰—|¨¨¨Àô{ËËØÜ{ããğÄ{ûûˆ¬{¨
-©·ızÊÖŞzàÃëëõõş“F“,““™
-™§§¯¯
-¯¼ÂÇFßÄììñö÷ı–65œ¤¯¯¯¯Ì@Ï,ÏÏÏÏÏÏñ
-ş…Ì@•¤•œœœ¦¬¯¶¾¾¾¾ÒÚà	ë¢¢¢¢Â#ÅÅ×ŞÂ#îµúúúú›ˆ›®¥¨¨¨ÌüÕÕÕáñ×SR”œœœœ°¶½ÆÆÎÜã÷Hú4úúŒ"!  §§±¸÷HÒÕÕÕÕø¥‚……	…ªò³³³³¼Ø·Ş	Şä‡‡‡•½½½ÅË
-Ñğ÷ÒÕ°æ³³ÎÇÜ)ïïïï’ƒ›››¿Ö¿ÒÂ¾Ã½Ã¼ÖÖåéíõõõõ‰–¤§ÓÚãêêêêƒŠ¿Òî¡Ú¢Ù¢ØµµÄÈÌÔÔÔÔèîõıƒ†²¸ÁÁÁååååş… î°æŸ ğ¢ ¢ 	¢ Á ÍÊ 'Ê Ê 
-Ê Ü Ü Ü 	Ü ş ‹! ‹!
-‹!–!–!–!	–!¸!Í»!¹¼!¸¼!·Ï!	Ï!Ú!İ!á!é!í!õ!õ!õ!õ!‰""–""Ç"Ğ"	ß"ß"ß"ß"÷"ş"¸!ÍŸ ğ˜#†›#r›#¬#a­#`­#_º#º#Ã#Æ#Ï#
-Ï#Û#ß#ç#ç#ç#ç#ÿ#ÿ#ÿ#$—$˜#†©$‹h»$Y»$»$Ë$IÌ$HÕ$Õ$Õ$Õ$Õ$õ$õ$õ$õ$õ$™%›gË%Õ%ßfÕ%†Ø%)Ø%ç%ç%ç%€&Œ&Î–&–&	–& & & &»&ŸØ&iØ&hğ&ğ&ù&ş&ş&ş&ş&ş&''¹'¹'Ê'Ê'Í'Ô'Û'Ê'ë'ïö'ö'ö'ö'(Å“(K“(%“(	“(›( ( (
- (¼("¼(¼(¼(¼(¼(È(È(Ï(Ú(í(gö(ö(ö(ö(‚)‚)‰)˜)3˜)¡)*§)#¨)¯)¸)¸)Á)Á)(ÅÕ%†à)ÿã)ã)ã)‚*×Œ***	*°*Ÿ³*³*³*»*ß*ïë*'ë*	ë*õ*õ*õ*õ*õ*ş*£+«®+Ğ+qÓ+]Ó+TÓ+Sê+ê+ó+ú+ÿ+ÿ+ÿ+•,•,¡,³,º,Ğ+q°*Ÿà)ÿä,Ğ_ö,8ö,ö,ö,ö,ö,™-™-	™-³-_Ù-LÜ-Ü-	Ü-ï-%ù-ü-ü-	ü-..ª.Š^¾.V¾.C¾.)¾.¿.Î.Î.ë.ë.
-ë.ù.ù.…/…/…//™/›]¨/±/ƒ]Ë/Ø/Ü\ˆ0’0¢\’0¨•0•0	•0°0‰¹0'¹0¹0
-¹0Ë0Ë0Ë0	Ë0é0Ğõ07õ0	õ0ÿ0,ÿ0(ÿ0 ÿ0
-ÿ0Š1Š1Š1	Š1µ1„Ä1vÊ1ñ1ñ12!2 Ÿ2Ÿ2¨2Ã2öÃ2¯Æ2Æ2	Æ2æ2Ô
-ö2€3Œ3“3§3“
-§3*ª3ª3°3°3
-°3Ã3Ê3§3*Ş3Ü	í3*í3%í3	í3÷3÷3÷3÷3
-÷3‚4¤4–	¹45¹44È4È4Ñ4Ö4Ö4ã4	ö4ı4‘5©Ÿ5±¥5Ì5-Ï5Ï5Ó5Ó5á5ì5ì5”6-—6—6—6¥6©6©6¾6İ6İİ6*à6à6ë6ù6€7İ6*”7”7Ÿ7Ÿ7©7·7Mº70º7º7×7×7×7â7í7í7ı7·7M‘8©£8®8Ä8öÄ8¡Ç8„Ç8VÇ8)Ù8Ù8â8ç8ô8)†9†99”9±9±9±9±9±9Ş9ùá97á9*ğ9ğ9ğ9ğ9ƒ:ƒ:¯:§»:»:»:»:»:»:Õ:í:Øğ:Zğ:2ğ:ğ:ğ:ÿ:ÿ:;;;¡;¦;$¦;¦;¦;¿;å;Jå;ğ;?ö;8÷;<…<…<”<¡<í:ØŞ9ùÄ8¡ò<?õ<"õ<†=†=š=š=ª=ò<?Ï=™Ï=Ú=à=‡>3Š>Š>>>¤>³>³>·>Õ>û>9ş>%ş>ş>ş>ş>ş>š?	¦?­?û>9’0¨@¥L@i @&¯@¯@¸@Á@É@Ú@*Ú@)ä@ä@í@ó@ı@‹A©K¨A8«A«AºAÀAÀAÙAåAÏJğA;óAóAóAóA‡BBBBB B	ğA;²B‚J²B²B²B²BÂBÌBÉÏBĞBÑBãBÕíBíBíB
-íBíBŒCŒCŒC
-ŒCŒC»C´ÆCÆCĞCĞCÙCïC€ïCFòC,òCòCøC
-øC†D†DDD
-D›D¡D¦DïCFÂD­ÏDÏDÔDÙDÚDàDôDrôDqE‡E‡E‡E‡E¡E¡E¡E¡EµE½EÂEÈEĞEÚE
-ÚEÚEùE¹üEüEüEüE
-üEüE”F–Fœ¤F"¤F!½F½FÓFŞÛFMÛFLîFîF÷F&÷F%ƒGƒGŒG’G	ŸGµGüÈG0ÉGÉGÉG×G×G×GäGäGäG…H¬…H`…H_”H”H¢H¥H>®H®H®H
-®H®HÈHÈHÈH
-ÈHÈHòH¶õHöH”I†šI*°I°I¹I½IÁIèIRùIùIJ‡J‹J‹J™J™J©J©J©JÙJ.èJèJğJöJöJöJòH¶ùE¹¾K×	ÁK$ÁKÁKÁKÁKÁKàKğKÄ¡LÒ¬L¬L¶L¶L¿LÕLÕLFØL,ØLØLŞL
-ŞLìLìLôLôL
-ôLM‡MŒMÕLF¨MB°M°MµMºM»MÁMÊMÊMÊMÊMÊMıM²€N €N¯NÿºNºNºNºNºNæNÈïN]ïN\ƒOƒOŒO’O›O›OœO¢O³O³O¸O¿O
-ÀOÇOÙOLêOêOòOøOüO‰P	”P”P”PıM²ÅPÏÓPÓPÓPÓPÓPûP™˜Q¦Qé©QÙ©QØÀQÀQÉQÒQØQáQçQ‹R‹R	‹RŸRŸR R RªR	ªRİRáRîRîRúR‘SL¢S¢SªS°S¸SÅSÌSÌSÌSíS¢ûSûS‹TTT¦T¸TM¸TLÈTÈTÑTÚTãT
-êTïTıTıTšUÍU³U³½U½U	½UÇUÇUÇUâU„ğUğUğUğUğU—VÏ¥V¥V¥V¥V¥VÌVšãVñVõñV•	ôVXôV?ôVôVôVW•W•W•W¦W¦W·W·W·WÈWÛW¡ŞW/ŞW XÎ£XT£X)£X£X¬X´X´X
-´XĞX'ßXßXèXñXYÎ‘YU‘YF¨Y¨Y±YºYÁYÈYÏYZÅ„Z1„ZŒZ•ZÔZñâZâZâZ[¶˜[e˜[d¬[¬[µ[¼[Å[Å[Æ[Í[Ş[Ş[æ[í[î[õ[š\«š\ª\\\\³\İ\Iî\î\ö\ı\]]•]•]•]š\ªá]—ä]>ä]*ä]õ]õ]’^’^›^›^Å^Å^Õ^á]—•_•_¨_ZÅYÎ XÎÛW¡ñV•	`Ò’`“`²`®À`À`À`İ`ƒİ`;İ`:ò`ò`û`ş`ƒaaa¥a»¶aA¶a'¶a¶a¶a¶aÎaÎaÎaÜaáaáaáaáaáaöa„bÜ“bT–b
-£b'£b"£b£b£b¯b¯b¯b¯b¯bÃbÔbâbôbìôbô÷b—cÃšc›c
-¼c¼cÌcécqìc0ìcìc‰d‰d•d•d³d³dÃdécqôbôõdë	„e–eÊ	¢e°eÀe 	Ğeâeşâeóåe
-‚fÅ…f/…fËfêÎf<ÎfÎfÚfãf'òfòfûf„g¥gú¨gX¨gW¿g¿gÈgÍgÔgİgägëgøgøghŸhŸhªhËhËhÓhõhõh	i¥gúËfê‚fÅâeóâi°åi	æijjjj	j¶jÛÓj=Ój<æjæjïjôjıjˆkˆk¡kğ¡k8¤k¤k¬k¬k¬k¬k¬kÁkÅkÊk¡k8êk/êkòk'òk"òkòkòkşkşkşkşkşk’lªlZªl	¶lN¶lMÑlÑlÚlßlælïlülülâi°Ÿm¸¢mÂm‡Åm
-Æm	ÒmÒmâmÿmJ‚n-‚n‚nŸnŸn¨n¨n²n²nÂnÿmJŸm¸`ÒšUÍìnÈùn‚o²‚oı…o…o	…o oŞ©o'©o©o
-©o»o»o»o	»oÙo¥åo7åo	åoïo,ïo(ïo ïo
-ïoúoúoúo	úo¥pÙ¥pÒ¨p¨p	¨pÈp®ÖpèpèpßëpëpöpŠq¯q-qÑqÖ
-Ôq´ÔqŒÔqVÔq)æqæqïqôqr)“r“rœr¡rÆrÆrÆrÆrÆrär$ärérérérérérér£sƒ	¿sÖÅsÅsÅsÅsÅs‰tEŒt%›t›t¤t¨t´t	ºtÇtõt®uøÁuÂuâuÄíuíu—v—v{ v£vÃv5ÃvÃvÇvÌv,Ìv$ÍvÎvÖv×vØvØvÜvàvåvëv«wû¹w¹w¹wâwÄïwBïwAƒxƒxŒx–xx¦x	¦xªx­xÊxÜÊx©ÍxÍxÍxÍxãx‰yPšyšy¢y¬y´yÁyÈyÈyÈyÊx©Œz,Œz!ŒzŒzŒzŒzŒzŒz¦z°zÑz!ÑzÑzÑzÑzÑzìz‹{!‹{‹{‹{‹{‹{¨{Å{%Å{Å{Å{Å{Å{Ş{Ş{ƒ|ƒ||ÑqÖ
-Šq¯èpßÔ|™×|Ø|à|ò|ò|‚}˜}G˜}F¯}¯}¸}½}½}Æ}Ô}	Ô|™¥pÒ€~€~€~€~€~¦~?¦~¦~¦~¦~Ç~Ç~Ç~Ç~Ç~î~ù~†ü~˜ı››Çåå®ë	ë˜€D›€$ª€ª€³€·€·€Â€	È€Õ€û€¤{ÙÙÈÈéé¶¶üüü–‚Å‚BÅ‚A×‚×‚à‚ë‚ë‚ë‚ÿ‚ÿ‚³ƒB³ƒAÅƒÅƒÎƒÙƒÙƒÙƒíƒíƒˆ„ö–„–„–„¯„Ï¾„G¾„FÒ„Õ„Õ„	Õ„ç„î„õ„û„…ğ…Õ‘….‘…¢…¢…¢…¢…¸…Î…‹Ñ…Ñ…ù…RŠ†Š†’†’†›†	›†¦†³†º†º†º†Î…‹…Õì†ì†õ†‚oı„‡j‡‡—‡U¦‡¦‡¯‡
-¯‡»‡Á‡Á‡Á‡Á‡ß‡ß‡ß‡„‡jó‡ö‡ˆå—ˆ'—ˆ—ˆ
-—ˆ©ˆ©ˆ©ˆ	©ˆÇˆ¬Óˆ7Óˆ	Óˆİˆ,İˆ(İˆ İˆ
-İˆèˆèˆèˆ	èˆ“‰à ‰ ‰ ‰ ‰ ‰Æ‰­Æ‰>Æ‰=Õ‰İ‰İ‰ï‰ï‰ï‰ï‰Š›Šm‘Šl‘ŠkŠŠ§Š«Š²Š²Š	²ŠÄŠÎŠÖŠÖŠÖŠÖŠïŠïŠïŠŒ‹‘‹Š›±‹=À‹À‹É‹É‹	É‹Û‹Û‹Û‹é‹ó‡ù‹1Œ‘Œ˜Œ Œ£Œ¯Œ•sfastlitsvaluescatepochtrulesprimarysetschild_trackedusable	max_localsec	none_setsaudit_trackedkey_optbeforeidhitcticketofftotal
-pslots_lenleafslotnodefk_valsplanpagerecordcellscickvovfisipidsec_maxncatarulessec_changedu_landsecuhitunodeuticketplenstfipidptreefhitlvwas_virtualaudit_cachedaeaudit_edge_okaudit_id	seq_cacheseq_fastataprimelast_optsiseq_rootold_seqlbase_idaewant_serialeientryllive_ct	keep_freepagerecordwwswtwintpagediff_optfirstlastnextntpayloadnext_tsecold_secnew_secswapped_in_placeunodeuticketuleafuslotpofffirstlastsec_mutntaerem_mut
-rem_singlerem_pageaeinsertedileaf	sec_localunodeuticketuleafuslottermsihitinodeiticketaenestedataprimpatchedseq_rooteiseq_offwstt_optbufbitskseq_mutnext_taeetlive_etedgeaud_mutnext_audneataprimabytes ²								
-
-
-
-
-
-     !!!!!!!!!!!!!!!!""""#########"$$$$$$%%%%%%%%%&&&&&&%%''''((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((())))))))****************************++,,,,,,,,,,,,,,,---------------0000000000011111111111111111111111111122222222221,,,,,,,,,,33333444444444455666666666666666663,,,,,,,,77788888888888899999999:::::::::;;<<==>>>>>>>>>>>>>>?????????????@@@AA@@@@@BBBBBBBBBBCCCCCCCCCCCCCCCCCCCCCDDDDDDDDDDDEEEFFFFFFFFEEEEEEEEGGGGGGGGGGGGGGGGGHHHHHHHGGGGIIIIIIIIIIIIIIIIIIIIIIIIIIIIJJJJJJJJKKKKKKKKKKKKKKKKKKKKKKKKKKKKIIIIIIIIIIIBBBBLLLLLLLLLBBBBBBBBBBBB>>>>>>>>>>>>>>>>MMMMMMMMNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNOOOOOOOOOOOOOOOOOOOOOOOPPPPPPPPPPPPPPPPPPPNNNNNNNNNNNNNNNNNNNNNNNNNQQQQQQQQQQQTTTTTTTTTTTTTTTTTTTTTTTTTTTUUUUUUUUUUUUTTTTTTTTNNNNNNNNNNNNNNNNVVVVVVVVVVVVVVVVVVVVVVVVVVVVWWWYYYYYYZZZZZZZZZZZZZZZZZ[[[[[[[[[[WNNNNNN\\]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]NNNNNNNNN^^^^^^______``aaaaaaaaaaaaaaaaaaaaeeeeeeeeeeeeeeeeeeeeeeeefffffhhhhiiiiiiiiiiiiiiiiijjjjjjjjjjjjjjjjjjjjjjjjkkkkkkkjjjjfeeaaaaaaaaalllllllllllllllllllllllllllmmmmmmmmmmmmmmmmnnnnnnnnnnnnnooooooonnnnpppqqrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrrrrrrrrrrwwwwwwwwwwzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzrrrrrrrrrrrrr{{{{{{{rraNNN||||||||||||||}}}}}}}}}}}}}~~~~~~~ƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒƒ„„„„„„„„„ƒ………†††‡‡‡‡ˆˆˆˆˆˆˆˆˆˆˆˆˆˆˆˆ‡‡‡‡‰‰‰‰‰‰‰‰‰‰‰‰ŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠŠƒ~~~~~~~~~~~~~~~~~~~~~~‹‹‹‹ŒŒŒŒŒŒŒŒŒŒ‹~~~~~~~~~~~~~~~~~~~~‘‘‘‘‘‘‘‘‘‘‘‘||||||||||||||||||||||||||||’’’’’’’’’’’’’““““““”””””””””””””””””””””””””””””””””””””””””””||||||||•ÿÿÿÿ 	
- !"$%')+,-./01,345,,899;<=>?@@BCDEEGGIJB>MNONQRSTNNWXYZN\N^_`abcdefghijalmnnpqrsturwxyrN|}~€‚ƒƒ…†‡‡‰~‹‹~|’“ ã-namespace bsqlite;
-/// Prepared single-row `UPDATE t SET ... WHERE rowid = k` supporting simple
-/// integer CHECKs, at most one non-partial secondary index, up to four
-/// immediate rowid parent FKs (no incoming FKs), and at most one unconditional
-/// single-INSERT AFTER UPDATE trigger into a leaf table.
-priv fn fast_update_checked_plan(cat: Catalog, m: Mutation, units: [TriggerUnit]) -> Option<FastDml> {
-    let .Table(table) = m.target else { return .None }
-    if table.raw.to_u64() >= cat.tables.len() || table.raw.to_u64() >= cat.schema.tables.len() { return .None }
-    if m.returning is .Some || m.deferred || m.query.subqueries.len() != 0 { return .None }
-    if !(m.policy is .None || m.policy == .Some(.Abort)) { return .None }
-    let t = cat.schema.tables[table.raw]
-    let rules = cat.tables[table.raw]
-    let primary = cat.trees[rules.primary.raw]
-    let ncols = t.cols.len()
-    if t.without_rowid || !(primary.kind is .Rowids) || t.generated.len() != 0 || t.autoincrement is .Some { return .None }
-    if ncols == 0 || ncols > FD_MAX_COLS { return .None }
-    if rules.strict.len() != 0 && rules.strict.len() != ncols { return .None }
-    let q = m.query
-    if m.targets.len() == 0 || m.targets.len() > FD_MAX_SETS || q.cols.len() != m.targets.len() { return .None }
-    if m.indexes.len() > 1 { return .None }
-    let .Some(key) = fd_key(q, t) else { return .None }
-    let sets: Vec<FastSet> = []
-    for i in 0..m.targets.len() {
-        let .Column(col) = m.targets[i] else { return .None }
-        if col.raw.to_u64() >= ncols || t.rowid_alias == .Some(col.raw) || t.cols[col.raw].generated { return .None }
-        for prev in 0..i {
-            if sets[prev].col == col.raw { return .None }
-        }
-        let .Some(field) = fd_field(primary, col.raw) else { return .None }
-        let .Some(rhs) = fd_rhs(q, t, primary, q.cols[i].expr) else { return .None }
-        sets.push(FastSet { col: col.raw, field, rhs })
-    }
-    let checks = [FastCheck {}; 4]
-    let nchecks = 0u8
-    for cq in rules.checks {
-        if cq.cols.len() != 1 { return .None }
-        if !fd_collect_checks(cq, cq.cols[0].expr, ncols, t.rowid_alias, mut checks, mut nchecks) { return .None }
-    }
-    for ci in 0..nchecks {
-        if t.cols[checks[ci].col].affinity is .Real { return .None }
-    }
-    let has_sec = false
-    let sec_tree = TreeId { raw: 0 }
-    let sec_unique_terms = 0u32
-    let sec_ncols = 0u8
-    let sec_cols = [0u32; 8]
-    if m.indexes.len() == 1 {
-        let sid = m.indexes[0]
-        if sid.raw.to_u64() >= cat.trees.len() { return .None }
-        let in_rules = for rs in rules.secondaries { if rs == sid { break true } } else { false }
-        if !in_rules { return .None }
-        let sec = cat.trees[sid.raw]
-        if !(sec.kind is .Secondary) || sec.partial is .Some { return .None }
-        let sslots = sec.slots.view_of()
-        if sslots.len() < 2 || sslots.len() - 1 > FD_MAX_SEC_COLS { return .None }
-        if !(sslots[sslots.len() - 1] is .Rowid) { return .None }
-        let nc = sslots.len() - 1
-        for k in 0..nc {
-            let .Column(c) = sslots[k] else { return .None }
-            if c.raw.to_u64() >= ncols { return .None }
-            sec_cols[k] = c.raw
-        }
-        let ut = match sec.unique {
-            .Terms(nt) => {
-                if nt == 0 || nt.to_u64() > nc { return .None }
-                nt
-            }
-            _ => 0u32,
-        }
-        has_sec = true
-        sec_tree = sid
-        sec_unique_terms = ut
-        sec_ncols = nc.to_u8()
-    }
-    let fks = [FastFk {}; 4]
-    let nfks = 0u8
-    let trig = FastTrigInsert {}
-    if cat.objects is .Some(objects) {
-        for r in objects.references {
-            if r.resolved is .Some(pk) && pk.table == table { return .None }
-            if r.owner == table {
-                let .Some(pk) = r.resolved else { return .None }
-                if r.timing != .Immediate || pk.table == table || pk.pairs.len() != 1 { return .None }
-                if pk.tree.raw.to_u64() >= cat.trees.len() { return .None }
-                if !(cat.trees[pk.tree.raw].kind is .Rowids) { return .None }
-                let child_col = pk.pairs[0].child.raw
-                for si in 0..sets.len() {
-                    if sets[si].col == child_col {
-                        if nfks.to_u64() >= FD_MAX_FKS { return .None }
-                        fks[nfks] = FastFk { set_idx: si.to_u8(), parent_tree: pk.tree }
-                        nfks += 1
-                    }
-                }
-            }
-        }
-        if objects.triggers.len() != 0 {
-            let .Some(obj) = (try table_object(cat, table)).ok() else { return .None }
-            let trig_count = 0u64
-            for rule in objects.triggers {
-                if !fires_for(rule, obj, .Update, m.mentioned.view_of()) { continue }
-                if rule.timing != .After || rule.guard.len() != 0 || rule.body.len() != 1 || trig_count != 0 {
-                    return .None
-                }
-                let matched_unit = for unit in units {
-                    if unit.line == rule.line {
-                        if unit.condition is .Some || unit.steps.len() != 1 { return .None }
-                        let .Some(compiled) = fd_compile_trig_insert(cat, table, t, unit.steps[0]) else { return .None }
-                        trig = move compiled
-                        break true
-                    }
-                } else { false }
-                if !matched_unit { return .None }
-                trig_count += 1
-            }
-        }
-    }
-    if nchecks == 0 && !has_sec && nfks == 0 && !trig.active { return .None }
-    .Some(.UpdateChecked(Box.new(FastUpdateChecked {
-        table, key, sets: move sets, nchecks, checks,
-        has_sec, sec_tree, sec_unique_terms, sec_ncols, sec_cols,
-        nfks, fks, trig: move trig,
-    })))
-}şçÁäî·áªïLü—¸”É‡¨èûúÈ™õê¸‹ÆÀ•õ›´RŸíŠÅ*®µÁ*ÁkÄWÄ&ÄÄ	ÄÚÚ
-Úî-îî	î„„„
-„¥Ák±W´C´"´´´Ì
-ÌÚÚÚÚÚöú±WE1‘0’’’§§§³¹ÄËE×ø'ßßß
-ßñ	ñ€Ï'ŒŒ
-Œ—	—¦©'´´	´¾¾¾Õú&áááòİ&òwõcõGõ-õõˆ‰ŠŠ¦¦¦¦»ÀÀÀÛâòwî5ñ!ñ
-ñúÿÿ‡•œî5¨J«6««««ÁÆÆÆÆÜäë¨J÷Ø$ÿÿ‹	Ä$‹	l	X	5					¡	¦	¦	¦		¦	¸	Ç	Ç	Ç	Ç	×	×		×	é	ğ	‹	lü	'ÿ	ÿ	ÿ		ÿ	‘
-•
-œ
-ü	'¨
-§#¹
-À
-Ã
-Í
-Ô
-à
-ï"ù
-€Ï"€‰ŒŒ	Œ¦è¹¹	¹ÃÍÔäªämçYç<ççççû„„„•››§§§§®®ÃÊämÚVæéù-üüü
-ü˜Ÿù-¹ÕÌÕŞŞîõ…‰–% £¬¬	¬¬³ÃÊÚ/Úä$óóüƒ”»¡¢·˜ÅÍ‚ÍÀ××ä©î&ññññ‚†î&j V¡U³··
-··¿ÈÏÏâîù€j’aœŸ±<´(´´´´»»
-»Âßæ±<ø×†¿Ÿ­µšÌÕúåíâü	ıŠÅŠ¾	 ¬›¶¶	¶ÀËüË7Î#ÎÎÎââ	âôûË7‹¼šJ¤¤İ¸»	»ÁÇ
-Í¸íÚíğ	ñüƒí“´	§§¸¸E»1»¼½½ØØØïö¸E†Á““	“¯˜¯J²6²²²ÁÆ"ÆÆÆÕÙëò¯J‚9…%†$‡‡­´‚9ÄƒÍÍÍÜæáæ¯ïòƒ‘”	”›¥¬ÀTÀ+ÃÃÃÃÕİäÀ+øøø††©§°­
-­Ôbæ/éééïôôô‚‡æ/¦Èàgààê÷÷‚¡¬¬	¸
-¸Š¾Í‚×Ø	êåõıÒˆ±ˆ¡¡¡¿çÉäÒÒåÈó@ö,öö
-ö‘‘‘¥¬ó@ÀãÃÃÃÎæ¼ö
-öˆ§û§VªBª+ªªª¶
-ÄÄÄĞÙÙÙÙëïö§V;‘'‘‘‘‘©©	©»Â;Ú=İ)Ş(ßßß	ßééé‰  Ú=¨ ú¸ ¸ ¸ ¸ ¸ Á Ş ·è ë 
-ë Œ!÷!!!!”!Ÿ!	©!ÚÃ!/Æ!Æ!Æ!×!
-ä!ë!Ã!/‹"@‹"	‹""—"4Â"Â"©"
-©"ä"	ä"ä"	ä"ì"Œ!÷Àã¶#ê¹#¹#¹#¹#Ó#ã#¼ô##ô#ù#†$‹$Ÿ$¦$º$åË$Ü$ºè$è$ù$‹%E%5%4™%Ÿ%¤%­%­%­%Æ%‹%Eá%‘ä%Yä%Fä%.ä%ä%ä%ó%ı%ı%ı%
-ı%‘&–&–&–&	–&©&®&®&
-¼&Ô&Û&á%‘ƒ'’–' ¢'¯*¾'×Á'Á'	Á'Î'	Î'Ø'½ò'Dõ'0õ'õ'õ'(((
-(¤(¨(¯(ò'DÏ(Åå(4ü()ˆ)‹)‹)
-‹)–)¡)¨)È)LÈ)È)Ï)Ô)õ)
-û)¾'×Ç*NÇ*!Ê*Ë*Ú*á*Ç*!ù*ù*
-ù*ù*
-‡+¶#êˆ«+I®+5®+%®+®+®+¹+¾+¿+Ê+	Ê+Ò+×+Ø+Ø+æ+í+«+Iù+Õÿ+Î,¾–,µØ,°-è,¹,Ï,ª-˜--	ñ,û,Ä,	É,²,»-	À-2catmunitstabletrulesprimaryncolsqkeysetsicolprevfieldrhschecksncheckscqcihas_secsec_treesec_unique_terms	sec_ncolssec_colssidrsin_rulessecsslotsnckcntutfksnfkstrigobjectsrpkpk	child_colsiobj
-trig_countruleunitcompiledmatched_unit í		
-
-
-
-
-
-
-
-
-                !!!!!!!!!!!!!!""""""""""""""##$$%%%%%&&&&''''''(((((('''''''''''))))))))))))))))))))))))))))))))))))))))))))))))))))****+++++++++++++++++++++++++++++++'&&&&&&&&&&&&&&,,---........................................///////////////////////////////0000000/111111111111&%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%2ÿÿÿÿ 	
-
-#$%&'')*&,-./. ÓFnamespace bsqlite;
-priv fn fast_upsert_unique(mut s: Session, fast: FastUpsert, plan: InsertProgram, values: [OwnedVal]) -> bool needs { std.sys.Fs } fails { Error } {
-    if !fd_ready_kind(s, fast.table, .Rowid) { return false }
-    s.rules.schema_used = true
-    let .Some(cat) = s.catalog else { return false }
-    let epoch = cat.epoch
-    let t = cat.schema.tables[fast.table.raw]
-    let rules = cat.tables[fast.table.raw]
-    let primary = cat.trees[rules.primary.raw]
-    let ncols = fast.defaults.len()
-    if t.cols.len() != ncols || ncols > FD_MAX_COLS { return false }
-    if rules.secondaries.len() != 1 || rules.secondaries[0] != fast.unique_tree { return false }
-    if rules.strict.len() != 0 && rules.strict.len() != ncols { return false }
-    let sec = cat.trees[fast.unique_tree.raw]
-    let .Terms(n_terms) = sec.unique else { return false }
-    if sec.partial is .Some || !mu_coverage_exact(cat, s.pager, s.facts, sec) { return false }
-    let usable = s.pager.pool.geometry.usable
-    let sec_max = tr_index_max_local(s.pager.pool.geometry)
-    if usable < 35 || sec_max == 0 { return false }
-    let pri_max = usable - 35
-    let args = [FastArg.Null; 32]
-    let hidden: Option<i64> = .None
-    if !fd_coerce_insert(t, plan, ncols, values, mut args, mut hidden, mut s.insert.row.vals) || hidden is .Some { return false }
-    if t.rowid_alias is .Some(ci) {
-        if !(args[ci] is .Default) { return false }
-        args[ci] = .Int(1)
-    }
-    let defaults = fast.defaults.view_of()
-    let fields = plan.tuples.fields.view_of()
-    let codes = [0u64; 32]
-    if !fd_col_codes(ncols, args, defaults, values, fields, s.insert.row.vals.view_of(), rules, mut codes) { return false }
-    if !fd_slots_within_budget(primary.slots.view_of(), ncols, codes, 6u64) ||
-        !fd_slots_within_budget(sec.slots.view_of(), ncols, codes, 6u64) { return false }
-    for k in 0..n_terms.to_u64() {
-        let .Column(c) = sec.slots[k] else { return false }
-        if codes[c.raw] == 0 { return false }
-    }
-    let before = s.pager.mutation
-    errdefer { if s.pager.mutation != before { s.pager.phase = .Poisoned } }
-    let probed: Option<(bool, Node, Ticket)> = .None
-    let tried_int = false
-    if n_terms == 1 && sec.order.len() >= 1 && sec.order[0].field == 0 {
-        if sec.slots[0] is .Column(c0) {
-            let c0_code = codes[c0.raw]
-            let flags = if sec.order[0].direction is .Desc { 2u8 } else { 0u8 }
-            if c0_code >= 1 && c0_code <= 9 && c0_code != 7 {
-                if fd_arg_int(args[c0.raw], defaults, values, fields) is .Some(.Some(ki)) {
-                    tried_int = true
-                    probed = fd_find_index_int1(mut s.pager, sec, ki, flags, mut s.tree)?
-                }
-            } else if c0_code >= 13 && c0_code < 0x80 && (c0_code & 1) == 1 && (sec.order[0].coll is .Binary) {
-                if args[c0.raw] is .Slot(si) {
-                    if values[si] is .Text(tb) {
-                        tried_int = true
-                        probed = fd_find_index_text1(mut s.pager, sec, tb.view_of(), flags, mut s.tree)?
-                    }
-                }
-            }
-        }
-    }
-    let (hit, snode, sticket) = match probed {
-        .Some(found) => found,
-        .None => {
-            let prefix = sec.slots.view_of()[0..n_terms.to_u64()]
-            if !fd_encode_slots(prefix, ncols, args, codes, 0, 0, defaults, values, fields, s.insert.row.vals.view_of(), sec_max, mut s.work.key_buf.bytes) {
-                return false
-            }
-            if tried_int {
-                tr_find_record(mut s.pager, sec, s.work.key_buf.bytes.view_of(), n_terms, mut s.tree)?
-            } else {
-                fd_find_record_fast_inner(mut s.pager, sec, s.work.key_buf.bytes.view_of(), n_terms, true, mut s.tree)?
-            }
-        }
-    }
-    if hit {
-        if s.tree.path.len() == 0 { fail Error.Corrupt }
-        let top = s.tree.path[s.tree.path.len() - 1]
-        let (_, sdata) = tr_cell_view(s.pager, sticket, top.page, snode, top.child)?
-        let .Some(sd) = sdata else { fail Error.Corrupt }
-        if sd.first is .Some || sd.total > MAX_BUFFERED_RECORD { return false }
-        let victim_id = {
-            let spage = page_view(s.pager, sticket)?
-            let soff = sd.off.to_u64()
-            let slen = sd.local.to_u64()
-            if soff > spage.len || slen > spage.len - soff { fail Error.Corrupt }
-            fd_sec_trailing_rowid(spage[soff..soff + slen], sec.slots.len(), mut s.exec.decode.right)?
-        }
-        let rhit = empty_rowid_hit()
-        let .Some(rticket) = tr_rowid_lookup(mut s.pager, primary, victim_id, mut s.tree, mut rhit)? else {
-            fail Error.Corrupt
-        }
-        // Ordinary upsert_unique_hit / mu_unique_hit resolves the primary row before
-        // returning .Ignore for DO NOTHING; delegate overflowed or >64 MiB victims.
-        if rhit.has_overflow || rhit.total > MAX_BUFFERED_RECORD { return false }
-        match fast.action {
-            .Nothing => {
-                s.pager.err_ext = 0
-                fd_finish(mut s, epoch, before, 0)
-                return true
-            }
-            .Assign(sets) => {
-                if fast.has_do_update_ops && !fd_upsert_within_arena(plan, values) { return false }
-                let was_virtual = s.pager.edits.live is .Some(lv) && lv.extent is .Virtual
-                let cached_edge = fast_edge(s, fast.table, epoch)
-                let res = fd_upsert_patch_rowid(mut s, fast.table, t, rules, primary, sets.view_of(), victim_id,
-                                                rhit, rticket, args, defaults, values, fields)?
-                if res is .Reject { return false }
-                if s.pager.mutation != before {
-                    s.insert.mark = .None
-                    if (res is .Applied) && !was_virtual {
-                        if cached_edge is .Some(edge) { fd_keep_edge(mut s, fast.table, epoch, edge, rhit.leaf, before) }
-                    }
-                }
-                fd_finish(mut s, epoch, before, 1)
-                return true
-            }
-        }
-    }
-    if !fd_slots_fit(primary.slots.view_of(), ncols, codes, 6, pri_max) { return false }
-    if !(snode.kind is .IndexLeaf) || s.tree.path.len() == 0 { fail Error.Corrupt }
-    let sleaf = s.tree.path[s.tree.path.len() - 1].page
-    let cached_edge = fast_edge(s, fast.table, epoch)
-    let last_opt = match cached_edge {
-        .Some(e) => e.last,
-        .None => tr_max_rowid(mut s.pager, primary)?,
-    }
-    let new_id = match last_opt {
-        .Some(last) => if last == std.i64.MAX { return false } else { last + 1 },
-        .None => 1i64,
-    }
-    let rowid_code = serial_int(new_id)
-    if t.rowid_alias is .Some(ci) { args[ci] = .Int(new_id); codes[ci] = rowid_code }
-    if !fd_encode_slots(sec.slots.view_of(), ncols, args, codes, new_id, rowid_code,
-                        defaults, values, fields, s.insert.row.vals.view_of(), sec_max, mut s.work.key_buf.bytes) {
-        return false
-    }
-    if !fd_encode_slots(primary.slots.view_of(), ncols, args, codes, new_id, rowid_code,
-                        defaults, values, fields, s.insert.row.vals.view_of(), pri_max, mut s.insert.record.bytes) {
-        return false
-    }
-    let live_sticket = if cached_edge is .None && !tr_ticket_live(s.pager, sticket, sleaf) {
-        fetch(mut s.pager, sleaf, .Current, .Seek)?
-    } else { sticket }
-    let was_virtual = s.pager.edits.live is .Some(lv) && lv.extent is .Virtual
-    let lc_hot = !was_virtual && s.tree.lc_gen != 0 && s.tree.lc_mutation == before
-    s.insert.mark = .None
-    let sec_nt: Option<Ticket> = .None
-    let sec_local = fd_insert_index_landed_next(mut s.pager, sec, snode, live_sticket, s.work.key_buf.bytes.view_of(), mut s.tree, mut sec_nt)?
-    let edge = if cached_edge is .Some(e) && sec_local && !was_virtual && sleaf != e.page && e.initial == e.count {
-        let live_et: Option<Ticket> = match e.ticket {
-            .Some(et) => if tr_ticket_live(s.pager, et, e.page) { .Some(et) } else { .None },
-            .None => .None,
-        }
-        RightEdge { page: e.page, initial: e.count, count: e.count, last: e.last, revision: s.pager.mutation, ticket: live_et }
-    } else {
-        tr_right_lazy(mut s.pager, primary, mut s.insert.image, mut s.tree)?
-    }
-    let next_edge = fd_append_rowid(mut s, fast.table, epoch, primary, edge, new_id)?
-    if lc_hot && sec_local {
-        if next_edge is .Some(ne) {
-            match sec_nt {
-                .Some(st) => tr_lc_update(mut s.tree, sleaf, st, false, 0, s.pager.mutation),
-                .None => tr_lc_drop(mut s.tree, sleaf, s.pager.mutation),
-            }
-            match ne.ticket {
-                .Some(nt) => tr_lc_update(mut s.tree, ne.page, nt, false, 0, s.pager.mutation),
-                .None => tr_lc_drop(mut s.tree, ne.page, s.pager.mutation),
-            }
-        }
-    }
-    fd_finish_rowid_insert(mut s, fast.table, epoch, before, ncols, new_id, args, defaults, values, fields)
-    true
-}ï&¿Æ“Ç¾©ñ5–ù¾Ã€Áå®„Š©Š™¤°ÓÊ„â°·ÑÌl ¯“­E™9œ%$«®
-®ºÄË™9××××íöÉD‡	‡˜Ÿ«”D·	·ÅúCÍ!ÍÍ
-Íßß
-ßóÌCÿÿ
-ÿŠŠ
-Š¡C¬¬	¬¶¶¶ÍòBÙÙÙñÎBñ@ô,ôôôô„•£ªñ@¶\¹H¹¹¹¹ÔÙ(ÙÙÙëññ„‹¶\—Jš6šššš°µµµµËÓÚ—JæÙ@ğğ	ğúúú”«@ª
-ª¼ÃÏğ?ÏZÒFÒÒÒê.ë-ı‚‚‹‹”›¢ÏZ®‘?»»»»»Üã>ê)ıııı˜§>˜/›››¤ªªµ¹À˜/Ìó=ÚÚãêÕ=õöŒ	³=¦	°	=°	}³	i³	V´	UÅ	È	Î	Õ	á	ë	÷	÷	÷	÷	
-
-Ÿ
-¦
-°	}²
-tµ
-µ
-µ
-Ğ
-VÚ
-+İ
-Ş
-ß
-ß
-ä
-÷
-ş
-Ú
-+“™²
-t«”;ºººÖé:ãããã„»:
-‘Ÿ :Ÿw¢c£b°·½ÇÏ×××××ôÿˆŸw›¤DŸC¶¶¶ÏÖİî@ï?††	†›¢©±¸›¤ÄÍĞĞëfüü	ü†—§%ªªª°°º¾Å§%×è6äääùÆ6„;‡‡‡‡›¤¤¤¤´	„;Æù5ñûÄ5‹•ª5•¸˜?˜$˜˜£¨¨¨	¨»ÀÀÀÀ	ÀÊÖâåååå	åï·££·Ã7ÆÆÆÆ	ÆĞèõ‡¶Š,ŠŠŠ•šš¥ªªµÉÜÌFÌ2××ÜÜåï÷“’©©	µÎEÎ×<×;îî÷ü€‹‹ÉÜ¹„¼W¼5¼¼¼ÇÍÍ×ßßàêğõööö	ö€¦‰©©©®®ÙÄÜÜ
-Üãô©	š·P·ÀGÀFØØáææôÿÿÙÄ¦‰¹„âå•¸Òí-îøô•»¤È(ÈÈ	ÈÜßßıâı¼€Œ‹‘™ ¦­°³½ÅÍÍÍÍÍê÷÷÷÷Ÿ¦ı¼ÆÉ	åVåUøø†††††¦³³ágáfÿÿˆ­¶ÀÀëÔ(ëíîòæü0ÿÿÿÿÿ”˜ü0µ¢¿"¿¿¿ËËËËËßêíû;û:ˆˆ‘šš¤«	«¿˜ÏÜáùŞùGü3üüü‘ ‘ ‘ œ ² ¹ ùGÉ ç ºó ó ı ı †!œ!…§!§!§!Ã!ŞÎ!Î!Î!ì!µì!Eï!+ï!ï!ö!	ö!ƒ"ƒ"Š"Š"	Š"–""¢"ì!E¾"Z¾"YÔ"Ô"Ú"à"à"ç"î"î"	î"ƒ#ƒ#ƒ#ƒ#«#¬¶#Ğ#‡å#Gå#Fù#ù#‚$‹$	š$š$¦$À$Å$&Ç	&I“&5“&“&¨& ¨&
-¨&µ&Ë&Ò&&Iâ&ğè&è&'‚ ' ' ' '²'Ä'"Ò'Õ'Ü'ä'÷'ş'®(šÀ(SÃ(?Ã(Ã(İ(%Ş($õ(û(…)Œ)À(S¤)£¶)8¶)¶)¶)¶)¶)Ù)Ù)	Ù)ÿ)È‘*›**
-*ª*Á*†Ë*¶Ë*µå*è*
-è*ô*÷*ş*‡+‡+—+	Ò+Ø+á+ç+ñ+ù+’,µ’,"•,•,¦,­,’,"Å,¦È,È,È,È,Ü,ã,ˆù,ù,ù,ù,‰-£-¶¦-!¦-§-»-¼-â-aå-å-‚.?“.–.
-–.¢.©.¯.	¯.º.â-a£-¶Å,¦ü."Š//”/œ/¯/¶/ëíİ/Tà/@á/?î/î/î/‡00•0˜0£0ª0İ/T¶0O¹05¹0º0»0
-»0Ø0Ø0Ø0Ø0Ø0í0ñ0ö0¶0OŠ1µ–1'–1"–1–1–1¢1¢1¢1¢1¢1¶1Â1ıÔ1Ş1á1
-á1í1ø1Ç‡2k2¯2¯2È2#È2"Ù2Ù2â2÷2È„3Š3¬39¯3¯3·3Å3Ì3Û3Û3â3ø3ˆ4·™4¤4°4°4Q³4³4³4Î43Ğ4Ğ4Ğ4Õ4Û4à4é4é4	é4ï4õ4
-°4Q†5ß‰5¿Š5¾š5š5	š5¯5¶5¼5Ã5Ë5
-ï5ù56‰6‰6‰6‰6‰6¦6³6³6³6³6Ó6Ú6†5ßê6äí6Äî6Ãş6ş6ş6—77¤7«7³7
-×7á7é7ñ7ñ7ñ7ñ7ñ78›8›8›8›8¼8Ã8ê6äÓ8ìæ8é8@é8é89(‚9'‘9‘9š9£9´9+´9*¾9¾9Ç9Î9Ø9í9û9Ä:8:::::°:°:	°:Ê:õ×:B×:"×:Ø:ç:ç:ç:ç:ø:ı:ı:ı:ı:“;;¡;;;;®;¸;‡Õ;ß;à
-ï;{ï;z<<˜<<¤<²<²<²<²<²<Ö<Ö<â<ï<Ğ	ú<ÿı<_ı<Gı<4ı<$ı<ı<˜=	¥=¦=µ=µ=¾=¾=È=È=	È=Õ=Õ=ç=·…>”‹>‹>¯>C²>#Á>Á>Ê>Î>Î>Ø>	Ş>ë>‰?¢?wÕ?Õ?Å?Å?ä?ä?´?´?ö?ö?ö?@¯@D¯@CÁ@Á@Ê@×@×@×@ë@ë@ş@ÁAAA@¢A¥A
-¥A±A¸AÁAÇAÔAëÔAõ×A×AáA	õAÎøAøA	B´BÄ£BÉB?ÚBÚBâBéBíBôB÷B÷B÷B£C/²C²CºCÁCÁCÁCîCËôC	ôCDA®D®D¶D¶D¿DÃDÊDÍDÍDÍDùD1ˆEˆEEE™E™E™EõAÎÔAõÎEgéEìE
-ìEøEÿE‡FF–FœF¦F®FºFJsfastplanvaluescatepochtrulesprimaryncolssecn_termsusablesec_maxpri_maxargshiddencidefaultsfieldscodeskcbeforeprobed	tried_intc0c0_codeflagskisitbfoundprefixhitsnodestickettopsdatasdspagesoffslen	victim_idrhitrticketsetslvwas_virtualcached_edgeresedgesleafcached_edgeelast_optlastnew_id
-rowid_codecilive_sticketlvwas_virtuallc_hotsec_nt	sec_localeetlive_etedge	next_edgenestnt ¯																																																					
-
-
-
-
- !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!$$$$$$$$$$$$$$$$$$$$$$$$$%%%%%%%%%%%&&&&''''''''''''''''''''(((())))*******************************++,,,,,,,,,,,,----------------------------...................///00000011111111111111111122222222222222222222222222223333333332222222222$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$44444455566555557778888888887999:::::;;;;;;;;;;;;::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::<<<<<<<===>>>>>>>>>>>>>>>????????@@@@@@@@@@@@@@@@AAAAAAAABBBBBBBBBBBBBBBBCCCCCCCCCCBDDDDDDDDDDDDDAAAAAAAAAAEEEEEEEEEEFFFFFFFFGGGHHHHHHHHHHGGGGGGGGGGIIIIIIIIIIIGGGGGGGGFFFFFFFFFFFFFFFJÿÿÿÿ 	
-"#$%&'()'+,-..012$455779::<<>?@ABBAEFGG Ænamespace bsqlite;
-priv fn fast_upsert_wr(mut s: Session, fast: FastUpsert, plan: InsertProgram, values: [OwnedVal]) -> bool needs { std.sys.Fs } fails { Error } {
-    if !fd_ready_kind(s, fast.table, .Clustered) { return false }
-    s.rules.schema_used = true
-    let .Some(cat) = s.catalog else { return false }
-    let epoch = cat.epoch
-    let t = cat.schema.tables[fast.table.raw]
-    let rules = cat.tables[fast.table.raw]
-    let primary = cat.trees[rules.primary.raw]
-    let ncols = fast.defaults.len()
-    if t.cols.len() != ncols || ncols > FD_MAX_COLS || rules.secondaries.len() != 0 { return false }
-    if rules.strict.len() != 0 && rules.strict.len() != ncols { return false }
-    let max_local = tr_index_max_local(s.pager.pool.geometry)
-    if max_local == 0 { return false }
-    let args = [FastArg.Null; 32]
-    let hidden: Option<i64> = .None
-    if !fd_coerce_insert(t, plan, ncols, values, mut args, mut hidden, mut s.insert.row.vals) || hidden is .Some { return false }
-    let defaults = fast.defaults.view_of()
-    let fields = plan.tuples.fields.view_of()
-    let codes = [0u64; 32]
-    if !fd_col_codes(ncols, args, defaults, values, fields, s.insert.row.vals.view_of(), rules, mut codes) { return false }
-    for term in primary.order {
-        let .Column(c) = primary.slots[term.field] else { return false }
-        if codes[c.raw] == 0 { return false }
-    }
-    if !fd_encode_slots(primary.slots.view_of(), ncols, args, codes, 0, 0,
-                        defaults, values, fields, s.insert.row.vals.view_of(), max_local, mut s.insert.record.bytes) {
-        return false
-    }
-    let before = s.pager.mutation
-    errdefer { if s.pager.mutation != before { s.pager.phase = .Poisoned } }
-    let (hit, node, ticket) = fd_find_record_fast_inner(mut s.pager, primary, s.insert.record.bytes.view_of(), primary.order.len().to_u32(), true, mut s.tree)?
-    if !hit {
-        let was_virtual = s.pager.edits.live is .Some(lv) && lv.extent is .Virtual
-        let lc_hot = !was_virtual && s.tree.lc_gen != 0 && s.tree.lc_mutation == before
-        let pleaf = if s.tree.path.len() != 0 { s.tree.path[s.tree.path.len() - 1].page } else { PageId { raw: 0 } }
-        s.insert.mark = .None
-        let next_t: Option<Ticket> = .None
-        let local = fd_insert_index_landed_next(mut s.pager, primary, node, ticket, s.insert.record.bytes.view_of(), mut s.tree, mut next_t)?
-        if lc_hot && local { fd_lc_finish(mut s.tree, pleaf, next_t, false, .None, s.pager.mutation) }
-        if fd_stage_insert_classes(mut s, fast.table, ncols, 0, args, defaults, values, fields) {
-            mu_account(mut s.facts, fast.table, s.insert.row, true)
-        }
-        fd_finish(mut s, epoch, before, 1)
-        return true
-    }
-    match fast.action {
-        .Nothing => {
-            s.pager.err_ext = 0
-            fd_finish(mut s, epoch, before, 0)
-            true
-        }
-        .Assign(sets) => {
-            if fast.has_do_update_ops && !fd_upsert_within_arena(plan, values) { return false }
-            if s.tree.path.len() == 0 { fail Error.Corrupt }
-            let depth = s.tree.path.len() - 1
-            let top = s.tree.path[depth]
-            let (_, data) = tr_cell_view(s.pager, ticket, top.page, node, top.child)?
-            let .Some(d) = data else { fail Error.Corrupt }
-            if d.first is .Some { return false }
-            if !fd_upsert_patch_record(mut s, fast.table, t, rules, primary, sets.view_of(), top.page, top.child,
-                                       depth.to_u32(), node, ticket, d.off.to_u64(), d.total, max_local,
-                                       args, defaults, values, fields)? {
-                return false
-            }
-            fd_finish(mut s, epoch, before, 1)
-            true
-        }
-    }
-}˜ÿ»¹Åü‡ˆLïşí¼¨¦ñÌà¤ğšÊ©‡wÀí¸÷‡è×º Õ¤•=˜)™(§ª
-ª¶
-ÄË•=××××íö¼‡	‡˜Ÿ«‡·	·ÅíÍ!ÍÍ
-Íßß
-ßó¿ÿÿ
-ÿŠŠ
-Š”¬¬	¬¶¶¶ÍåÙÙÙñÁñ`ôLô,ôôôô„•¤¤¤¤¿ÃÊñ`ÖJÙ6ÙÙÙÙïôôôôŠ’™ÖJ¥µ)ÈÈÈÈãÏã"ææ	ó÷şã"Š¨•–¬†ÆĞâĞ}ÓiÓVÔUåèîõ‹————­­¿ÆĞ}ÒàáááıµŠŠŠŠ«‡·
-¸ÆìÆwÉcÊb×Şäîöşşşşş›	¦	¯	¶	ÆwÂ	˜Î	Î	æ	s÷	÷	÷	…
-
-…
-˜
-Ÿ
-¯
-%²
-²
-²
-¸
-¸
-Â
-Æ
-Í
-¯
-%ß
-Øâ
-¸ã
-·ó
-ó
-ó
-Œ“™ £¾ÈĞØØØØØõ	„„„„¥¬ß
-Ø¼öÉÉÉŞÔé;ìììì€‰‰‰‰™	é;«‡ÅÅ€ããìõõõõõ––––´¾¾ËçËÜÎÏİÉï8ïïïïï’’	’°ö½B½"½¾ÍÍÍÍŞããããùˆ”`—————¬°'°"°°°¼¼¼¼¼Ğáïı©ıııı›‹¸ÆàÒyÒxòòû„Š’’’’’··ÃÔÒÔ^××áéGúú‚‰‘˜ŸŸŸÔ^»§¾TÚİ
-İéğóùƒ‹¡7°°¹
-¹ÅÅÅÓ»§ë"ùüƒ‹–ËÜ¬…²²Ôkââââô‚"“š¢±ÙÒçSê?êê„%…$œ¢¬³çSÇ0ÊÊÊÊÊßãèÇ0„¦¤²ø¼¼¼¼ÈÛÏë9ë8øø‰‰“™	™±ùÀÌÑí½í$ğğğƒŠí$Ã¡“¢’¢‘½À
-ÀÌÏÖßßïïù	ù««»ÁÉÉÉÙÙâ	”š¤¬ÇÎÃî"üÿ†!sfastplanvaluescatepochtrulesprimaryncols	max_localargshiddendefaultsfieldscodestermcbeforehitnodeticketlvwas_virtuallc_hotpleafnext_tlocalsetsdepthtopdatad Õ																																									
-
-
-
-
-
-
-
-
-
-
-                                               !ÿÿÿÿ 	
- Çnamespace bsqlite;
-priv fn fd_aff_allows_serial(aff: Affinity, ty: u64) -> bool {
-    if ty == 0 { return true }
-    if aff is .Blob | .None { return true }
-    if aff is .Integer | .Numeric { return serial_is_int(ty) }
-    if aff is .Real { return ty == 7 }
-    if aff is .Text { return ty >= 13 && (ty & 1) == 1 }
-    false
-}àÙ·ÁŒì°¸îk‹«¨ÌèñÚÇ©¼Ú¢Âïà§ğÃ¢í”ÏÂà«À ,=÷CFFLPWCb'ee|ƒb':‘‘®µÃ:Í"ĞĞßææìÍ"ô4÷÷† “™™šŸ¥ô4­affty ,ÿÿÿÿ  Ùnamespace bsqlite;
-priv fn fd_check_int_lit(q: Query, e: ExprId) -> Option<i64> {
-    match q.exprs[e.raw].kind {
-        .Lit(.Int(n)) => .Some(n),
-        .Neg(inner) => match q.exprs[inner.raw].kind {
-            .Lit(.Int(n)) => if n == std.i64.MIN { .None } else { .Some(-n) },
-            _ => .None,
-        },
-        _ => .None,
-    }
-}¦“çÄíî›ğòÌşİ–éöõ,Ã¦Ó“Œòê›ÿèíÿÚáõÉâ. CIIIIQQx~™ŸŸŸŸ§	§Ö0ÙÙŞìû	‚™¸qeninnern ÿÿÿÿ  ûnamespace bsqlite;
-/// Read an integer or NULL column from either `cells[set_idx]` (when `is_new`
-/// and present in `sets`) or the decoded `record`. Returns `.None` for any
-/// non-integer, non-NULL value.
-@inline
-priv fn fd_col_int_or_null(record: [u8], rec: Rec, sets: [FastSet], cells: [FastCell],
-                      primary: TreeSpec, col: u32, is_new: bool) -> Option<Option<i64>> fails { Error } {
-    if is_new {
-        let si = fd_find_set(sets, col)
-        if si != 255u8 {
-            return match cells[si] {
-                .Null => .Some(.None),
-                .Int(v) => .Some(.Some(v)),
-                _ => .None,
-            }
-        }
-    }
-    let .Some(f) = fd_field(primary, col) else { return .None }
-    fd_stored(record, rec, f)?
-}ÛË›ˆïËËGÑÊèúíüÂŒ“Ü“§Ğ÷’Ïíè×ß‡ºî¼#ƒå‰şŒé¦²¸Å¼ÈÈÎâ•éï	ïõ”š½ÃÉãÅ¼‰şŒ[›¤­¹ÀÌÌÖŞã
-recordrecsetscellsprimarycolis_newsivf #					
-ÿÿÿÿ  ’namespace bsqlite;
-priv fn fd_collect_checks(q: Query, e: ExprId, ncols: u64, rowid_alias: Option<u32>,
-                     mut checks: [FastCheck; 4], mut nchecks: u8) -> bool {
-    match q.exprs[e.raw].kind {
-        .And(a, b) => fd_collect_checks(q, a, ncols, rowid_alias, mut checks, mut nchecks) &&
-            fd_collect_checks(q, b, ncols, rowid_alias, mut checks, mut nchecks),
-        .CmpCol(cmp) => {
-            if nchecks.to_u64() >= FD_MAX_CHECKS || !fd_is_cmp_op(cmp.op) { return false }
-            let .Int(rhs) = cmp.lit else { return false }
-            if cmp.col.to_u64() >= ncols || rowid_alias == .Some(cmp.col) { return false }
-            checks[nchecks] = FastCheck { col: cmp.col, op: cmp.op, rhs }
-            nchecks += 1
-            true
-        }
-        .Bin(bn) => {
-            if nchecks.to_u64() >= FD_MAX_CHECKS || !fd_is_cmp_op(bn.op) { return false }
-            if q.exprs[bn.lhs.raw].kind is .Col(c) {
-                if c.to_u64() >= ncols || rowid_alias == .Some(c) { return false }
-                let .Some(rhs) = fd_check_int_lit(q, bn.rhs) else { return false }
-                checks[nchecks] = FastCheck { col: c, op: bn.op, rhs }
-                nchecks += 1
-                return true
-            }
-            if q.exprs[bn.rhs.raw].kind is .Col(c) {
-                if c.to_u64() >= ncols || rowid_alias == .Some(c) { return false }
-                let .Some(rhs) = fd_check_int_lit(q, bn.lhs) else { return false }
-                checks[nchecks] = FastCheck { col: c, op: fd_flip_cmp(bn.op), rhs }
-                nchecks += 1
-                return true
-            }
-            false
-        }
-        _ => false,
-    }
-}ùöÑŠÆ¿§«-ìÊÁô®åeîä¨²Û¿üòüÆ×Œ˜½±Ãp º¥Ø««««³³×˜×Déìïö‡“«D½ÀÃÊÛç‰ï—Nš:š!šš®¿ÀÍÍ×Ş—Nò…‚‚‘˜¬Ë¬N¯:¯¯¯¯ÃÌÌÛááìó¬N‡=‡‡™+ªª··¿ÑÑÑÑÜêÖ›M9!²ÃÄÑÑÚá›MõÜø#øøøø€
-€€œµ®B±.±±
-±¿ÈÈ×İâé®BÏ’£¦¦µ¼Ô|Ô6ÔÔÛæ$÷şş…	›	›	›	›	¦	¸	¿	õÜŞ	éá	#á	á	á	á	é	
-é	é	…
-Â—
-Bš
-.š
-š
-
-š
-¨
-±
-±
-À
-Æ
-Ë
-Ò
-—
-Bê
-Üû
-Œ¥½‰½C½½ÄÏ1àçóóû‘‘‘‘œ®µŞ	éÔñqencolsrowid_aliaschecksnchecksabcmprhsbncrhscrhs º																																
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-ÿÿÿÿ 
-
- Ënamespace bsqlite;
-priv fn fd_compile_trig_insert(cat: Catalog, owner_id: TableId, owner: Table, step: TriggerStep) -> Option<FastTrigInsert> {
-    if step.verb != .Insert || trigger_single_values_kind(step) != 1 { return .None }
-    if !(step.mode is .None || step.mode == .Some(.Abort)) { return .None }
-    let .Some(.Table(ti)) = step.target else { return .None }
-    if ti == owner_id || ti.raw.to_u64() >= cat.tables.len() || ti.raw.to_u64() >= cat.schema.tables.len() { return .None }
-    let at = cat.schema.tables[ti.raw]
-    let arules = cat.tables[ti.raw]
-    let ancols = at.cols.len()
-    if ancols == 0 || ancols > FD_MAX_TRIG_COLS || at.without_rowid || at.generated.len() != 0 || at.generated_order.len() != 0 {
-        return .None
-    }
-    if arules.secondaries.len() != 0 || arules.checks.len() != 0 || arules.has_references { return .None }
-    if arules.strict.len() != 0 && arules.strict.len() != ancols { return .None }
-    let .Some(at_obj) = (try table_object(cat, ti)).ok() else { return .None }
-    if trigger_target_has_trigger(cat, at_obj) { return .None }
-    let aprim = cat.trees[arules.primary.raw]
-    if !(aprim.kind is .Rowids) { return .None }
-    let aslots = aprim.slots.view_of()
-    if aslots.len() != ancols { return .None }
-    for i in 0..ancols {
-        let col = at.cols[i]
-        if !(col.dflt is .None | .Null) || !(col.visibility is .Visible) || col.generated { return .None }
-        if aslots.len() != 0 {
-            match aslots[i] {
-                .Column(c) => if c.raw.to_u64() != i { return .None },
-                .NullAlias => if at.rowid_alias != .Some(i.to_u32()) { return .None },
-                .Rowid => return .None,
-            }
-        }
-    }
-    let q = step.arena
-    if q.value_rows.len() != 1 || q.value_rows[0].len() != step.width || step.targets.len() != step.width { return .None }
-    let args = [FastTrigArg.Null; 16]
-    let seen = [false; 16]
-    let exprs = q.value_rows[0].view_of()
-    for k in 0..step.width {
-        let .Column(dst) = step.targets[k] else { return .None }
-        let di = dst.raw.to_u64()
-        if di >= ancols || at.rowid_alias == .Some(dst.raw) || seen[di] { return .None }
-        seen[di] = true
-        let arg: FastTrigArg = match q.exprs[exprs[k].raw].kind {
-            .Extension(site) => {
-                if site.to_u64() >= q.operands.len() { return .None }
-                let rslot = q.operands[site].slot.raw.to_u64()
-                if rslot >= step.reads.len() { return .None }
-                let rd = step.reads[rslot]
-                match rd.target {
-                    .Rowid => if rd.side is .Old { .OldRowid } else if rd.side is .New { .NewRowid } else { return .None },
-                    .Column(sc) => {
-                        if sc.raw.to_u64() >= owner.cols.len() { return .None }
-                        if owner.rowid_alias == .Some(sc.raw) {
-                            if rd.side is .Old { .OldRowid } else if rd.side is .New { .NewRowid } else { return .None }
-                        } else if rd.side is .Old {
-                            .OldCol(sc.raw)
-                        } else if rd.side is .New {
-                            .NewCol(sc.raw)
-                        } else { return .None }
-                    }
-                }
-            }
-            .Lit(.Null) => .Null,
-            .Lit(.Int(v)) => .Int(v),
-            .Truth(b) => .Int(if b { 1 } else { 0 }),
-            _ => return .None,
-        }
-        args[di] = arg
-    }
-    for i in 0..ancols {
-        if arules.required[i] && at.rowid_alias != .Some(i.to_u32()) && !seen[i] { return .None }
-    }
-    .Some(FastTrigInsert {
-        active: true,
-        target: ti,
-        ncols: ancols,
-        autoinc: at.autoincrement is .Some,
-        args,
-    })
-}Ñú¼†¼ü¹¼sãœ‚­Ü±Ã¬yÿßõ¸Ä¶‰ç¹¬ª™Úü£ Ö{½Q„=„„	„‘œ%œ ·ÀÄËQ×GÚ3Û2ÜÜ	Üòò	òÿ…—×G£”»»ÎÕáÖáwäcä5ääêö#ööö‰‰
-‰*°°°
-°ÊÑáwİÚæææ
-æøø„³‘‘
-‘œœ¨µµµÇğÇ˜ÊxÊWÊ<Ê(ÊÊÔÙÙâööŠŠŠŠ ¥¥¥¥ÁÍÔÇ˜äfçRç9ççççƒˆˆˆˆŸ¤¤¼ÃäfÏMÒ9ÒÒÒÒéîîîî…•ÏM¡–µ µºÇÌİäğÇğ;ó'“¤ğ;°‡¼¼	¼ÆÆÆŞÙŞ,áâã
-ãüƒ	Ş,	¨œ	œ	œ	¶	¶	*¹	¹	¹	É	Ò	Ù	¶	*å	½î	ñ	‚
-ŸŒ
-
-Œ
-Œ
-”
-Ÿ
-‚Ÿ
-b¢
-N¢
-=¢
-£
-¤
-¤
-Â
-Ã
-Ä
-Ä
-ã
-ã
-ó
-ú
-Ÿ
-bŠ’­å³	³ºİ'ààààòöıİ'¤7§#§§¹¿
-¿ÍÔ¤7÷şŠ’§¯
-¯¾ù¾vÁbÁ>ÁÁÁÁ×Ü#ÜÜÜÜéõ
-õƒ ƒƒƒ™
-™¦­¾v¹şÄÅßØêëú½††††“¤“¤ô­°
-°ÅÒØØØåïö†‘¨ï
-¨P«<«0««±» »»ÍÓÓßßäêñ¨P†Œ™ş	°Ë	¶¶¶¶¾¾¾Äóá…5ˆ!ˆˆ™™
-™¬³…5Ëˆ×"××××
-×âŠÉŠ-––
-–©°Š-È‹ÑÑ
-ÑÜóÓù	ù£\¦¦¦¸	É6ÌÌÌŞ	ñø¤¾7Á#ÁÁÁÔÔ
-Ôçî¾7‘"‘‘¦¬¬Ò\ÕÕÕç	ø6ûûû	 §ÎĞÑÑÑÿ‡‡®p±±±ßçç—ğ”™¶»¾ÂÍäë„„„‰|¦©ºY½E½9½½½ÍÓ#ÓÓåë
-ëúûû€…ŒºY˜¤‘Åª‡‡‡îÛcatowner_idownersteptiatarulesancolsat_objaprimaslotsicolcqargsseenexprskdstdisiterslotrdscvbargi Ö													
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-ÿÿÿÿ 	
-
- ÷namespace bsqlite;
-priv fn fd_encode_sec_from(sec_cols: [u32; 8], sec_ncols: u64, id: i64, record: [u8], rec: Rec,
-                      sets: [FastSet], cells: [FastCell], values: [OwnedVal], lits: [u8], t: Table, primary: TreeSpec,
-                      is_new: bool, max_local: u64, non_null_terms: u64,
-                      mut out: std.bytes.Bytes) -> bool fails { Error } {
-    let tys = [0u64; 9]
-    let srcs = [255u8; 8]
-    let fields = [0u32; 8]
-    let serials = 0u64
-    let body = 0u64
-    let id_ty = serial_int(id)
-    for k in 0..sec_ncols {
-        let c = sec_cols[k]
-        let ty = if is_new && fd_find_set(sets, c) != 255u8 {
-            let si = fd_find_set(sets, c)
-            srcs[k] = si
-            fd_serial(cells[si], values)?
-        } else if t.rowid_alias == .Some(c) {
-            srcs[k] = 254u8
-            id_ty
-        } else {
-            let .Some(f) = fd_field(primary, c) else { return false }
-            if f.to_u64() >= rec.types.len() { return false }
-            fields[k] = f
-            rec.types[f]
-        }
-        if k < non_null_terms && ty == 0 { return false }
-        if ty == 10 || ty == 11 { return false }
-        tys[k] = ty
-        serials += varint_len(ty)
-        let w = serial_len(ty)?
-        if w > max_local - body { return false }
-        body += w
-    }
-    tys[sec_ncols] = id_ty
-    serials += varint_len(id_ty)
-    let id_w = tr_int_width(id_ty)
-    if id_w > max_local - body { return false }
-    body += id_w
-    let h = serial_header_len(serials)
-    if h > max_local - body || h + body == 0 { return false }
-    out.clear()
-    out.reserve(h + body)
-    put_varint(mut out, h)
-    for k in 0..(sec_ncols + 1) { put_varint(mut out, tys[k]) }
-    for k in 0..sec_ncols {
-        let tag = srcs[k]
-        if tag < 254u8 {
-            fd_put_with(cells[tag], tys[k], values, lits, mut out)
-        } else if tag == 254u8 {
-            tr_put_int(mut out, id, id_w)
-        } else {
-            let w = serial_len(tys[k])?
-            if w != 0 {
-                let off = rec.offs[fields[k]]
-                if off > record.len() || w > record.len() - off { fail Error.Corrupt }
-                fd_append_small(mut out, record[off..(off + w)])
-            }
-        }
-    }
-    tr_put_int(mut out, id, id_w)
-    true
-}‘¤Æûˆ™ğÙêrû¸ö¹±”«@¢²¸³éææ’éÁ®ô¡³°¹¥¦ îõø	ù†İ‘
-’ Ã­	®»¨ÉÒ‘İæıòı…Ş…–‘	¥õ­­¶ÁÙÊÇÍ'Í××ãéïƒiŒ˜­?­­­²·ÆÆĞ	ĞÖÛóööö‡9£¨ºİ³ìõşˆ£m£1¦¦
-¦´´	´ÆÍ£1áá	áèíûû	û…š€š1¡³³¹½Äš1Ô(×××İããéîõÔ(…	…	…	‰		™	™	™	™	¤	¯	»	_Ã	Ã	Î	Û	?Û	(Ş	Ş	â	â		î	õ	ü	Û	(Œ
-	Œ
-Œ
-	Œ
-”
- 
- 
- 
-¤
-	±
-»
-»
-»
-»
-Æ
-Ñ
-Ü
-‡ç
-ô
-ÿ
-äÿ
-+‚‚‰‰	•œ£ÿ
-+¯¯¯¯·À£ÈÚçüç9ê%êêîî	ú‚‚‚†’™ç9¥¥µµÁÁÅÏŞãê;óö÷	ƒˆ—œœ ª³¶	ÊìÔÔÙäÍççí6
-“™™¡©³ÇêÊÊÑåôùı ¨¨³³·ÈßËËĞäÂîîî÷	÷ş’”’F•,••››««¯¯¯¾ÄÉ’Fé0ı‚‚‰	•Èß¼ËĞÔŞ"sec_cols	sec_ncolsidrecordrecsetscellsvalueslitstprimaryis_new	max_localnon_null_termsouttyssrcsfieldsserialsbodyid_tykcsiftywid_whkktagwoff            !!!!!!!!!!!!!!!!!!!!!!!! "ÿÿÿÿ 	
-  Ônamespace bsqlite;
-@overflow(wrap)
-priv fn fd_encode_trig_rec(trig: FastTrigInsert, owner: Table, at: Table, arules: Rules, id: i64, record: [u8], rec: Rec,
-                      sets: [FastSet], cells: [FastCell], values: [OwnedVal], lits: [u8], primary: TreeSpec,
-                      max_local: u64, mut out: std.bytes.Bytes) -> bool fails { Error } {
-    if trig.ncols > 16 || max_local > MAX_PAGE_SIZE || record.len() > MAX_PAGE_SIZE { return false }
-    let tys = [0u64; 16]
-    let kinds = [0u8; 16] // 0=null, 1=int(iv), 2=cell(si), 3=raw(rf)
-    let ivs = [0i64; 16]
-    let rfs = [0u32; 16]
-    let serials = 0u64
-    let body = 0u64
-    let has_strict = arules.strict.len() != 0
-    for i in 0..trig.ncols {
-        if at.rowid_alias == .Some(i.to_u32()) {
-            tys[i] = 0
-            serials += 1
-            continue
-        }
-        let aff = at.cols[i].affinity
-        let ty = match trig.args[i] {
-            .Null => 0u64,
-            .Int(v) => { kinds[i] = 1; ivs[i] = v; serial_int(v) }
-            .OldRowid | .NewRowid => { kinds[i] = 1; ivs[i] = id; serial_int(id) }
-            .OldCol(c) => {
-                let .Some(f) = fd_field(primary, c) else { return false }
-                if c.to_u64() >= owner.cols.len() || f.to_u64() >= rec.types.len() { return false }
-                let raw_ty = rec.types[f]
-                if raw_ty == 7 || (owner.cols[c].affinity is .Real && serial_is_int(raw_ty)) { return false }
-                kinds[i] = 3; rfs[i] = f
-                raw_ty
-            }
-            .NewCol(c) => {
-                let si = fd_find_set(sets, c)
-                if si != 255u8 {
-                    if c.to_u64() >= owner.cols.len() { return false }
-                    if cells[si] is .Real(fv) && fv != fv { return false }
-                    let set_ty = fd_serial(cells[si], values)?
-                    if owner.cols[c].affinity is .Real && serial_is_int(set_ty) { return false }
-                    kinds[i] = 2; rfs[i] = si.to_u32()
-                    set_ty
-                } else {
-                    let .Some(f) = fd_field(primary, c) else { return false }
-                    if c.to_u64() >= owner.cols.len() || f.to_u64() >= rec.types.len() { return false }
-                    let raw_ty = rec.types[f]
-                    if raw_ty == 7 || (owner.cols[c].affinity is .Real && serial_is_int(raw_ty)) { return false }
-                    kinds[i] = 3; rfs[i] = f
-                    raw_ty
-                }
-            }
-        }
-        if ty == 0 && arules.required[i] { return false }
-        if ty == 10 || ty == 11 { return false }
-        if !fd_aff_allows_serial(aff, ty) { return false }
-        if has_strict && !strict_admits(arules.strict[i], ty) { return false }
-        tys[i] = ty
-        let w = if ty < 0x80u64 {
-            serials += 1u64
-            fast_serial_len(ty.to_u8())
-        } else {
-            serials += varint_len(ty)
-            serial_len(ty)?
-        }
-        if w > max_local - body { return false }
-        body += w
-    }
-    let h = serial_header_len(serials)
-    if h > max_local - body || h + body == 0 { return false }
-    out.clear()
-    out.reserve(h + body)
-    put_varint(mut out, h)
-    for i in 0..trig.ncols { put_varint(mut out, tys[i]) }
-    for i in 0..trig.ncols {
-        let kd = kinds[i]
-        if kd == 0 { continue }
-        let ty = tys[i]
-        if kd == 1 {
-            tr_put_int(mut out, ivs[i], tr_int_width(ty))
-        } else if kd == 2 {
-            fd_put_with(cells[rfs[i]], ty, values, lits, mut out)
-        } else {
-            let w = if ty < 0x80u64 { fast_serial_len(ty.to_u8()) } else { serial_len(ty)? }
-            if w != 0 {
-                let off = rec.offs[rfs[i]]
-                if off > record.len() || w > record.len() - off { fail Error.Corrupt }
-                fd_append_small(mut out, record[off..(off + w)])
-            }
-        }
-    }
-    true
-}¥¿«×†ä ¼¿°ãÚ×ÃßÀİı–¬ğŸä•ı”Şûôü½‚Él øÏòÕ`ØLØ,ØØ
-Øåëë	÷ˆˆˆ—§®Õ`º†Ä
-ÅÓíß	à™§£
-¤²¼
-½ËõÙâŞíöÊ‡‡‡‡¤œ¤ª­°
-°»“ÅwÈ#ÈÈÚà
-àìPú
-úúşƒ‘‘‘‘œªÅwÅˆÏÏ
-ÏÏ×ëâôÅúú	ú„»+½½½ÃÈË
-ËËÏÔ×âŒ-”™œœœ ¥©´æ‚õş‡	‘	˜	°	¸°	S³	?³	³	
-³	Á	Á	
-Á	Õ	Õ	
-Õ	ã	ã		ã	õ	ü	°	S”
-Ô¡
-¡
-	¡
-«
-¾
-ª¾
-]Á
-IÁ
-Á
-Ë
-Ğ
-:Ñ
-Ñ
-Ñ
-Ñ
-
-Ñ
-Ü
-ô
-‚”¾
-]¬¬¬²·º
-ºº¾ÃÕ–˜Ÿ«±ÄİÇÇÍÓ—é2ìì
-ìúú
-ú”é2°6³"³³	³¹ÍÍÓØß°6ûîˆˆ’	’˜º¯ºL½8½½½½
-½ÈàîøÿºL›››¡¦©©©­²²Ò†š•§±¸ÔÌÔS×?××
-×åå
-åùù
-ù‡‡	‡™ ÔS¼äÉÉ	ÉÓê¶ê]íIíí÷ü:ıııı
-ıˆ ®¹Àê]ÜÜÜâçê
-êêîó‰Â‹Â1ÅÅÅËĞĞĞàåìÂ1ü(ÿÿÿ…‹‹‘–ü(­2°±ÆËÑØ­2èFë2ë
-ù$ú#ˆˆˆ–š §èF···»ÀË‚Ó²ÖÖÛãOññññü
-¸MÆÆÆÆÑÜìì÷?(‘‘••	¡¨¯(¿	¿¿	¿ÇÓíÛíúÆú9ı%ıı	•••™¡¥¬ú9¸¸ÈÈÔÔØâñöı6†‰
-‰–¥ªª®¸şÁÄ
-ÄÙÜââèóÂóööü€ó“¢œœ «…®®´Ä-ÓØØÜàí¯„„Šš5¦¦¬¬°µ¹ÁËíÂõHøøı‡—
-—¬¬·ÊÜÍÍÒæ¿ğğğùùı‘”‘F”,””ššªª®®®½ÃÈ‘Fè0üˆ	”ÊÜ»*trigowneratarulesidrecordrecsetscellsvalueslitsprimary	max_localouttyskindsivsrfsserialsbody
-has_strictiaffvcfraw_tycsifvset_tyfraw_tytywhiikdtywoff ø                             !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"""""""""""""""##############################$$$$$####%%%%&&&&&&&&&&&''''''''''''''''''''''''''''''''''''((((((((((())))))))))))))))))))))))(#*ÿÿÿÿ 	
-!##%&'( —namespace bsqlite;
-@inline
-priv fn fd_eval_cmp_i64(a: i64, op: u8, b: i64) -> bool {
-    if op == CMP_EQ { a == b }
-    else if op == CMP_NE { a != b }
-    else if op == CMP_LT { a < b }
-    else if op == CMP_LE { a <= b }
-    else if op == CMP_GT { a > b }
-    else { a >= b }
-}Êë·Ç˜‘£€¸Òºèğ„ÇŒP²™×ÉàëäŸì˜ÆÄ”™Ùş &F¼IIOXX]j˜mms||t‘‘—  ¤±Q´´ºÃÃÈÕ-ØØŞççëúúÿaopb &ÿÿÿÿ  Ônamespace bsqlite;
-/// Check whether either adjacent slot (`uslot - 1` or `uslot`) on index leaf `uleaf`
-/// holds a wholly local payload byte-identical to `old_sec`. Returns its page-relative
-/// payload byte offset when found.
-priv fn fd_find_adj_index_cell(p: Pager, ticket: Ticket, uleaf: PageId, unode: Node,
-                          uslot: u32, old_sec: [u8]) -> Option<u64> {
-    if !(unode.kind is .IndexLeaf) || old_sec.len() == 0u64 { return .None }
-    let .Ok(page) = try page_view(p, ticket) else { return .None }
-    let plen = page.len()
-    let target_len = old_sec.len()
-    if uslot > 0u32 && uslot - 1u32 < unode.count {
-        let .Ok((_, data_opt)) = try tr_cell_view(p, ticket, uleaf, unode, uslot - 1u32) else { return .None }
-        if data_opt is .Some(d) && d.first is .None && d.local.to_u64() == target_len {
-            let off = d.off.to_u64()
-            if off <= plen && target_len <= plen - off && mu_bytes(page[off..(off + target_len)], old_sec) {
-                return .Some(off)
-            }
-        }
-    }
-    if uslot < unode.count {
-        let .Ok((_, data_opt)) = try tr_cell_view(p, ticket, uleaf, unode, uslot) else { return .None }
-        if data_opt is .Some(d) && d.first is .None && d.local.to_u64() == target_len {
-            let off = d.off.to_u64()
-            if off <= plen && target_len <= plen - off && mu_bytes(page[off..(off + target_len)], old_sec) {
-                return .Some(off)
-            }
-        }
-    }
-    .None
-}Œ‚Øü÷ÔÔœâİ»›µ˜¼ÊÄ{Ú˜Á‚“Ò³¤”ˆ°Ä§›áıÏÒ—ëÖñHô4ôõö
-ö“““¤«²ñH¾‚ÎÒÜßîõ¿Œ
-Œ›¥¬¬¾‚¾ÈÁ*ÁÁÉÑÑÑÙààö7“3 £«²¹¹ÁÎÕå›èJè(èè€€€””””¨
-Á¾ËËËæé[é'ééğøø
-†
-†”0¢§¨®
-¼×Ş
-äæå›¾È‹ª––¬ˆÅ0É,ÖÙáèïı„	”	›—	J—	(—	—	¯	¯	¯	Ã	Ã	Ã	Ã	×	
-ğ	¾ú	ú	ú	•
-˜
-[˜
-'˜
-˜
-Ÿ
-§
-§
-
-µ
-
-µ
-¼
-Ã
-0Ì
-Ì
-Ñ
-Ö
-×
-İ
-
-ë
-†
-“•
-”	›‹ªºpticketuleafunodeuslotold_secpageplen
-target_lendata_optdoffdata_optdoff —					
-
-
-
-
-
-
-
-
-
-
-
-	ÿÿÿÿ 	
- ³namespace bsqlite;
-@inline
-priv fn fd_find_set(sets: [FastSet], col: u32) -> u8 {
-    for i in 0..sets.len() {
-        if sets[i].col == col { return i.to_u8() }
-    }
-    255u8
-}uÃÊô³Àñ…¦²§•á‰çÀ—;Ï„Ù‘Äô·˜Lî‚£º€éĞú5 =cCQLO
-Od*gggglv|ƒ	ƒd*™setscoli ÿÿÿÿ  Ûnamespace bsqlite;
-@inline
-priv fn fd_flip_cmp(op: u8) -> u8 {
-    if op == CMP_LT { CMP_GT }
-    else if op == CMP_LE { CMP_GE }
-    else if op == CMP_GT { CMP_LT }
-    else if op == CMP_GE { CMP_LE }
-    else { op }
-}~÷…Óİ„áÕ©‘¡Û•å•ÁíÛlà× ‹¨ñ ôõ½’ÒÉÈşßá 0–339BTrWW]fxN{{Šœ*ŸŸ¥®Âop                      ÿÿÿÿ ¤namespace bsqlite;
-@inline
-priv fn fd_is_cmp_op(op: u8) -> bool {
-    op == CMP_EQ || op == CMP_NE || op == CMP_LT || op == CMP_LE || op == CMP_GT || op == CMP_GE
-}~–÷Ó­€í™°†ò¸€ÔÜù°ƒíƒ¬¾Åı©ôú’²›¥•… 3\3L3<3,3339CCISSYccissyƒƒ‰op                        ÿÿÿÿ bsqlitebsqlitefast_update_checkedp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodËû–¸šêŸ³ªéÜÚíãù¹ZËû–¸šêŸ³ªéÜÚíãù¹ZŠæ bsqlitebsqlitefast_update_checked_planp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodŠğÔ›¥©‘ÚQ¡èŠ¢¯³üÔŠğÔ›¥©‘ÚQ¡èŠ¢¯³üÔ—bsqlitebsqlitefast_upsert_uniquep.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.blood©Ÿî¶¼ŒóK©Ìˆûë¼£˜Ë©Ÿî¶¼ŒóK©Ìˆûë¼£˜Ë_bsqlitebsqlitefast_upsert_wrp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.blood°ä¦¨è©æµN¸õòªÃÚšÆ$°ä¦¨è©æµN¸õòªÃÚšÆ$¡G±bsqlitebsqlitefd_aff_allows_serialp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.blood€Â³ñ–™È‡,ßÄ©š©õˆáã€Â³ñ–™È‡,ßÄ©š©õˆáãÒİä	bsqlitebsqlitefd_check_int_litp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodªÜãƒø²šáêôùÂˆĞ¹‚ƒªÜãƒø²šáêôùÂˆĞ¹‚ƒ‹j‘
-bsqlitebsqlitefd_col_int_or_nullp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.blood•“ÕåœÅ—¼ì—ñ˜œÈ¸x•“ÕåœÅ—¼ì—ñ˜œÈ¸x‚Æ‘bsqlitebsqlitefd_collect_checksp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.blood»í“»¤”¦È]÷Úíáşü„¦»í“»¤”¦È]÷Úíáşü„¦Ólœbsqlitebsqlitefd_compile_trig_insertp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodØ®¥£¶òƒÔ³È®Ï¯­­‰šØ®¥£¶òƒÔ³È®Ï¯­­‰šÔy¿bsqlitebsqlitefd_encode_sec_fromp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodË‡¬å‘‡ö@´Ä¾éÅÌáïË‡¬å‘‡ö@´Ä¾éÅÌáïìË¥bsqlitebsqlitefd_encode_trig_recp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.blood™ÄÇ¼ØƒêØ”À¯ÎÌœ¬M™ÄÇ¼ØƒêØ”À¯ÎÌœ¬Mˆàíbsqlitebsqlitefd_eval_cmp_i64p.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodÎıáß·úã£oëËŠŠÃ¡´½£Îıáß·úã£oëËŠŠÃ¡´½£…h‡bsqlitebsqlitefd_find_adj_index_cellp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodÉ–å½ø¾Öàù¾‰¥úˆê¤¢É–å½ø¾Öàù¾‰¥úˆê¤¢ËşÈbsqlitebsqlitefd_find_setp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.blood«Â€ÌÙÛğŒO‹µ­ªÛ¸ªó«Â€ÌÙÛğŒO‹µ­ªÛ¸ªóàÄ‰bsqlitebsqlitefd_flip_cmpp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.blood‰²òî•—õ¯ßòÏË´¼şø‰²òî•—õ¯ßòÏË´¼şø»fşbsqlitebsqlitefd_is_cmp_opp.blood/pkgs/06a28c43ac9bd5e5050b99656eeb8c3e7d2d4f8d37b5182c1cef86bc7755bae7/write/fast_dml/update_checked.bloodûã°¢º¿®åèüş¿õ‡š®È¾ûã°¢º¿®åèüş¿õ‡š®È¾¨eù
