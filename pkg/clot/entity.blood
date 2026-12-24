@@ -2,13 +2,11 @@
 namespace clot
 
 /// Erreurs propres à clot. Les erreurs de base restent `sql.Error`, jamais enveloppées.
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub enum Error {
+    /// CAS échoué sur `save`/`patch_at` (`version: true`).
     Conflict { expected: i64, actual: i64 },
-    NotFound,
-    Blocked { problems: u32 },
-    Destructive { file: str },
-    Drift { tables: u32 },
+    /// Entrée utilisateur invalide (fichiers de migration mal nommés, doublons).
     Usage,
 }
 
@@ -255,11 +253,6 @@ pub struct Plan {
     pub notes: Vec<str>,
 }
 
-/// Uploadé par `@derive(clot.Entity)` : `clot.TableDef for T`.
-pub fn TableDef.as_table<T: TableDef>() -> Table from {} {
-    Table { name: TableDef.table_name<T>(), create_sql: TableDef.create_sql<T>() }
-}
-
 /// Accès générique à la valeur de la clé primaire (implémenté par le derive).
 pub trait InternalPk {
     fn pk_value(row: Self) -> i64 from {}
@@ -309,15 +302,6 @@ pub fn clot.internal.exists<T: spatter.TableMeta + sql.Row>(id: i64) -> bool nee
         .Some(_) => true,
         .None => false,
     }
-}
-
-pub fn clot.internal.find_by<T: spatter.TableMeta + sql.Row, V: sql.ToVal>(
-    col_name: str,
-    v: V,
-) -> Option<T> needs { sql.Db } fails { sql.Error } {
-    let c: spatter.Column<spatter.sqlite.Sqlite, V> = spatter.Column.from_parts<spatter.sqlite.Sqlite, V>(
-        spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, col_name)
-    spatter.select(clot.internal.table<T>()).filter(c.eq(v)).opt()?
 }
 
 pub fn clot.internal.delete<T: spatter.TableMeta + sql.Row>(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {

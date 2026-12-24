@@ -19,6 +19,16 @@ Vérifié le 2026-12-24 : `blood check` ok ; `blood test pkg/clot pkg/clot.cli p
 | `examples/blog` | Livré (WP-4.3/4.4) | `examples/blog/src/blog_tests.blood` (7 tests) | Seul exemple livré (`inventory`, `ci` restent à faire) |
 | Observabilité dédiée (`clot.Observer`) | Non livré | — | `sql.SlowLog`/`QueryBudget`/`Recorder` utilisables côté `sql` |
 
+## Audit API publique (WP-7.3, 2026-12-24)
+
+- Inventaire `rg '^pub ' pkg/clot` : chaque symbole public restant est soit utilisé (code/tests), soit documenté
+  comme point d'entrée (derivers, attributs, dev-only PG), soit `clot.internal.*` explicitement interne.
+- Retirés : `clot.Error.NotFound`/`Blocked`/`Destructive`/`Drift` (jamais levés), `TableDef.as_table`,
+  `clot.migrate.is_rename_step`, `clot.internal.find_by`, `clot.REL_CHUNK` (privé).
+- `docs/contracts.md` réécrit : types publics exacts, correspondance des erreurs, API `clot.migrate` complète,
+  section « Surface publique stable » ; `clot.migrate.apply` (cité à tort) remplacé par `sql.migrate`.
+- Hors périmètre : `docs/spec.md` cite encore les variantes d'erreur retirées (§4.4) et `clot.migrate.apply` (§4.5).
+
 ## Gates et CI
 
 - CI principale (`.github/workflows/ci.yml`) : `blood check`, `blood lint pkg/clot pkg/clot.cli pkg/clot.test`,

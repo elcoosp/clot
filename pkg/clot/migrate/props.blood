@@ -16,12 +16,6 @@ pub fn is_add_column_step(s: clot.Step) -> bool from {} {
     u.starts_with("ALTER TABLE") && u.contains("ADD COLUMN")
 }
 
-/// Vrai si le step renomme une colonne (`ALTER TABLE ... RENAME COLUMN ...`).
-pub fn is_rename_step(s: clot.Step) -> bool from {} {
-    let u: str = std.text.ascii_upper_str(std.text.trim(s.sql))
-    u.starts_with("ALTER TABLE") && u.contains("RENAME COLUMN")
-}
-
 /// P1 : `problems` vide ou aucun step destructif.
 pub fn p1_no_destructive_with_problems(p: clot.Plan) -> bool from {} {
     if p.problems.len() == 0u64 { return true }

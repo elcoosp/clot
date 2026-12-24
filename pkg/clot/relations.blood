@@ -5,7 +5,7 @@
 namespace clot
 
 /// Borne de paramètres liés par requête `IN (...)`.
-pub const REL_CHUNK: u64 = 500u64
+priv const REL_CHUNK: u64 = 500u64
 
 @derive(Copy, sql.Row, Eq, Show)
 priv struct RelViaRow {

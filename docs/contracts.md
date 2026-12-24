@@ -87,35 +87,127 @@ R.load(parents: [M]) -> Vec<clot.With<M, R>>    needs { sql.Db } fails { sql.Err
 ## Types publics (pkg/clot/entity.blood — owner WP-1.1)
 
 ```blood
-pub enum Error { Conflict { expected: i64, actual: i64 }, NotFound, Blocked { problems: u32 },
-                 Destructive { file: str }, Drift { tables: u32 }, Usage }
+@derive(Eq, Show)
+pub enum Error {
+    Conflict { expected: i64, actual: i64 },   // CAS échoué (save / patch_at avec `version: true`)
+    Usage,                                     // entrée invalide (fichiers de migration)
+}
 pub struct Page<T> { pub items: Vec<T>, pub next_after: Option<i64> }
 pub struct With<M, R> { pub model: M, pub rels: R }
 pub struct Table { pub name: str, pub create_sql: str }
 pub trait TableDef { fn table_name() -> str from {}; fn create_sql() -> str from {} }
+pub trait InternalPk { fn pk_value(row: Self) -> i64 from {} }   // implémenté par le derive
 pub struct Step { pub sql: str, pub destructive: bool, pub table: str }
 pub struct Problem { pub table: str, pub column: str, pub kind: ProblemKind, pub message: str }
 pub enum ProblemKind { MissingInDb, MissingInModel, TypeChanged, NullabilityChanged, DefaultChanged,
                        UniqueChanged, ForeignKeyChanged, PrimaryKeyChanged, NeedsRewrite }
 pub struct Plan { pub steps: Vec<Step>, pub problems: Vec<Problem>, pub notes: Vec<str> }
-pub struct EntityAttrs { timestamps, version, soft_delete, conflict, renamed_from }  // soft_delete refusé (migration)
+pub struct EntityAttrs { timestamps: bool = false, version: bool = false, soft_delete: bool = false,
+                         conflict: str = "", renamed_from: str = "", find_by: bool = false }
 pub struct SoftDeleteAttrs {}
-pub struct RelationAttrs { parent, kind, fk, order, limit, via, from, to }
+pub struct RelationAttrs { parent: str = "", kind: str = "", fk: str = "", order: str = "",
+                           limit: i64 = 0, via: str = "", from: str = "", to: str = "" }
 pub trait Entity {}      // porteur des attributs @clot.Entity(...)
 pub trait SoftDelete {}  // porteur des attributs @clot.SoftDelete()
 pub trait Relations {}   // porteur des attributs @clot.Relations(...)
 pub fn now_ms() -> i64 needs { std.sys.Clock }
 ```
 
+Notes :
+- `Error` ne porte que `Conflict` et `Usage`. `NotFound` reste `sql.Error.NotFound` (jamais enveloppé) ;
+  `Blocked`/`Destructive`/`Drift` ont été retirés (WP-7.3) : le CLI exprime ces états par `clot.Plan.notes`/`problems`
+  et son code de sortie, jamais par une erreur `clot.Error`.
+- `EntityAttrs.soft_delete` n'est accepté que pour refuser `soft_delete: true` avec un message de migration
+  vers `@derive(clot.SoftDelete)`. `find_by: true` (attribut de champ) est refusé à la compilation.
+  `renamed_from` est accepté mais inactif (aucun `find_by_<champ>` ni renommage automatique généré).
+- `InternalPk` est public uniquement pour que les relations génériques accèdent à la clé primaire ;
+  il est implémenté par `@derive(clot.Entity)` et ne fait pas partie de la surface utilisateur.
+- `clot.internal.*` (helpers runtime référencés par les derivers : `table`, `col`, `pk_col`, `find`, `find_one`,
+  `exists`, `delete`, `page`, `alive_expr`, `soft_delete`, `restore`, `create_with`, `create_many_with`,
+  `patch_with`, `patch_with_ts`, `update_row`, `now_assign`, `version_col`, `version_of`, `save_cas`,
+  `patch_cas`, `patch_cas_ts`, `upsert_with`, leurs variantes `_in`, et `rel_children`, `rel_group`,
+  `rel_first`, `rel_belongs_to`, `rel_many_to_many`) est **interne** : aucune garantie de stabilité.
+- Les points d'entrée compilateur `clot.derive_entity`, `clot.derive_relations`, `clot.derive_soft_delete`
+  sont référencés par `@deriver` et ne sont pas appelés par le code utilisateur.
+
+### Erreurs — correspondance
+
+| Origine | Erreur |
+|---|---|
+| Toute requête SQL (y compris `find_or_fail`, contraintes UNIQUE/FK) | `sql.Error` tel quel |
+| `save`/`patch_at` avec `version: true`, version périmée | `clot.Error.Conflict { expected, actual }` |
+| `clot.migrate.files` (nom invalide, version en double) | `clot.Error.Usage` |
+| `clot.migrate.plan` sur un dialecte non SQLite | `sql.Error.Usage` |
+
 ## Migrations (pkg/clot/migrate — owners WP-2.x)
 
-```
+```blood
+pub struct Rename { pub table: str, pub from: str, pub to: str }
+pub struct ColCat { pub name: str, pub sql_type: str, pub not_null: bool,
+                    pub default_expr: Option<str>, pub pk: bool, pub unique: bool }
+pub struct FkCat { pub from: str, pub to_table: str, pub to_col: str, pub on_delete: str, pub on_update: str }
+pub struct IdxCat { pub name: str, pub unique: bool, pub columns: Vec<str> }
+pub struct TableCat { pub name: str, pub columns: Vec<ColCat>, pub fks: Vec<FkCat>, pub indexes: Vec<IdxCat> }
+pub struct Catalog { pub tables: Vec<TableCat> }
+pub struct MigrationFile { pub version: i64, pub name: str, pub up: str, pub destructive: bool }   // namespace clot
+
+clot.migrate.diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Rename]) -> clot.Plan from {}
 clot.migrate.plan(tables: [clot.Table], dialect: sql.Dialect) -> clot.Plan needs { sql.Db } fails { sql.Error }
-clot.migrate.apply(migrations: [sql.Migration]) -> u64 needs { sql.Db } fails { sql.Error }
+clot.migrate.model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { sql.Error }
+clot.migrate.live_catalog() -> Catalog needs { sql.Db } fails { sql.Error }
+clot.migrate.canonical(cat: Catalog) -> str from {}
+clot.migrate.hash(cat: Catalog) -> str from {}
+
 clot.migrate.files(dir: str) -> Vec<clot.MigrationFile> needs { std.sys.Fs } fails { std.sys.IoError, clot.Error }
 clot.migrate.verify_files(files: [clot.MigrationFile]) -> Vec<clot.Problem> from {}
-clot.migrate.hash(cat: clot.Catalog) -> str from {}
+clot.migrate.migration_name_valid(name: str) -> bool from {}
+clot.migrate.file_name(version: i64, name: str) -> str from {}
+clot.migrate.next_version(files: [clot.MigrationFile]) -> i64 from {}
+clot.migrate.is_destructive(sql_text: str) -> bool from {}
+clot.migrate.has_marker(sql_text: str) -> bool from {}
+clot.migrate.render_gen(module: str, files: [clot.MigrationFile]) -> str from {}
+
+clot.migrate.introspect_sqlite() -> Catalog needs { sql.Db } fails { sql.Error }
+clot.migrate.canon_type(t: str) -> str from {}
+clot.migrate.norm_default(v: Option<str>) -> Option<str> from {}
+clot.migrate.scaffold_sqlite(cat: Catalog) -> str from {}
+
+// PostgreSQL — dev-only, non audité (WP-4.1) ; activé par PG_URL
+clot.migrate.pg_enabled() -> bool needs { std.sys.Env }
+clot.migrate.canon_pg_type(t: str) -> str from {}
+clot.migrate.live_catalog_pg() -> Catalog needs { sql.Db } fails { sql.Error }
+
+// Propriétés P1–P4 (pkg/clot/migrate/props.blood)
+clot.migrate.is_create_step(s: clot.Step) -> bool from {}
+clot.migrate.is_add_column_step(s: clot.Step) -> bool from {}
+clot.migrate.p1_no_destructive_with_problems(p: clot.Plan) -> bool from {}
+clot.migrate.p2_no_duplicate_create(p: clot.Plan) -> bool from {}
+clot.migrate.p3_add_column_tables_exist(p: clot.Plan, existing: [str]) -> bool from {}
+clot.migrate.p4_empty(p: clot.Plan) -> bool from {}
+clot.migrate.check_plan(p: clot.Plan, existing: [str]) -> Vec<str> from {}
 ```
+
+> `clot.migrate.apply` (ancien contrat) n'existe pas : le CLI applique via `sql.migrate(migrations)`.
+> `introspect_sqlite` est appelé par `live_catalog` ; utiliser `live_catalog`.
+
+## Surface publique stable (v0.1)
+
+Liste exhaustive des symboles `pub` de `pkg/clot` (hors namespaces `clot.internal.*`, internes) :
+
+- **clot** : `Error` (`Conflict`, `Usage`), `Page`, `With`, `Table`, `TableDef`, `InternalPk`, `Step`, `Problem`,
+  `ProblemKind`, `Plan`, `EntityAttrs`, `SoftDeleteAttrs`, `RelationAttrs`, `Entity`, `SoftDelete`, `Relations`,
+  `MigrationFile`, `now_ms`.
+- **deriveurs** : `clot.derive_entity`, `clot.derive_relations`, `clot.derive_soft_delete`.
+- **clot.migrate** : `Rename`, `ColCat`, `FkCat`, `IdxCat`, `TableCat`, `Catalog`, `diff`, `plan`, `model_catalog`,
+  `live_catalog`, `canonical`, `hash`, `files`, `verify_files`, `migration_name_valid`, `file_name`, `next_version`,
+  `is_destructive`, `has_marker`, `render_gen`, `introspect_sqlite`, `canon_type`, `norm_default`,
+  `scaffold_sqlite`, `pg_enabled`, `canon_pg_type`, `live_catalog_pg`, `is_create_step`, `is_add_column_step`,
+  `p1_no_destructive_with_problems`, `p2_no_duplicate_create`, `p3_add_column_tables_exist`, `p4_empty`,
+  `check_plan`.
+- **interne (non contractuel)** : tout `clot.internal.*` ; `REL_CHUNK` est privé.
+
+Retirés par WP-7.3 (audit) : `clot.Error.NotFound`, `.Blocked`, `.Destructive`, `.Drift`, `TableDef.as_table`,
+`clot.migrate.is_rename_step`, `clot.internal.find_by`, `clot.REL_CHUNK` (devenu privé).
 
 ## CLI (pkg/clot.cli — owner WP-2.4/2.5)
 
