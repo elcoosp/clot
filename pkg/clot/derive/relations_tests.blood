@@ -72,6 +72,14 @@ pub struct RelUserPosts {
 }
 
 @derive(clot.Relations)
+@clot.Relations(parent: "RelUser")
+pub struct RelUserTopPosts {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "views", limit: 2)
+    pub posts: Vec<RelPost>,
+    pub _parent: Option<RelUser> = .None,
+}
+
+@derive(clot.Relations)
 @clot.Relations(parent: "RelPost")
 pub struct RelPostRels {
     @clot.Relations(kind: "belongs_to", fk: "org_id")
@@ -113,6 +121,63 @@ test "derive(clot.Relations): has_many grouped, ordered, limited per parent" {
         assert loaded[0].rels.posts.len() == 2u64
         assert loaded[0].rels.posts[0].title == "b" && loaded[0].rels.posts[1].title == "c"
         assert loaded[1].rels.posts.len() == 1u64 && loaded[1].rels.posts[0].title == "d"
+    }
+}
+
+test "derive(clot.Relations): has_many SQL limit orders by order then pk ties" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let u1 = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
+        let u2 = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
+        let _a = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "a", views: 10 }).returning_one()?
+        let _b = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "b", views: 10 }).returning_one()?
+        let _c = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "c", views: 10 }).returning_one()?
+        let _d = spatter.insert(RelPost.table()).values(.{ author_id: u2.id, org_id: .None, title: "d", views: 30 }).returning_one()?
+        let _e = spatter.insert(RelPost.table()).values(.{ author_id: u2.id, org_id: .None, title: "e", views: 10 }).returning_one()?
+        let loaded = provide { sql.QueryBudget(2u64) } {
+            RelUserTopPosts.load([u1.clone(), u2.clone()])?
+        }
+        assert loaded[0].rels.posts.len() == 2u64
+        assert loaded[0].rels.posts[0].title == "a" && loaded[0].rels.posts[1].title == "b"
+        assert loaded[1].rels.posts.len() == 2u64
+        assert loaded[1].rels.posts[0].title == "e" && loaded[1].rels.posts[1].title == "d"
+    }
+}
+
+test "derive(clot.Relations): has_many SQL limit stays 1 query per 500-parent chunk" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let news: Vec<RelUser.ClotNew> = Vec.with_capacity(501u64)
+        for _ in 0..501u64 {
+            news.push(.{ name: "u" })
+        }
+        let parents = RelUser.create_many(news)?
+        for t in ["a", "b", "c"] {
+            let _ = spatter.insert(RelPost.table()).values(.{ author_id: parents[0].id, org_id: .None, title: t.clone(), views: 0 }).returning_one()?
+        }
+        for t in ["d", "e", "f"] {
+            let _ = spatter.insert(RelPost.table()).values(.{ author_id: parents[500].id, org_id: .None, title: t.clone(), views: 0 }).returning_one()?
+        }
+        let loaded = provide { sql.QueryBudget(2u64) } {
+            RelUserTopPosts.load(parents.view_of())?
+        }
+        assert loaded.len() == 501u64
+        assert loaded[0].rels.posts.len() == 2u64
+        assert loaded[0].rels.posts[0].title == "a" && loaded[0].rels.posts[1].title == "b"
+        assert loaded[1].rels.posts.len() == 0u64
+        assert loaded[500].rels.posts.len() == 2u64
+        assert loaded[500].rels.posts[0].title == "d" && loaded[500].rels.posts[1].title == "e"
+    }
+}
+
+test "derive(clot.Relations): has_many SQL limit with empty parents emits 0 queries" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let empty: Vec<RelUser> = Vec.new<RelUser>()
+        let loaded = provide { sql.QueryBudget(0u64) } {
+            RelUserTopPosts.load(empty.view_of())?
+        }
+        assert loaded.len() == 0u64
     }
 }
 

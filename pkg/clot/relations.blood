@@ -26,12 +26,99 @@ priv fn next_chunk_end(start: u64, len: u64) -> u64 {
     if end < len { end } else { len }
 }
 
+priv fn rel_write_table<D: spatter.Dialect>(mut w: spatter.SqlWriter, table: str, schema: Option<str>) -> () fails { sql.Error } {
+    match schema {
+        .Some(s) => {
+            w.ident<D>(s)?
+            w.lit(".")
+        },
+        .None => {},
+    }
+    w.ident<D>(table)?
+}
+
+priv fn rel_write_cols<D: spatter.Dialect>(mut w: spatter.SqlWriter, table: str, cols: [str]) -> () fails { sql.Error } {
+    for i in 0..cols.len() {
+        if i > 0u64 {
+            w.lit(", ")
+        }
+        w.ident<D>(table)?
+        w.lit(".")
+        w.ident<D>(cols[i])?
+    }
+}
+
+/// Per-parent limit: `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order ASC, pk ASC)` in a
+/// derived table, filtered with `rn <= limit`. Portable across SQLite (3.25+) and PostgreSQL.
+priv fn rel_window_query<D: spatter.Dialect, C: spatter.TableMeta>(
+    chunk: [i64],
+    fk: str,
+    ord: str,
+    pk: str,
+    limit: i64,
+) -> spatter.BuiltQuery from {} fails { sql.Error } {
+    let tname: str = spatter.TableMeta.table_name<C>()
+    let schema: Option<str> = spatter.TableMeta.schema_name<C>()
+    let cols: Vec<str> = spatter.TableMeta.column_names<C>()
+    let w: spatter.SqlWriter = spatter.SqlWriter.new()
+    w.lit("SELECT ")
+    rel_write_cols<D>(mut w, tname, cols.view_of())?
+    w.lit(" FROM (SELECT ")
+    rel_write_cols<D>(mut w, tname, cols.view_of())?
+    w.lit(", ROW_NUMBER() OVER (PARTITION BY ")
+    w.ident<D>(tname)?
+    w.lit(".")
+    w.ident<D>(fk)?
+    w.lit(" ORDER BY ")
+    w.ident<D>(tname)?
+    w.lit(".")
+    w.ident<D>(ord)?
+    w.lit(" ASC, ")
+    w.ident<D>(tname)?
+    w.lit(".")
+    w.ident<D>(pk)?
+    w.lit(" ASC) AS ")
+    w.ident<D>("__clot_rn")?
+    w.lit(" FROM ")
+    rel_write_table<D>(mut w, tname, schema)?
+    w.lit(" WHERE ")
+    w.ident<D>(tname)?
+    w.lit(".")
+    w.ident<D>(fk)?
+    w.lit(" IN (")
+    for i in 0..chunk.len() {
+        if i > 0u64 {
+            w.lit(", ")
+        }
+        w.param<D>(sql.int(chunk[i]))?
+    }
+    w.lit(")) AS ")
+    w.ident<D>(tname)?
+    w.lit(" WHERE ")
+    w.ident<D>("__clot_rn")?
+    w.lit(" <= ")
+    w.param<D>(sql.int(limit))?
+    w.lit(" ORDER BY ")
+    w.ident<D>(tname)?
+    w.lit(".")
+    w.ident<D>(ord)?
+    w.lit(" ASC, ")
+    w.ident<D>(tname)?
+    w.lit(".")
+    w.ident<D>(pk)?
+    w.lit(" ASC")
+    w.finish<D>()
+}
+
 /// Children for `has_many`/`has_one`: 1 query per chunk of parents, sorted by `order`
-/// (default: target PK). The fk keys are extracted by the generated code.
+/// (default: target PK). `limit > 0` pushes the per-parent limit into SQL with a window
+/// function; `limit == 0` keeps the plain ordered fetch. The fk keys are extracted by the
+/// generated code.
 pub fn clot.internal.rel_children<D: spatter.Dialect, M: clot.InternalPk, C: spatter.TableMeta + sql.Row>(
     parents: [M],
     fk: str,
     order: str,
+    limit: i64,
 ) -> Vec<C> needs { sql.Db } fails { sql.Error } {
     let out: Vec<C> = Vec.new<C>()
     let n: u64 = parents.len()
@@ -43,15 +130,21 @@ pub fn clot.internal.rel_children<D: spatter.Dialect, M: clot.InternalPk, C: spa
         ids.push(clot.InternalPk.pk_value(parents[i]))
     }
     let ord: str = if order.is_empty() { spatter.TableMeta.pk_column<C>() } else { order.clone() }
+    let pk: str = spatter.TableMeta.pk_column<C>()
     let start: u64 = 0
     while start < ids.len() {
         let end: u64 = next_chunk_end(start, ids.len())
         let chunk: Vec<i64> = chunk_ids(ids.view_of(), start, end)
-        let rows: Vec<C> = spatter.select(clot.internal.table<D, C>())
-            .filter(clot.internal.col<D, C, i64>(fk).in_array(chunk.view_of()))
-            .order(clot.internal.col<D, C, i64>(ord).asc())
-            .order(clot.internal.pk_col<D, C>().asc())
-            .all()?
+        let rows: Vec<C> = if limit > 0i64 {
+            let q: spatter.BuiltQuery = rel_window_query<D, C>(chunk.view_of(), fk, ord, pk, limit)?
+            q.all<C>()?
+        } else {
+            spatter.select(clot.internal.table<D, C>())
+                .filter(clot.internal.col<D, C, i64>(fk).in_array(chunk.view_of()))
+                .order(clot.internal.col<D, C, i64>(ord).asc())
+                .order(clot.internal.pk_col<D, C>().asc())
+                .all()?
+        }
         for r in move rows {
             out.push(r)
         }
