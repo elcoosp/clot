@@ -171,13 +171,19 @@ blood test pkg/clot -k convergence     # convergence fuzz (24 seeds, ~46 s in de
 Details (work packages, gates, limits) are in [`docs/roadmap.md`](docs/roadmap.md) and the
 per-component table in [`docs/status.md`](docs/status.md); history is in [`CHANGELOG.md`](CHANGELOG.md).
 
-- Delivered: `@derive(clot.Entity)` (CRUD, timestamps, CAS version, upsert, pagination, `_in(tx)`),
-  `@derive(clot.SoftDelete)` (`alive`/`soft_delete`/`restore`), `@derive(clot.Relations)` (4 kinds + chunking),
-  `clot.migrate` (direct catalog via DDL parsing, diff, files, verify), `clot.LogQueries`,
-  `clot.cli` (plan/generate/migrate/check/verify/snapshot/doctor/introspect, `--rename`), `clot.test`,
-  `examples/blog`, `examples/inventory`, `examples/ci`, pbt `verify.property`, convergence fuzz, bench and
-  `introspect_pg` (Recorder + real integration gated by `PG_URL`).
-- Not delivered / partial: real PostgreSQL in CI (gated by `PG_URL`, dev-only unaudited), dedicated `clot.Observer`
-  hook, differential fuzz against `sqlite3` (3,000 cases), byte-for-byte goldens in `fixtures/`.
-- Known limits: generated helpers target SQLite only; `soft_delete` never filters automatically
-  — see [`CHANGELOG.md`](CHANGELOG.md) and [`docs/status.md`](docs/status.md).
+- Delivered: `@derive(clot.Entity)` (CRUD, timestamps, CAS version, upsert, pagination, `_in(tx)`, dialect
+  `sqlite` or dev-only `pg`), `@derive(clot.SoftDelete)`, `@derive(clot.Relations)` (4 kinds, chunking,
+  per-parent SQL `LIMIT` through window functions), `clot.migrate` (direct catalog via DDL parsing, diff,
+  files, verify, 50 golden fixtures), `clot.LogQueries`, `clot.Observer` (Noop / Metrics), `clot.cli`
+  (plan/generate/migrate/check/verify/snapshot/doctor/introspect, `--rename`), `clot.test`,
+  `examples/blog`, `examples/inventory`, `examples/ci`, pbt `verify.property`, differential fuzz against
+  `sqlite3`, convergence fuzz, bench (`docs/benchmarks.md`), and `introspect_pg` with real `PG_URL`
+  integration in CI (`postgres:18-alpine`).
+- Not delivered / partial: PostgreSQL engine is dev-only (crypto/TLS unaudited); `has_one` ordering ties,
+  no down-migrations, no destructive SQL generated without an explicit marker.
+- Known limits: `soft_delete` never filters automatically — see [`CHANGELOG.md`](CHANGELOG.md) and
+  [`docs/status.md`](docs/status.md).
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). Security policy: [`SECURITY.md`](SECURITY.md).
