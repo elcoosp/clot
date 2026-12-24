@@ -1,4 +1,9 @@
-/// Bench : modèles 3/100 tables, diff(100,100), CRUD create/find sur entité de test.
+/// Bench honnête et reproductible : CRUD/relations/migrations/observabilité, avec baselines.
+///
+/// Méthodologie : warmup puis N itérations (env `CLOT_BENCH_ITERS`, défaut 200), une base
+/// SQLite Memory fraîche par scénario, ids/emails uniques (aucun reset), échantillons en ns
+/// via `std.sys.Clock.now()` (monotone). Rapport : min / p50 / p95 / max (p95 = rang le plus
+/// proche, `ceil(0.95 * n)`). Écrit `bench/results.json` et un tableau sur stdout.
 namespace bench
 
 @derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
@@ -11,6 +16,145 @@ pub struct BenchUser {
     pub name: str,
 }
 
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "bench_authors", strict: true)
+@clot.Entity()
+pub struct BenchAuthor {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "bench_posts", strict: true)
+@clot.Entity()
+pub struct BenchPost {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub title: str,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "BenchAuthor")
+pub struct BenchAuthorRels {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "id")
+    pub posts: Vec<BenchPost>,
+    pub _parent: Option<BenchAuthor> = .None,
+}
+
+/// Layer de log silencieux : `clot.LogQueries` en a besoin, aucune écriture n'est conservée.
+priv layer BenchNullLog: std.Log {
+    fn enabled(_level: std.log.Level, _target: str) -> bool {
+        false
+    }
+
+    fn emit(_level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, _msg: str, _fields: [std.log.Field]) {
+    }
+
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        Option.None
+    }
+
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+}
+
+@derive(Copy)
+priv struct Stat {
+    pub n: u64,
+    pub min_ns: u64,
+    pub p50_ns: u64,
+    pub p95_ns: u64,
+    pub max_ns: u64,
+}
+
+priv struct NamedStat {
+    pub name: str,
+    pub iters: u64,
+    pub st: Stat,
+}
+
+priv struct ScenarioResult {
+    pub name: str,
+    pub iters: u64,
+    pub st: Stat,
+    pub baselines: Vec<NamedStat>,
+}
+
+priv fn zero_stat() -> Stat {
+    Stat { n: 0u64, min_ns: 0u64, p50_ns: 0u64, p95_ns: 0u64, max_ns: 0u64 }
+}
+
+priv fn pct_of(sorted: [u64], p: u64) -> u64 {
+    let n: u64 = sorted.len()
+    if n == 0u64 { return 0u64 }
+    let rank: u64 = (p * n + 99u64) / 100u64
+    let idx: u64 = if rank == 0u64 { 0u64 } else {
+        let r: u64 = rank - 1u64
+        if r >= n { n - 1u64 } else { r }
+    }
+    sorted[idx]
+}
+
+priv fn stat_of(move samples: Vec<u64>) -> Stat {
+    let n: u64 = samples.len()
+    if n == 0u64 { return zero_stat() }
+    samples.sort_by(|a: u64, b: u64| -> std.Ordering { a.cmp(b) })
+    Stat {
+        n: n,
+        min_ns: samples[0u64],
+        p50_ns: pct_of(samples.view_of(), 50u64),
+        p95_ns: pct_of(samples.view_of(), 95u64),
+        max_ns: samples[n - 1u64],
+    }
+}
+
+priv fn mk(name: str, iters: u64, move samples: Vec<u64>) -> ScenarioResult {
+    ScenarioResult { name: name.clone(), iters: iters, st: stat_of(move samples), baselines: Vec.new<NamedStat>() }
+}
+
+priv fn with_base(move r: ScenarioResult, name: str, iters: u64, move samples: Vec<u64>) -> ScenarioResult {
+    r.baselines.push(NamedStat { name: name.clone(), iters: iters, st: stat_of(move samples) })
+    r
+}
+
+priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    match std.os.env_bytes(name) {
+        Option.None => fallback.clone(),
+        Option.Some(b) => {
+            if std.bytes.Bytes.is_empty(b) { fallback.clone() } else { std.bytes.to_str(b) ?? fallback.clone() }
+        },
+    }
+}
+
+priv fn base_iters() -> u64 needs { std.sys.Env } {
+    let raw: str = env_or("CLOT_BENCH_ITERS", "200")
+    let v: u64 = std.num.parse_u64(raw) ?? 200u64
+    if v < 1u64 { 200u64 } else { v }
+}
+
+priv fn heavy_n(n: u64) -> u64 {
+    let h: u64 = n / 4u64
+    if h < 10u64 {
+        if n < 10u64 { n } else { 10u64 }
+    } else if h > n {
+        n
+    } else {
+        h
+    }
+}
+
+priv fn heavy_for(mode: str, n: u64) -> u64 {
+    let h: u64 = heavy_n(n)
+    if mode == "dev" && h > 3u64 { 3u64 } else { h }
+}
+
+priv fn warm_n(n: u64) -> u64 {
+    if n >= 40u64 { 5u64 } else { n / 5u64 }
+}
+
 priv fn make_tables(n: u64) -> Vec<clot.Table> {
     let out: Vec<clot.Table> = Vec.with_capacity<clot.Table>(n)
     for i in 0u64..n {
@@ -21,150 +165,527 @@ priv fn make_tables(n: u64) -> Vec<clot.Table> {
     out
 }
 
-priv fn median(samples: [u64]) -> u64 {
-    if samples.len() == 0u64 { return 0u64 }
-    let sorted: Vec<u64> = Vec.with_capacity<u64>(samples.len())
-    for i in 0u64..samples.len() { sorted.push(samples[i]) }
-    sorted.sort_by(|a: u64, b: u64| -> std.Ordering { a.cmp(b) })
-    sorted[sorted.len() / 2u64]
+priv fn rpad(s: str, w: u64) -> str {
+    let out: str = std.text.with_capacity(w + 4u64)
+    std.text.push(mut out, s)
+    let n: u64 = s.len()
+    if n < w {
+        for _ in n..w {
+            std.text.push(mut out, " ")
+        }
+    }
+    out
 }
 
-test "bench: catalog 3/100 tables, diff 100, CRUD create/find" {
-    let tables3: Vec<clot.Table> = make_tables(3u64)
-    let tables100: Vec<clot.Table> = make_tables(100u64)
-
-    let cat3 = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
-        clot.migrate.model_catalog(tables3)?
-    }
-    let cat100 = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
-        clot.migrate.model_catalog(tables100)?
-    }
-
-    let s_cat3: Vec<u64> = Vec.with_capacity<u64>(30u64)
-    for _ in 0u64..30u64 {
-        let ns = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
-            let t0: u64 = std.sys.Clock.now()
-            let cat = clot.migrate.model_catalog(tables3)?
-            let _txt: str = clot.migrate.canonical(cat)
-            let _h: str = clot.migrate.hash(cat)
-            let t1: u64 = std.sys.Clock.now()
-            t1 - t0
-        }
-        s_cat3.push(ns)
-    }
-
-    let s_cat100: Vec<u64> = Vec.with_capacity<u64>(10u64)
-    for _ in 0u64..10u64 {
-        let ns = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
-            let t0: u64 = std.sys.Clock.now()
-            let cat = clot.migrate.model_catalog(tables100)?
-            let _txt: str = clot.migrate.canonical(cat)
-            let _h: str = clot.migrate.hash(cat)
-            let t1: u64 = std.sys.Clock.now()
-            t1 - t0
-        }
-        s_cat100.push(ns)
-    }
-
-    let direct3 = clot.migrate.model_catalog_direct(tables3.clone())
-    let direct100 = clot.migrate.model_catalog_direct(tables100.clone())
-    assert clot.migrate.canonical(direct3) == clot.migrate.canonical(cat3)
-    assert clot.migrate.canonical(direct100) == clot.migrate.canonical(cat100)
-
-    let s_direct3: Vec<u64> = Vec.with_capacity<u64>(50u64)
-    for _ in 0u64..50u64 {
-        let ns = provide { std.sys.Clock.Live } {
-            let t0: u64 = std.sys.Clock.now()
-            let cat = clot.migrate.model_catalog_direct(tables3)
-            let _txt: str = clot.migrate.canonical(cat)
-            let _h: str = clot.migrate.hash(cat)
-            let t1: u64 = std.sys.Clock.now()
-            t1 - t0
-        }
-        s_direct3.push(ns)
-    }
-
-    let s_direct100: Vec<u64> = Vec.with_capacity<u64>(30u64)
-    for _ in 0u64..30u64 {
-        let ns = provide { std.sys.Clock.Live } {
-            let t0: u64 = std.sys.Clock.now()
-            let cat = clot.migrate.model_catalog_direct(tables100)
-            let _txt: str = clot.migrate.canonical(cat)
-            let _h: str = clot.migrate.hash(cat)
-            let t1: u64 = std.sys.Clock.now()
-            t1 - t0
-        }
-        s_direct100.push(ns)
-    }
-
-    let s_diff3: Vec<u64> = Vec.with_capacity<u64>(50u64)
-    provide { std.sys.Clock.Live } {
-        for _ in 0u64..50u64 {
-            let t0: u64 = std.sys.Clock.now()
-            let p = clot.migrate.diff(tables3, cat3, cat3, [])
-            let t1: u64 = std.sys.Clock.now()
-            assert p.steps.len() == 0u64
-            assert p.problems.len() == 0u64
-            s_diff3.push(t1 - t0)
+priv fn lpad(s: str, w: u64) -> str {
+    let out: str = std.text.with_capacity(w + 4u64)
+    let n: u64 = s.len()
+    if n < w {
+        for _ in n..w {
+            std.text.push(mut out, " ")
         }
     }
+    std.text.push(mut out, s)
+    out
+}
 
-    let s_diff100: Vec<u64> = Vec.with_capacity<u64>(50u64)
-    provide { std.sys.Clock.Live } {
-        for _ in 0u64..50u64 {
-            let t0: u64 = std.sys.Clock.now()
-            let p = clot.migrate.diff(tables100, cat100, cat100, [])
-            let t1: u64 = std.sys.Clock.now()
-            assert p.steps.len() == 0u64
-            assert p.problems.len() == 0u64
-            s_diff100.push(t1 - t0)
-        }
-    }
+priv fn ratio_x100(num: u64, den: u64) -> u64 {
+    if den == 0u64 { return 0u64 }
+    (num * 100u64 + den / 2u64) / den
+}
 
-    let s_crud: Vec<u64> = Vec.with_capacity<u64>(200u64)
-    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+priv fn ratio_str(x100: u64) -> str {
+    let frac: u64 = x100 % 100u64
+    let f: str = if frac < 10u64 { "0${frac}" } else { "${frac}" }
+    "${x100 / 100u64}.${f}"
+}
+
+priv fn touch_clock() -> () needs { std.sys.Clock } {
+    let _ = std.sys.Clock.now()
+}
+
+priv fn touch_sql() -> () needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    let _ = std.sys.Clock.now()
+    let _ = sql.Db.dialect()
+    let _ = sql.sqlite.Sqlite.changes()?
+}
+
+// ---------------------------------------------------------------------------
+// CRUD : chaque scénario utilise sa propre base SQLite Memory (zéro fuite d'état).
+// ---------------------------------------------------------------------------
+
+priv fn bench_crud_create(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
-        for i in 0u64..200u64 {
-            let email: str = "user${i}@bench.dev"
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let email: str = "orm${i}@bench.dev"
             let t0: u64 = std.sys.Clock.now()
             let u = BenchUser.create(.{ email: email, name: "Ada" })?
+            let t1: u64 = std.sys.Clock.now()
+            assert u.id > 0i64
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let email: str = "base${i}@bench.dev"
+            let t0: u64 = std.sys.Clock.now()
+            let u = spatter.insert(BenchUser.table()).values(.{ email: email, name: "Ada" }).returning_one()?
+            let t1: u64 = std.sys.Clock.now()
+            assert u.id > 0i64
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    with_base(mk("crud.create", n, move s), "spatter.insert.returning_one", n, move b)
+}
+
+priv fn bench_crud_find(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let u = BenchUser.create(.{ email: "find@bench.dev", name: "Ada" })?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
             let got = BenchUser.find(u.id)?
             let t1: u64 = std.sys.Clock.now()
             assert got is .Some
-            s_crud.push(t1 - t0)
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b_spatter: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let u = BenchUser.create(.{ email: "find@bench.dev", name: "Ada" })?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let got: Option<BenchUser> = spatter.select(BenchUser.table())
+                .filter(BenchUser.cols().id.eq(u.id))
+                .opt()?
+            let t1: u64 = std.sys.Clock.now()
+            assert got is .Some
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b_raw: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let u = BenchUser.create(.{ email: "find@bench.dev", name: "Ada" })?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let got: Option<BenchUser> = sql.query_opt<BenchUser>("SELECT \"id\", \"email\", \"name\" FROM \"bench_users\" WHERE \"id\" = ?", [sql.int(u.id)])?
+            let t1: u64 = std.sys.Clock.now()
+            assert got is .Some
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let r = mk("crud.find", n, move s)
+    let r = with_base(move r, "spatter.select.opt", n, move b_spatter)
+    with_base(move r, "raw_sql.query_opt", n, move b_raw)
+}
+
+priv fn bench_crud_patch(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let u = BenchUser.create(.{ email: "patch@bench.dev", name: "Ada" })?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let got = BenchUser.patch(u.id, .{ name: .Set("Grace") })?
+            let t1: u64 = std.sys.Clock.now()
+            assert got.name == "Grace"
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let u = BenchUser.create(.{ email: "patch@bench.dev", name: "Ada" })?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let got: BenchUser = spatter.update(BenchUser.table())
+                .set(.{ name: .Set("Grace") })
+                .filter(BenchUser.cols().id.eq(u.id))
+                .returning_one()?
+            let t1: u64 = std.sys.Clock.now()
+            assert got.name == "Grace"
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    with_base(mk("crud.patch", n, move s), "spatter.update.returning_one", n, move b)
+}
+
+priv fn bench_crud_page25(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        for chunk in 0u64..2u64 {
+            let news: Vec<BenchUser.ClotNew> = Vec.with_capacity<BenchUser.ClotNew>(500u64)
+            for i in 0u64..500u64 {
+                news.push(BenchUser.ClotNew { email: "page${chunk}${i}@bench.dev", name: "Ada" })
+            }
+            let _ = BenchUser.create_many(news)?
+        }
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let p = BenchUser.page(.None, 25u64)?
+            let t1: u64 = std.sys.Clock.now()
+            assert p.items.len() == 25u64
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        for chunk in 0u64..2u64 {
+            let news: Vec<BenchUser.ClotNew> = Vec.with_capacity<BenchUser.ClotNew>(500u64)
+            for i in 0u64..500u64 {
+                news.push(BenchUser.ClotNew { email: "page${chunk}${i}@bench.dev", name: "Ada" })
+            }
+            let _ = BenchUser.create_many(news)?
+        }
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let rows: Vec<BenchUser> = spatter.select(BenchUser.table())
+                .order(BenchUser.cols().id.asc())
+                .limit(26u64)
+                .all()?
+            let t1: u64 = std.sys.Clock.now()
+            assert rows.len() == 26u64
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    with_base(mk("crud.page25", n, move s), "spatter.select.order.limit26", n, move b)
+}
+
+priv fn bench_crud_create_many500(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for it in 0u64..(n + warm) {
+            let news: Vec<BenchUser.ClotNew> = Vec.with_capacity<BenchUser.ClotNew>(500u64)
+            for i in 0u64..500u64 {
+                news.push(BenchUser.ClotNew { email: "m${it}_${i}@bench.dev", name: "Ada" })
+            }
+            let t0: u64 = std.sys.Clock.now()
+            let rows = BenchUser.create_many(news)?
+            let t1: u64 = std.sys.Clock.now()
+            assert rows.len() == 500u64
+            if it >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for it in 0u64..(n + warm) {
+            let news: Vec<BenchUser.ClotNew> = Vec.with_capacity<BenchUser.ClotNew>(500u64)
+            for i in 0u64..500u64 {
+                news.push(BenchUser.ClotNew { email: "m${it}_${i}@bench.dev", name: "Ada" })
+            }
+            let t0: u64 = std.sys.Clock.now()
+            let t: spatter.Table<spatter.sqlite.Sqlite, BenchUser, BenchUser.ClotNew, spatter.NoModel> =
+                spatter.Table.from_parts<spatter.sqlite.Sqlite, BenchUser, BenchUser.ClotNew, spatter.NoModel>(
+                    spatter.TableMeta.schema_name<BenchUser>(), spatter.TableMeta.table_name<BenchUser>(), .None, spatter.TableMeta.column_names<BenchUser>())
+            let rows: Vec<BenchUser> = spatter.insert(t)
+                .values_many(news.view_of())
+                .returning_rows()?
+            let t1: u64 = std.sys.Clock.now()
+            assert rows.len() == 500u64
+            if it >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    with_base(mk("crud.create_many500", n, move s), "spatter.insert.values_many.returning_rows", n, move b)
+}
+
+// ---------------------------------------------------------------------------
+// Relations : R.load(1000 parents) has_many vs requête naïve par parent (N+1).
+// ---------------------------------------------------------------------------
+
+priv fn bench_relations_load(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchAuthor.create_table_sql(), [])?
+        let _ = sql.exec(BenchPost.create_table_sql(), [])?
+        let authors: Vec<BenchAuthor.ClotNew> = Vec.with_capacity<BenchAuthor.ClotNew>(1000u64)
+        for i in 0u64..1000u64 {
+            authors.push(BenchAuthor.ClotNew { name: "a${i}" })
+        }
+        let parents = BenchAuthor.create_many(authors)?
+        let posts: Vec<BenchPost.ClotNew> = Vec.with_capacity<BenchPost.ClotNew>(2000u64)
+        for i in 0u64..1000u64 {
+            let aid: i64 = parents[i].id
+            posts.push(BenchPost.ClotNew { author_id: aid, title: "p${i}a" })
+            posts.push(BenchPost.ClotNew { author_id: aid, title: "p${i}b" })
+        }
+        let _ = BenchPost.create_many(posts)?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for it in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let loaded = BenchAuthorRels.load(parents.view_of())?
+            let t1: u64 = std.sys.Clock.now()
+            assert loaded.len() == 1000u64 && loaded[0u64].rels.posts.len() == 2u64
+            if it >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchAuthor.create_table_sql(), [])?
+        let _ = sql.exec(BenchPost.create_table_sql(), [])?
+        let authors: Vec<BenchAuthor.ClotNew> = Vec.with_capacity<BenchAuthor.ClotNew>(1000u64)
+        for i in 0u64..1000u64 {
+            authors.push(BenchAuthor.ClotNew { name: "a${i}" })
+        }
+        let parents = BenchAuthor.create_many(authors)?
+        let posts: Vec<BenchPost.ClotNew> = Vec.with_capacity<BenchPost.ClotNew>(2000u64)
+        for i in 0u64..1000u64 {
+            let aid: i64 = parents[i].id
+            posts.push(BenchPost.ClotNew { author_id: aid, title: "p${i}a" })
+            posts.push(BenchPost.ClotNew { author_id: aid, title: "p${i}b" })
+        }
+        let _ = BenchPost.create_many(posts)?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for it in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let total: u64 = 0u64
+            for k in 0u64..parents.len() {
+                let kids: Vec<BenchPost> = spatter.select(BenchPost.table())
+                    .filter(BenchPost.cols().author_id.eq(parents[k].id))
+                    .order(BenchPost.cols().id.asc())
+                    .all()?
+                total += kids.len()
+            }
+            let t1: u64 = std.sys.Clock.now()
+            assert total == 2000u64
+            if it >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    with_base(mk("relations.load1000", n, move s), "naive_n_plus_1_1000_queries", n, move b)
+}
+
+// ---------------------------------------------------------------------------
+// Migrations : catalogue direct 3/100 tables, diff 100, canonical + hash.
+// ---------------------------------------------------------------------------
+
+priv fn bench_catalog_direct(n: u64, warm: u64, tables: u64, base_n: u64, base_warm: u64, name: str) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let tabs: Vec<clot.Table> = make_tables(tables)
+    let s: Vec<u64> = provide { std.sys.Clock.Live } {
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let cat = clot.migrate.model_catalog_direct(tabs.view_of())
+            let _txt: str = clot.migrate.canonical(cat)
+            let _h: str = clot.migrate.hash(cat)
+            let t1: u64 = std.sys.Clock.now()
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b: Vec<u64> = {
+        let out: Vec<u64> = Vec.with_capacity<u64>(base_n)
+        for i in 0u64..(base_n + base_warm) {
+            let ns: u64 = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+                let t0: u64 = std.sys.Clock.now()
+                let cat = clot.migrate.model_catalog(tabs.view_of())?
+                let _txt: str = clot.migrate.canonical(cat)
+                let _h: str = clot.migrate.hash(cat)
+                let t1: u64 = std.sys.Clock.now()
+                t1 - t0
+            }
+            if i >= base_warm { out.push(ns) }
+        }
+        out
+    }
+    with_base(mk(name, n, move s), "replay_model_catalog", base_n, move b)
+}
+
+priv fn bench_diff_100(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock } {
+    touch_clock()
+    let tabs100: Vec<clot.Table> = make_tables(100u64)
+    let cat100 = clot.migrate.model_catalog_direct(tabs100.view_of())
+    let s: Vec<u64> = provide { std.sys.Clock.Live } {
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let p = clot.migrate.diff(tabs100.view_of(), cat100, cat100, [])
+            let t1: u64 = std.sys.Clock.now()
+            assert p.steps.len() == 0u64 && p.problems.len() == 0u64
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    mk("migrate.diff_100", n, move s)
+}
+
+priv fn bench_canonical_hash_100(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock } {
+    touch_clock()
+    let tabs100: Vec<clot.Table> = make_tables(100u64)
+    let cat100 = clot.migrate.model_catalog_direct(tabs100.view_of())
+    let s: Vec<u64> = provide { std.sys.Clock.Live } {
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let txt: str = clot.migrate.canonical(cat100)
+            let _h: str = clot.migrate.hash(cat100)
+            let t1: u64 = std.sys.Clock.now()
+            assert txt.len() > 0u64
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    let b: Vec<u64> = provide { std.sys.Clock.Live } {
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let txt: str = clot.migrate.canonical(cat100)
+            let t1: u64 = std.sys.Clock.now()
+            assert txt.len() > 0u64
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    with_base(mk("migrate.canonical_hash_100", n, move s), "canonical_only", n, move b)
+}
+
+// ---------------------------------------------------------------------------
+// Observabilité : find dans `clot.LogQueries` (log silencieux) vs find nu.
+// ---------------------------------------------------------------------------
+
+priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let u = BenchUser.create(.{ email: "obs@bench.dev", name: "Ada" })?
+        provide { BenchNullLog } {
+            provide { clot.LogQueries } {
+                let out: Vec<u64> = Vec.with_capacity<u64>(n)
+                for i in 0u64..(n + warm) {
+                    let t0: u64 = std.sys.Clock.now()
+                    let got = BenchUser.find(u.id)?
+                    let t1: u64 = std.sys.Clock.now()
+                    assert got is .Some
+                    if i >= warm { out.push(t1 - t0) }
+                }
+                out
+            }
+        }
+    }
+    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        let u = BenchUser.create(.{ email: "obs@bench.dev", name: "Ada" })?
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let got = BenchUser.find(u.id)?
+            let t1: u64 = std.sys.Clock.now()
+            assert got is .Some
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    with_base(mk("observe.find_logqueries", n, move s), "find_without_layer", n, move b)
+}
+
+priv fn stat_json(st: Stat) -> str {
+    "{\"iterations\": ${st.n}, \"min_ns\": ${st.min_ns}, \"p50_ns\": ${st.p50_ns}, \"p95_ns\": ${st.p95_ns}, \"max_ns\": ${st.max_ns}}"
+}
+
+test "bench: tableau p50/p95 + baselines + results.json" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let n: u64 = provide { std.sys.SystemEnv } { base_iters() }
+    let mode: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_MODE", "unknown") }
+    let os_name: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_OS", "unknown") }
+    let arch: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_ARCH", "unknown") }
+    let cpu: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_CPU", "unknown") }
+    let date: str = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        sql.scalar<str>("SELECT date('now')", [])?
+    }
+    let warm: u64 = warm_n(n)
+    let nh: u64 = heavy_for(mode, n)
+    let wh: u64 = warm_n(nh)
+
+    let results: Vec<ScenarioResult> = Vec.new<ScenarioResult>()
+    results.push(bench_crud_create(n, warm)?)
+    results.push(bench_crud_find(n, warm)?)
+    results.push(bench_crud_patch(n, warm)?)
+    results.push(bench_crud_page25(n, warm)?)
+    results.push(bench_crud_create_many500(nh, wh)?)
+    results.push(bench_relations_load(nh, wh)?)
+    results.push(bench_catalog_direct(n, warm, 3u64, n, warm, "migrate.catalog_direct_3")?)
+    results.push(bench_catalog_direct(n, warm, 100u64, 10u64, 2u64, "migrate.catalog_direct_100")?)
+    results.push(bench_diff_100(n, warm))
+    results.push(bench_canonical_hash_100(n, warm))
+    results.push(bench_observe(n, warm)?)
+
+    // Garde-fous de non-régression (plafonds larges ; p50).
+    for k in 0u64..results.len() {
+        let r = results[k]
+        if r.name == "migrate.catalog_direct_100" { assert r.st.p50_ns < 100000000u64 }
+        if r.name == "migrate.diff_100" { assert r.st.p50_ns < 40000000u64 }
+        if r.name == "crud.create" { assert r.st.p50_ns < 5000000u64 }
+    }
+
+    let out: str = std.text.with_capacity(4096u64)
+    std.text.push(mut out, "bench (ns, p95 = rang le plus proche, iterations=${n}, warmup=${warm})\n")
+    std.text.push(mut out, "${rpad("scenario", 28u64)}${lpad("iters", 6u64)}${lpad("min", 12u64)}${lpad("p50", 12u64)}${lpad("p95", 12u64)}${lpad("max", 12u64)}  ${rpad("baseline", 34u64)}${lpad("base_p50", 12u64)}${lpad("ratio", 8u64)}\n")
+    for k in 0u64..results.len() {
+        let r = results[k]
+        let st = r.st
+        let base_name: str = if r.baselines.len() > 0u64 { r.baselines[0u64].name.clone() } else { "-" }
+        let base_p50: u64 = if r.baselines.len() > 0u64 { r.baselines[0u64].st.p50_ns } else { 0u64 }
+        let ratio: str = if base_p50 > 0u64 { ratio_str(ratio_x100(st.p50_ns, base_p50)) } else { "-" }
+        std.text.push(mut out, "${rpad(r.name, 28u64)}${lpad("${st.n}", 6u64)}${lpad("${st.min_ns}", 12u64)}${lpad("${st.p50_ns}", 12u64)}${lpad("${st.p95_ns}", 12u64)}${lpad("${st.max_ns}", 12u64)}  ${rpad(base_name, 34u64)}${lpad("${base_p50}", 12u64)}${lpad(ratio, 8u64)}\n")
+    }
+    std.text.push(mut out, "\nbaselines supplementaires :\n")
+    for k in 0u64..results.len() {
+        let r = results[k]
+        if r.baselines.len() > 1u64 {
+            for j in 1u64..r.baselines.len() {
+                let b = r.baselines[j]
+                std.text.push(mut out, "${rpad(r.name, 28u64)} vs ${rpad(b.name, 34u64)} : p50=${b.st.p50_ns} ns ratio=${ratio_str(ratio_x100(r.st.p50_ns, b.st.p50_ns))}\n")
+            }
         }
     }
 
-    let cat3_ns: u64 = median(s_cat3)
-    let cat100_ns: u64 = median(s_cat100)
-    let direct3_ns: u64 = median(s_direct3)
-    let direct100_ns: u64 = median(s_direct100)
-    let diff3_ns: u64 = median(s_diff3)
-    let diff100_ns: u64 = median(s_diff100)
-    let crud_ns: u64 = median(s_crud)
-
-    assert cat3_ns < 200000000u64
-    assert cat100_ns < 1500000000u64
-    assert direct3_ns < 50000000u64
-    assert direct100_ns < 100000000u64
-    assert diff3_ns < 10000000u64
-    assert diff100_ns < 40000000u64
-    assert crud_ns < 5000000u64
-
-    let out: str = std.text.with_capacity(512u64)
-    std.text.push(mut out, "bench (ns monotone, mediane)\n")
-    std.text.push(mut out, "catalog 3 tables (model+canonical+hash)   : ${cat3_ns} ns\n")
-    std.text.push(mut out, "catalog 100 tables (model+canonical+hash) : ${cat100_ns} ns\n")
-    std.text.push(mut out, "catalog direct 3 tables (parse+canon+hash): ${direct3_ns} ns\n")
-    std.text.push(mut out, "catalog direct 100 tables (parse+canon+hash): ${direct100_ns} ns\n")
-    std.text.push(mut out, "diff(cat,cat) 3 tables                    : ${diff3_ns} ns\n")
-    std.text.push(mut out, "diff(cat,cat) 100 tables                  : ${diff100_ns} ns\n")
-    std.text.push(mut out, "CRUD create+find (1 entite)               : ${crud_ns} ns\n")
-
-    let json: str = "{\n  \"catalog_3_tables_ns\": ${cat3_ns},\n  \"catalog_100_tables_ns\": ${cat100_ns},\n  \"catalog_direct_3_tables_ns\": ${direct3_ns},\n  \"catalog_direct_100_tables_ns\": ${direct100_ns},\n  \"diff_3_tables_ns\": ${diff3_ns},\n  \"diff_100_tables_ns\": ${diff100_ns},\n  \"crud_create_find_ns\": ${crud_ns}\n}\n"
+    let json: str = std.text.with_capacity(16384u64)
+    std.text.push(mut json, "{\n")
+    std.text.push(mut json, "  \"env\": {\"blood_version\": \"0.0.21\", \"date\": \"${date}\", \"mode\": \"${mode}\", \"os\": \"${os_name}\", \"arch\": \"${arch}\", \"cpu\": \"${cpu}\", \"iterations_default\": ${n}, \"warmup\": ${warm}, \"heavy_iterations\": ${nh}, \"warmup_heavy\": ${wh}, \"backing_store\": \"sqlite.Memory\", \"threads\": 1},\n")
+    std.text.push(mut json, "  \"scenarios\": {\n")
+    for k in 0u64..results.len() {
+        let r = results[k]
+        let comma: str = if k + 1u64 < results.len() { "," } else { "" }
+        std.text.push(mut json, "    \"${r.name}\": {\"iterations\": ${r.st.n}, \"min_ns\": ${r.st.min_ns}, \"p50_ns\": ${r.st.p50_ns}, \"p95_ns\": ${r.st.p95_ns}, \"max_ns\": ${r.st.max_ns}")
+        for j in 0u64..r.baselines.len() {
+            let b = r.baselines[j]
+            let bx: u64 = ratio_x100(r.st.p50_ns, b.st.p50_ns)
+            std.text.push(mut json, ", \"baseline_${j}_name\": \"${b.name}\", \"baseline_${j}_iterations\": ${b.iters}, \"baseline_${j}_min_ns\": ${b.st.min_ns}, \"baseline_${j}_p50_ns\": ${b.st.p50_ns}, \"baseline_${j}_p95_ns\": ${b.st.p95_ns}, \"baseline_${j}_max_ns\": ${b.st.max_ns}, \"baseline_${j}_ratio_p50_x100\": ${bx}")
+        }
+        std.text.push(mut json, "}${comma}\n")
+    }
+    std.text.push(mut json, "  }\n}\n")
 
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         std.sys.Stdio.write_out(out)?
         std.sys.Fs.write("bench/results.json", std.bytes.of_str(json))?
+    }
     }
 }

@@ -1,13 +1,46 @@
 #!/bin/sh
-# Lance le bench (release par défaut, ou --dev). Écrit bench/results.json.
+# Lance le bench en release (défaut) ou en dev.
+# Options : --release (défaut), --dev, --quick (20 itérations, ~1 s).
+# Variables : CLOT_BENCH_ITERS=N (défaut 200), CLOT_BENCH_CPU (défaut auto).
+# Écrit bench/results.json et imprime le tableau (stdout).
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
-if [ "${1:-}" = "--dev" ]; then
-    shift
-    exec blood test bench --dev --show-output "$@"
+
+DEV=0
+QUICK=0
+for arg in "$@"; do
+    case "$arg" in
+        --dev) DEV=1 ;;
+        --release) DEV=0 ;;
+        --quick) QUICK=1 ;;
+        *) echo "usage: $0 [--release|--dev] [--quick]" >&2; exit 2 ;;
+    esac
+done
+
+if [ "$QUICK" = 1 ] && [ -z "${CLOT_BENCH_ITERS:-}" ]; then
+    CLOT_BENCH_ITERS=20
 fi
-if [ "${1:-}" = "--release" ]; then
-    shift
+export CLOT_BENCH_ITERS="${CLOT_BENCH_ITERS:-200}"
+if [ "$DEV" = 1 ]; then
+    export CLOT_BENCH_MODE=dev
+else
+    export CLOT_BENCH_MODE=release
 fi
-exec blood test bench --release --show-output "$@"
+export CLOT_BENCH_OS="$(uname -s) $(uname -r)"
+export CLOT_BENCH_ARCH="$(uname -m)"
+if [ -z "${CLOT_BENCH_CPU:-}" ]; then
+    if command -v sysctl >/dev/null 2>&1; then
+        CLOT_BENCH_CPU="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown)"
+    elif [ -r /proc/cpuinfo ]; then
+        CLOT_BENCH_CPU="$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
+    else
+        CLOT_BENCH_CPU="unknown"
+    fi
+fi
+export CLOT_BENCH_CPU
+
+if [ "$DEV" = 1 ]; then
+    exec blood test bench --dev --show-output
+fi
+exec blood test bench --release --show-output
