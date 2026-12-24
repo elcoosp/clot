@@ -1,111 +1,90 @@
 # Bench
 
-Commande :
+Bench Blood publiable et reproductible : CRUD/relations/migrations/observabilité avec baselines
+Blood équivalentes, warmup + N itérations, rapport min / p50 / p95 / max, et `bench/results.json`.
+Le rapport lisible avec les chiffres du dernier run est [`docs/benchmarks.md`](../docs/benchmarks.md).
+
+## Lancer
 
 ```sh
-./bench/run.sh          # blood test bench --release --show-output
-./bench/run.sh --dev    # variante dev
+./bench/run.sh              # release, 200 itérations (défaut)
+./bench/run.sh --quick      # release, 20 itérations (~1 s), pour CI / itérations rapides
+./bench/run.sh --dev        # variantes non optimisées, indicatif seulement
+CLOT_BENCH_ITERS=500 ./bench/run.sh   # N personnalisé
 ```
 
-Le test `bench/src/bench_tests.blood` mesure à l'horloge monotone `std.sys.Clock.now()`
-(nanosecondes), prend la médiane de chaque échantillon et écrit `bench/results.json` :
+`run.sh` exporte `CLOT_BENCH_MODE`, `CLOT_BENCH_OS`, `CLOT_BENCH_ARCH` et `CLOT_BENCH_CPU`
+(`uname`, `sysctl machdep.cpu.brand_string`) puis lance `blood test bench --release --show-output`.
+Sans `run.sh`, `blood test bench --release --show-output` marche aussi mais les champs
+d'environnement valent `unknown`.
 
-- `catalog_3_tables_ns` / `catalog_100_tables_ns` : `model_catalog` + `canonical` + `hash`
-  (crée les tables dans une base SQLite mémoire puis introspecte) ;
-- `catalog_direct_3_tables_ns` / `catalog_direct_100_tables_ns` : `model_catalog_direct` + `canonical` + `hash`
-  (parse les DDL en mémoire, aucune base ouverte) ;
-- `diff_3_tables_ns` / `diff_100_tables_ns` : `diff(cat, cat)` sur un catalogue déjà construit
-  (doit renvoyer un plan vide) ;
-- `crud_create_find_ns` : un `create` + `find` de `BenchUser` (`@derive(clot.Entity)`).
+Le test unique `bench/src/bench_tests.blood` (package `bench`, release) écrit
+`bench/results.json` et imprime le tableau. Le run release complet (200 itérations) dure ~5 s de
+test (compilation incluse ~15 s sur Mac mini M4) ; le bench n'est pas lancé par la CI principale
+(`blood test ... bench` reste dans le job, le mode `--quick` est recommandé pour un job bench dédié).
 
-## Résultats observés sur cette machine
+## Scénarios et baselines
 
-Mac mini, macOS arm64, Blood 0.0.21, test `bench` exécuté le 2026-12-24.
+Chaque scénario a sa propre base `sql.sqlite.Memory` fraîche, un warmup de 5 itérations (non
+enregistrées), des ids/emails uniques (aucun reset), et chronomètre une opération par échantillon
+avec `std.sys.Clock.now()` (ns monotone). p95 = rang le plus proche (`ceil(0.95 * n)`).
 
-Mode release (`blood test bench --release`) :
+| Scénario | Mesure clot | Baseline Blood |
+| --- | --- | --- |
+| `crud.create` | `T.create(.{ ... })` | `spatter.insert(T.table()).values(.{ ... }).returning_one()` |
+| `crud.find` | `T.find(id)` | `spatter.select(T.table()).filter(pk.eq(id)).opt()` ; `baseline_1` = `sql.query_opt` (SELECT brut) |
+| `crud.patch` | `T.patch(id, .{ name: .Set(...) })` | `spatter.update(T.table()).set(...).filter(pk.eq(id)).returning_one()` |
+| `crud.page25` | `T.page(.None, 25)` (1000 lignes seedées) | `spatter.select(...).order(pk.asc()).limit(26).all()` |
+| `crud.create_many500` | `T.create_many(500 rows)` | `spatter.insert(...).values_many(...).returning_rows()` |
+| `relations.load1000` | `R.load(1000 parents)` (`has_many`, 2 posts/parent) | N+1 : 1 SELECT par parent (1000 requêtes) |
+| `migrate.catalog_direct_3` / `_100` | `model_catalog_direct` + `canonical` + `hash` | replay SQLite `model_catalog` + `canonical` + `hash` |
+| `migrate.diff_100` | `diff(tables, cat, cat, [])` (plan vide) | — (pas de baseline équivalente) |
+| `migrate.canonical_hash_100` | `canonical(cat)` + `hash(cat)` | `canonical(cat)` seul |
+| `observe.find_logqueries` | `find` dans `clot.LogQueries` + sink silencieux | `find` sans la couche |
 
-| Mesure | Avant (WP-4.5) | Après (WP-5.2) |
-| --- | ---: | ---: |
-| catalog 3 tables (model + canonical + hash) | 169 833 ns (0,17 ms) | 166 000 ns (0,17 ms) |
-| catalog 100 tables (model + canonical + hash) | 38 519 291 ns (38,52 ms) | 35 610 000 ns (35,61 ms) |
-| diff(cat, cat) 3 tables | 1 791 ns (0,0018 ms) | 1 792 ns (0,0018 ms) |
-| diff(cat, cat) 100 tables | 105 209 ns (0,105 ms) | 105 250 ns (0,105 ms) |
-| CRUD create + find (1 entité) | 17 250 ns (0,017 ms) | 17 375 ns (0,017 ms) |
+Itérations : `CLOT_BENCH_ITERS` (défaut 200) pour les scénarios légers ; 1/4 (min 10 et ≤ N) pour
+`crud.create_many500` et `relations.load1000` ; 10 itérations pour la baseline replay 100 tables
+(elle ouvre une base Memory par itération). Les plafonds de non-régression portent sur les p50.
 
-Les chiffres « Après » sont la médiane de 3 runs release sur la même machine ; la variance
-observée selon la charge de la machine est de ±20 % (35–43 ms pour catalog 100 tables).
+## Format de `bench/results.json`
 
-### WP-7.1 — catalogue sans replay DDL (`model_catalog_direct`)
+```json
+{
+  "env": {
+    "blood_version": "0.0.21", "date": "2026-12-24", "mode": "release",
+    "os": "Darwin 25.6.0", "arch": "arm64", "cpu": "Apple M4",
+    "iterations_default": 200, "warmup": 5,
+    "heavy_iterations": 50, "warmup_heavy": 5,
+    "backing_store": "sqlite.Memory", "threads": 1
+  },
+  "scenarios": {
+    "crud.create": {
+      "iterations": 200, "min_ns": 9084, "p50_ns": 9334, "p95_ns": 9792, "max_ns": 29708,
+      "baseline_0_name": "spatter.insert.returning_one",
+      "baseline_0_iterations": 200,
+      "baseline_0_min_ns": 8900, "baseline_0_p50_ns": 9167,
+      "baseline_0_p95_ns": 9500, "baseline_0_max_ns": 12000,
+      "baseline_0_ratio_p50_x100": 102
+    }
+  }
+}
+```
 
-`model_catalog_direct(tables: [clot.Table]) -> Catalog` construit le même catalogue que
-`model_catalog` en parsant les DDL émis par `spatter.sqlite.create_table_sql`
-(`pkg/clot/migrate/parse_sqlite_ddl.blood`) : nom de table, colonnes (type canonique,
-`not_null`, `default_expr`, `pk`, `unique`), clés étrangères, index auto-générés SQLite
-(`sqlite_autoindex_*`), suffixes `STRICT` / `WITHOUT ROWID`. Aucune base n'est ouverte.
+`baseline_<j>_ratio_p50_x100` est le ratio p50 scénario / p50 baseline en centièmes (102 = 1.02).
+Les noms de scénarios et les clés sont stables ; un scénario sans baseline n'a pas de clés
+`baseline_*`. `env.os/arch/cpu` viennent des variables injectées par `run.sh` (Blood 0.0.21
+n'expose pas `uname`) ; sans `run.sh` ils valent `unknown`.
 
-| Mesure (release, médiane) | Replay SQLite (WP-5.2) | Parse direct (WP-7.1) |
-| --- | ---: | ---: |
-| catalog 3 tables (model + canonical + hash) | 166 000 ns (0,17 ms) | 6 708 ns (0,0067 ms) |
-| catalog 100 tables (model + canonical + hash) | 35 610 000 ns (35,61 ms) | 224 500 ns (0,22 ms) |
+## Limites
 
-Mesures du 2026-12-24 sur la même machine : le replay 100 tables varie avec la charge
-(35–65 ms selon le run), le parse direct reste sous 0,3 ms. L'équivalence
-`canonical(model_catalog_direct(tables)) == canonical(model_catalog(tables))` est prouvée par
-`pkg/clot/migrate/parse_sqlite_ddl_tests.blood` sur les DDL des exemples (blog, inventory), des
-cas limites (défauts avec espaces/quotes, `STRICT`, `WITHOUT ROWID`, PK/UNIQUE composites,
-`AUTOINCREMENT`, FK CASCADE/SET NULL/SET DEFAULT/RESTRICT) et 64 schémas pseudo-aléatoires.
-
-Limites explicites du parseur : `CREATE TABLE` seulement (les index explicites `CREATE INDEX`
-ne font pas partie de `clot.Table.create_sql`) ; formes SQLite hors sortie spatter (tables sans
-parenthèses, `SELECT ... AS`, index partiels) ignorées.
-
-### WP-8.1 — `model_catalog_direct` chemin par défaut
-
-`diff.plan` et le CLI (`model_catalog_of`) construisent désormais le catalogue modèle via
-`model_catalog_direct` : plus aucune base SQLite mémoire n'est nécessaire pour le catalogue modèle
-(`clot.cli.cmd_snapshot` n'a plus besoin de `std.sys.Clock`). `model_catalog` (replay SQLite) reste
-public comme référence d'équivalence dans `parse_sqlite_ddl_tests` et les tests de convergence.
-
-| Mesure (release, médiane, 2026-12-24) | WP-7.1 | WP-8.1 |
-| --- | ---: | ---: |
-| catalog 100 tables — replay (`model_catalog`) | 35 610 000 ns (35,61 ms) | 48 700 750 ns (48,70 ms) |
-| catalog 100 tables — direct (`model_catalog_direct`, défaut) | 224 500 ns (0,22 ms) | 218 500 ns (0,22 ms) |
-| catalog 3 tables — direct | 6 708 ns (0,0067 ms) | 6 500 ns (0,0067 ms) |
-| diff(cat, cat) 100 tables | 105 250 ns (0,105 ms) | 108 958 ns (0,109 ms) |
-| CRUD create + find | 17 250 ns (0,017 ms) | 17 916 ns (0,018 ms) |
-
-Le replay reste dans la fourchette 35–65 ms selon la charge machine ; le parse direct reste
-sous 0,3 ms. En dev (`./bench/run.sh --dev`, même machine) : direct 3 tables 31 500 ns,
-direct 100 tables 1 468 792 ns, replay 3 tables 3 559 000 ns, replay 100 tables 1 284 942 916 ns,
-`diff(cat, cat)` 100 tables 294 834 ns, CRUD 212 792 ns. En dev, le cas `bench` seul dure ~33 s
-et dépasse donc le timeout par défaut de 30 s de `blood test` ; le statut CI/bench n'est pas
-affecté (le job bench lancé via `bench/run.sh` passe).
-
-Mode dev (`blood test bench --dev`) :
-
-| Mesure | Médiane |
-| --- | ---: |
-| catalog 3 tables (model + canonical + hash) | 2 112 292 ns (2,11 ms) |
-| catalog 100 tables (model + canonical + hash) | 778 534 250 ns (778,53 ms) |
-| diff(cat, cat) 3 tables | 5 333 ns (0,0053 ms) |
-| diff(cat, cat) 100 tables | 289 875 ns (0,290 ms) |
-| CRUD create + find (1 entité) | 179 750 ns (0,180 ms) |
-
-Les budgets indicatifs de la spec (diff 3 tables ≤ 10 ms, 100 tables ≤ 40 ms) sont largement
-respectés pour `diff` en release comme en dev. Le bench catalogue se décompose en release
-(mesures WP-5.2) en ~31 ms d'exécution des `CREATE TABLE` dans bsqlite (rechargement du schéma
-à chaque DDL, coût quadratique en nombre de tables) contre ~4,4 ms d'introspection SQLite
-(`PRAGMA table_info` / `index_list` / `foreign_key_list` / `index_info`) et < 0,2 ms de
-`canonical`/`hash`. Les table-valued pragma functions (`pragma_table_info(...)`,
-`pragma_index_list(...)`) ne sont pas supportées par le moteur bsqlite de Blood 0.0.21 : le
-regroupement des PRAGMA n'est donc pas possible via l'API publique `sql`. WP-5.2 regroupe les
-DDL en un seul script (`sql.exec_script`) et allège la passe d'assemblage de l'introspection.
-
-Un garde-fou de non-régression est intégré au test `bench` (plafonds larges, release et dev) :
-catalog 3 tables < 200 ms, catalog 100 tables < 1,5 s, catalog direct 3 tables < 50 ms,
-catalog direct 100 tables < 100 ms, diff 3 tables < 10 ms, diff 100 tables < 40 ms, CRUD < 5 ms.
+Le bench mesure uniquement SQLite Memory mono-thread dans le binaire Blood release : il ne mesure
+ni la latence disque/WAL/fsync, ni le réseau/pool PostgreSQL, ni la concurrence, ni aucun autre
+langage/ORM. Voir [`docs/benchmarks.md`](../docs/benchmarks.md) pour les chiffres du dernier run,
+l'analyse honnête des écarts et les limites détaillées.
 
 ## Écart connu
 
-`bench` est un package Blood séparé, ajouté aux membres de `workspace.blood` ; ses dépendances
-(`clot`, `spatter`, `sql`, `sql.sqlite`) sont déjà verrouillées par `package.lock`.
+`bench` est un package Blood séparé, membre de `workspace.blood` ; ses dépendances (`clot`,
+`spatter`, `sql`, `sql.sqlite`) sont verrouillées par `package.lock`. Si `blood test` dépasse son
+timeout de 30 s en dev (l'exécution non optimisée est beaucoup plus lente), utiliser `--quick` ou
+le mode release de `run.sh`.
