@@ -145,3 +145,27 @@ test "parse_args: --rename invalide ou mal placé -> Invalid" {
     let migrate: Vec<str> = ["migrate", "--rename", "users.old:name"]
     assert parse_args(migrate) is Command.Invalid { .. }
 }
+
+test "parse_args: introspect --db et --out optionnel" {
+    let a: Vec<str> = ["introspect", "--db", "app.db"]
+    assert parse_args(a) == Command.Introspect { db: "app.db", out: "" }
+    let b: Vec<str> = ["introspect", "--db", "app.db", "--out", "models.blood"]
+    assert parse_args(b) == Command.Introspect { db: "app.db", out: "models.blood" }
+    let help: Vec<str> = ["introspect", "--help"]
+    assert parse_args(help) == Command.Help
+}
+
+test "parse_args: introspect usages invalides" {
+    let missing_db: Vec<str> = ["introspect"]
+    assert parse_args(missing_db) is Command.Invalid { .. }
+    let missing_value: Vec<str> = ["introspect", "--db"]
+    assert parse_args(missing_value) is Command.Invalid { .. }
+    let missing_out: Vec<str> = ["introspect", "--db", "app.db", "--out"]
+    assert parse_args(missing_out) is Command.Invalid { .. }
+    let json: Vec<str> = ["introspect", "--db", "app.db", "--json"]
+    assert parse_args(json) is Command.Invalid { .. }
+    let dir: Vec<str> = ["introspect", "--db", "app.db", "--dir", "migrations"]
+    assert parse_args(dir) is Command.Invalid { .. }
+    let out_elsewhere: Vec<str> = ["check", "--db", "app.db", "--out", "x"]
+    assert parse_args(out_elsewhere) is Command.Invalid { .. }
+}

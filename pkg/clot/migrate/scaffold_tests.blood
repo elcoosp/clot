@@ -1,0 +1,120 @@
+namespace clot.migrate
+
+priv fn col(name: str, sql_type: str, not_null: bool, default_expr: Option<str>, pk: bool, unique: bool) -> ColCat {
+    ColCat {
+        name: name.clone(),
+        sql_type: sql_type.clone(),
+        not_null: not_null,
+        default_expr: default_expr.clone(),
+        pk: pk,
+        unique: unique,
+    }
+}
+
+priv fn scaffold_catalog() -> Catalog {
+    let posts = TableCat {
+        name: "posts",
+        columns: [
+            col("id", "INTEGER", false, Option<str>.None, true, false),
+            col("author_id", "INTEGER", true, Option<str>.None, false, false),
+            col("title", "TEXT", true, Option<str>.None, false, false),
+            col("body", "TEXT", false, Option<str>.None, false, false),
+            col("status", "TEXT", true, Option.Some("'pending'"), false, false),
+            col("rating", "REAL", false, Option<str>.None, false, false),
+            col("raw", "BLOB", false, Option<str>.None, false, false),
+        ],
+        fks: [
+            FkCat {
+                from: "author_id",
+                to_table: "users",
+                to_col: "id",
+                on_delete: "CASCADE",
+                on_update: "NO ACTION",
+            },
+        ],
+        indexes: [],
+    }
+    let users = TableCat {
+        name: "users",
+        columns: [
+            col("id", "INTEGER", false, Option<str>.None, true, false),
+            col("email", "TEXT", true, Option<str>.None, false, true),
+            col("name", "TEXT", false, Option<str>.None, false, false),
+            col("age", "INTEGER", true, Option.Some("0"), false, false),
+            col("created_at", "TEXT", true, Option.Some("CURRENT_TIMESTAMP"), false, false),
+            col("meta", "NUMERIC", false, Option<str>.None, false, false),
+        ],
+        fks: [],
+        indexes: [],
+    }
+    Catalog { tables: [users, posts] }
+}
+
+test "scaffold: users/posts avec pk autoincrement, unique, nullable, default, FK" {
+    let src: str = scaffold_sqlite(scaffold_catalog())
+    assert src.starts_with("// Généré par clot introspect — à relire avant usage.\n")
+    assert src.contains("// Limites : index et contraintes CHECK non rendus")
+
+    assert src.contains("@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)\n@spatter.sqlite.Table(name: \"users\", strict: true)\npub struct Users {\n")
+    assert src.contains("    @spatter.sqlite.Table(pk: true, auto_increment: true)\n    pub id: i64,\n")
+    assert src.contains("    @spatter.sqlite.Table(unique: true)\n    pub email: str,\n")
+    assert src.contains("    pub name: Option<str>,\n")
+    assert src.contains("    @spatter.sqlite.Table(default_sql: \"0\")\n    pub age: i64,\n")
+    assert src.contains("    // default CURRENT_TIMESTAMP\n    pub created_at: str,\n")
+    assert src.contains("    pub meta: Option<str>,\n")
+
+    assert src.contains("@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)\n@spatter.sqlite.Table(name: \"posts\", strict: true)\npub struct Posts {\n")
+    assert src.contains("    @spatter.sqlite.Table(references: \"users.id\", on_delete: \"CASCADE\")\n    pub author_id: i64,\n")
+    assert src.contains("    @spatter.sqlite.Table(default_sql: \"'pending'\")\n    pub status: str,\n")
+    assert src.contains("    pub body: Option<str>,\n")
+    assert src.contains("    pub rating: Option<f64>,\n")
+    assert src.contains("    pub raw: Option<Vec<u8>>,\n")
+
+    let posts_at: u64 = src.find("name: \"posts\"")?
+    let users_at: u64 = src.find("name: \"users\"")?
+    assert posts_at < users_at
+}
+
+test "scaffold: déterminisme et tri des tables" {
+    let a: str = scaffold_sqlite(scaffold_catalog())
+    let b: str = scaffold_sqlite(scaffold_catalog())
+    assert a == b
+    let cat = scaffold_catalog()
+    let shuffled = Catalog { tables: [cat.tables[1u64].clone(), cat.tables[0u64].clone()] }
+    assert scaffold_sqlite(shuffled) == a
+}
+
+test "scaffold: sanitize des noms et PascalCase" {
+    let t = TableCat {
+        name: "post_tags",
+        columns: [
+            col("id", "INTEGER", false, Option<str>.None, true, false),
+            col("user-name", "TEXT", false, Option<str>.None, false, false),
+            col("2fa_enabled", "INTEGER", true, Option.Some("0"), false, false),
+        ],
+        fks: [],
+        indexes: [],
+    }
+    let src: str = scaffold_sqlite(Catalog { tables: [t] })
+    assert src.contains("pub struct PostTags {\n")
+    assert src.contains("    pub user_name: Option<str>,\n")
+    assert src.contains("    pub _2fa_enabled: i64,\n")
+}
+
+test "scaffold: PK TEXT sans auto_increment, catalogue vide" {
+    let t = TableCat {
+        name: "kv",
+        columns: [
+            col("key", "TEXT", true, Option<str>.None, true, false),
+            col("val", "TEXT", false, Option<str>.None, false, false),
+        ],
+        fks: [],
+        indexes: [],
+    }
+    let src: str = scaffold_sqlite(Catalog { tables: [t] })
+    assert src.contains("    @spatter.sqlite.Table(pk: true)\n    pub key: str,\n")
+    assert !src.contains("auto_increment")
+    let empty: str = scaffold_sqlite(Catalog { tables: [] })
+    assert empty.starts_with("// Généré par clot introspect")
+    assert !empty.contains("pub struct")
+}

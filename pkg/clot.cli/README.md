@@ -20,12 +20,13 @@ Codes de sortie : **0** ok, **1** bloqué / drift / problème, **2** usage (comm
 | `check [--db PATH] [--dir DIR] [--json]` | compare modèle, rejeu des migrations et base vivante ; exit 1 si drift, migration en attente ou à générer |
 | `verify [--dir DIR] [--json]` | `clot.migrate.verify_files` ; exit 1 si violation |
 | `snapshot [--dir DIR]` | écrit `schema.lock.json` (hash global + hash par table, triés par nom) |
+| `introspect --db PATH [--out FILE]` | scaffolds Blood depuis une base SQLite existante (stdout par défaut) |
 | `doctor` | affiche version, toolchain, dialecte et chemins |
 
 `--help` / `-h` affiche l'aide (exit 0). Défauts : `--dir migrations`, `--db app.db`, `--gen migrations.gen.blood`.
 
-Options reconnues : `--json`, `--dir DIR`, `--db PATH`, `--gen PATH`, `--dry-run`, `--allow-destructive`,
-`--rename SPEC` (répétable, `plan` et `generate` uniquement). Toute option inconnue, valeur manquante,
+Options reconnues : `--json`, `--dir DIR`, `--db PATH`, `--gen PATH`, `--out FILE`,
+`--dry-run`, `--allow-destructive`, `--rename SPEC` (répétable, `plan` et `generate` uniquement). Toute option inconnue, valeur manquante,
 usage hors commande ou argument en trop sort en **2** avec un message sur stderr.
 
 ## Renommages (`--rename`)
@@ -55,9 +56,20 @@ invalide sort en **2**. `generate` refuse un rename sans `--allow-destructive` (
   dans `--gen` (défaut `migrations.gen.blood`, dans le dossier courant). Le nom de module
   `app.migrations_gen` est fixe.
 
+## Introspection (`introspect`)
+
+`clot introspect --db PATH [--out FILE]` ouvre la base SQLite (via `sql.sqlite.Open`), construit le
+catalogue vivant (`clot.migrate.live_catalog`) puis rend un source Blood avec
+`clot.migrate.scaffold_sqlite` : une entité `@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)` par
+table (tables triées par nom, colonnes en ordre ordinal). `--db` est obligatoire ; sans `--out`, le source
+est écrit sur stdout. Erreur d'ouverture/lecture de la base → exit **1** ; usage invalide → exit **2**.
+Le scaffold est un point de départ à relire : index et contraintes `CHECK` ne sont pas rendus, les types
+sont mappés (`INTEGER` → `i64`, `TEXT` → `str`, `REAL` → `f64`, `BLOB` → `Vec<u8>`, `NUMERIC` → `str`),
+seuls les défauts littéraux simples deviennent `default_sql` (les autres sont signalés en commentaire).
+
 ## Tests
 
 - `args_tests.blood` : parsing pur (`parse_args`), tous les cas d'usage invalide (exit 2).
 - `format_tests.blood` : échappement JSON, rendu texte, `migration_sql`, `snapshot_json`, `json_migrations`.
 - `cli_tests.blood` : `run` de bout en bout sous `Clock.Fixed`, `MemFs`, `Stdio.Capture` et `sql.sqlite`
-  (plan, generate, verify, migrate, migrate+check, snapshot, doctor, exit 2).
+  (plan, generate, verify, migrate, migrate+check, introspect, snapshot, doctor, exit 2).
