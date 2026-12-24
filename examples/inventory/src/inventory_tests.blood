@@ -1,0 +1,112 @@
+namespace inventory
+
+priv fn setup() -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec(Product.create_table_sql(), [])?
+    let _ = sql.exec(Warehouse.create_table_sql(), [])?
+    let _ = sql.exec(StockMove.create_table_sql(), [])?
+    let _ = Warehouse.create(.{ code: "main", name: "Dépôt principal" })?
+}
+
+priv fn tx_adjust(product_id: i64, delta: i64)
+    -> StockMove needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    sql.tx() { tx => adjust_stock(tx, product_id, delta)? }?
+}
+
+test "inventory: scénario complet (adjust, Conflict, rollback, pagination, soft delete, loader)" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup()?
+        let p1 = Product.create(.{ sku: "SKU-1", name: "Clou", price: 10i64, stock: 10i64 })?
+
+        let stock_move = tx_adjust(p1.id, 5i64)?
+        assert stock_move.qty == 5i64 && stock_move.product_id == p1.id && stock_move.warehouse_id == 1i64
+        let after = Product.find_or_fail(p1.id)?
+        assert after.stock == 15i64 && after.version == 1i64
+        assert after.updated_at >= after.created_at
+
+        let conflict: bool = try {
+            let _ = sql.tx() { tx => Product.patch_at_in(tx, p1.id, 0i64, .{ stock: .Set(0i64) })? }?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        assert conflict
+        assert Product.find_or_fail(p1.id)?.stock == 15i64
+
+        let refused: bool = try {
+            let _ = tx_adjust(p1.id, -100i64)?
+            false
+        } catch {
+            Error.InsufficientStock { product_id, available, delta } =>
+                product_id == p1.id && available == 15i64 && delta == -100i64
+            _ => ?
+        }
+        assert refused
+        assert Product.find_or_fail(p1.id)?.stock == 15i64
+        assert Product.find_or_fail(p1.id)?.version == 1i64
+        assert history(p1.id)?.len() == 1u64
+
+        let p2 = Product.create(.{ sku: "SKU-2", name: "Vis", price: 5i64, stock: 20i64 })?
+        let _p3 = Product.create(.{ sku: "SKU-3", name: "Écrou", price: 3i64, stock: 30i64 })?
+        let _p4 = Product.create(.{ sku: "SKU-4", name: "Rondelle", price: 2i64, stock: 40i64 })?
+        let _p5 = Product.create(.{ sku: "SKU-5", name: "Boulon", price: 8i64, stock: 50i64 })?
+
+        let page1 = list_products(.None, 2u64)?
+        assert page1.items.len() == 2u64 && page1.next_after is .Some(2i64)
+        let page2 = list_products(page1.next_after, 2u64)?
+        assert page2.items.len() == 2u64 && page2.next_after is .Some(4i64)
+        let page3 = list_products(page2.next_after, 2u64)?
+        assert page3.items.len() == 1u64 && page3.next_after is .None
+
+        let retired = retire("SKU-2")?
+        assert retired == 1i64
+        assert Product.find(p2.id)? is .Some { value: gone } && gone.deleted_at is .Some
+        let alive = Product.query().filter(Product.alive()).all()?
+        assert alive.len() == 4u64
+        let missing: bool = try {
+            let _ = retire("SKU-404")?
+            false
+        } catch {
+            Error.SkuNotFound { sku } => sku == "SKU-404"
+            _ => ?
+        }
+        assert missing
+
+        let loaded = ProductRels.load([p1.clone()])?
+        assert loaded.len() == 1u64
+        assert loaded[0].rels.stock_moves.len() == 1u64
+        assert loaded[0].model.sku == "SKU-1"
+        assert loaded[0].rels.stock_moves[0].qty == 5i64
+    }
+}
+
+test "inventory: QueryBudget (pagination, loader, historique, transaction)" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup()?
+        let p1 = Product.create(.{ sku: "SKU-1", name: "Clou", price: 10i64, stock: 10i64 })?
+        let _p2 = Product.create(.{ sku: "SKU-2", name: "Vis", price: 5i64, stock: 20i64 })?
+        let _ = tx_adjust(p1.id, 3i64)?
+
+        provide { sql.QueryBudget(1u64) } {
+            let page = list_products(.None, 10u64)?
+            assert page.items.len() == 2u64
+            clot.test.assert_queries(1u64)?
+        }
+        provide { sql.QueryBudget(1u64) } {
+            let loaded = ProductRels.load([p1.clone()])?
+            assert loaded[0].rels.stock_moves.len() == 1u64
+            clot.test.assert_queries(1u64)?
+        }
+        provide { sql.QueryBudget(1u64) } {
+            let moves = history(p1.id)?
+            assert moves.len() == 1u64
+            clot.test.assert_queries(1u64)?
+        }
+        let none: Vec<Product> = []
+        provide { sql.QueryBudget(0u64) } {
+            let loaded = ProductRels.load(none)?
+            assert loaded.len() == 0u64
+            clot.test.assert_queries(0u64)?
+        }
+    }
+}
