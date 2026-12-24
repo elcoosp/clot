@@ -1,0 +1,119 @@
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11_users", strict: true)
+@clot.Entity()
+pub struct WpUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub email: str,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11_notes", strict: true)
+@clot.Entity(soft_delete: true)
+pub struct WpNote {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub body: str,
+    pub deleted_at: Option<i64>,
+}
+
+test "derive(clot.Entity): query, find, find_or_fail, exists, TableDef" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpUser.create_table_sql(), [])?
+        let inserted = spatter.insert(WpUser.table())
+            .values(.{ email: "ada@acme.dev", name: "Ada" })
+            .returning_one()?
+        assert inserted.id == 1i64
+        let found = WpUser.find(1i64)?
+        assert found is .Some { value: u } && u.email == "ada@acme.dev"
+        assert WpUser.exists(1i64)?
+        assert WpUser.find(99i64)? is .None
+        assert WpUser.find_or_fail(1i64)?.name == "Ada"
+        assert clot.TableDef.table_name<WpUser>() == "wp11_users"
+        assert clot.TableDef.create_sql<WpUser>().starts_with("CREATE TABLE IF NOT EXISTS \"wp11_users\"")
+        let all = WpUser.query().filter(WpUser.cols().id.eq(1i64)).all()?
+        assert all.len() == 1u64 && all[0].name == "Ada"
+    }
+}
+
+test "derive(clot.Entity): page keyset sur la PK" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpUser.create_table_sql(), [])?
+        for i in 0..5 {
+            let _ = spatter.insert(WpUser.table())
+                .values(.{ email: "u@x.dev", name: "n" })
+                .exec()?
+        }
+        let p1 = WpUser.page(.None, 2u64)?
+        assert p1.items.len() == 2u64
+        assert p1.items[0].id == 1i64 && p1.items[1].id == 2i64
+        assert p1.next_after == .Some(2i64)
+        let p2 = WpUser.page(p1.next_after, 2u64)?
+        assert p2.items.len() == 2u64
+        assert p2.items[0].id == 3i64 && p2.items[1].id == 4i64
+        assert p2.next_after == .Some(4i64)
+        let p3 = WpUser.page(p2.next_after, 2u64)?
+        assert p3.items.len() == 1u64 && p3.items[0].id == 5i64
+        assert p3.next_after is .None
+    }
+}
+
+test "derive(clot.Entity): soft_delete, alive(), restore" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpNote.create_table_sql(), [])?
+        let n1 = spatter.insert(WpNote.table()).values(.{ body: "a" }).returning_one()?
+        let _n2 = spatter.insert(WpNote.table()).values(.{ body: "b" }).returning_one()?
+        let deleted = WpNote.soft_delete(n1.id)?
+        assert deleted == 1i64
+        let alive = WpNote.query().filter(WpNote.alive()).all()?
+        assert alive.len() == 1u64 && alive[0].body == "b"
+        let all = WpNote.query().order(WpNote.cols().id.asc()).all()?
+        assert all.len() == 2u64
+        assert all[0].deleted_at is .Some { value: t } && t == 0i64
+        let restored = WpNote.restore(n1.id)?
+        assert restored == 1i64
+        assert WpNote.query().filter(WpNote.alive()).all()?.len() == 2u64
+    }
+}
+
+test "derive(clot.Entity): create, create_many, patch" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpUser.create_table_sql(), [])?
+        let u = WpUser.create(.{ email: "ada@acme.dev", name: "Ada" })?
+        assert u.id == 1i64 && u.name == "Ada"
+        let many = WpUser.create_many([
+            .{ email: "bob@acme.dev", name: "Bob" },
+            .{ email: "cy@acme.dev", name: "Cy" },
+        ])?
+        assert many.len() == 2u64 && many[0].id == 2i64 && many[1].name == "Cy"
+        let patched = WpUser.patch(u.id, .{ name: .Set("Ada L.") })?
+        assert patched.id == 1i64 && patched.name == "Ada L." && patched.email == "ada@acme.dev"
+    }
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11_docs", strict: true)
+@clot.Entity(timestamps: true)
+pub struct WpDoc {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub title: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+}
+
+test "derive(clot.Entity): timestamps remplissent created_at/updated_at" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpDoc.create_table_sql(), [])?
+        let d = WpDoc.create(.{ title: "hello" })?
+        assert d.id == 1i64 && d.title == "hello"
+        assert d.created_at == 0i64 && d.updated_at == 0i64
+        let p = WpDoc.patch(d.id, .{ title: .Set("world") })?
+        assert p.title == "world" && p.updated_at == 0i64
+    }
+}
