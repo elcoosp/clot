@@ -1,6 +1,6 @@
 /// Bench honnête et reproductible : CRUD/relations/migrations/observabilité, avec baselines.
 ///
-/// Méthodologie : warmup puis N itérations (env `CLOT_BENCH_ITERS`, défaut 200), une base
+/// Méthodologie : warmup puis N itérations (env `CLOT_BENCH_ITERS`, défaut 5 ; `bench/run.sh` force 200 en release), une base
 /// SQLite Memory fraîche par scénario, ids/emails uniques (aucun reset), échantillons en ns
 /// via `std.sys.Clock.now()` (monotone). Rapport : min / p50 / p95 / max (p95 = rang le plus
 /// proche, `ceil(0.95 * n)`). Écrit `bench/results.json` et un tableau sur stdout.
@@ -130,9 +130,9 @@ priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
 }
 
 priv fn base_iters() -> u64 needs { std.sys.Env } {
-    let raw: str = env_or("CLOT_BENCH_ITERS", "200")
-    let v: u64 = std.num.parse_u64(raw) ?? 200u64
-    if v < 1u64 { 200u64 } else { v }
+    let raw: str = env_or("CLOT_BENCH_ITERS", "5")
+    let v: u64 = std.num.parse_u64(raw) ?? 5u64
+    if v < 1u64 { 5u64 } else { v }
 }
 
 priv fn heavy_n(n: u64) -> u64 {

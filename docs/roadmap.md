@@ -40,6 +40,11 @@
 - **Vague 8** (24/12) : WP-8.1 `model_catalog_direct` par défaut dans `diff.plan` et le CLI (0,22 ms / 100 tables) ;
   WP-8.2 `docs/architecture.md` + `docs/contributing.md` + carte rapide AGENTS.md ; WP-8.3 layer `clot.LogQueries`
   + `docs/observability.md`. Release **v0.2.0**.
+- **Vague 9** (24/12, « production ready ») : WP-9.1 benchmark honnête (11 scénarios, p50/p95, baselines,
+  `docs/benchmarks.md` : create 9,3 µs, find 7,0 µs, load 1000 parents 10,4 ms vs N+1 59,0 ms, catalog direct
+  100 tables 0,217 ms vs replay 34,6 ms) ; WP-9.2 audit 12 axes (`docs/production-readiness.md`, fix `page(limit 0)`) ;
+  WP-9.3 e2e fichier SQLite (WAL, generate/migrate/check, drift) ; WP-9.4 sécurité (fix injection scaffold
+  `DEFAULT` multi-ligne, 17 tests adverses, `docs/security.md`). Release **v0.3.0**.
 - Suite : micro-optimisations bsqlite (ou chemin DDL direct), `clot.Observer` (v1.1), `clot introspect` (v1.1),
   remote GitHub + PRs.
 

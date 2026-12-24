@@ -3,7 +3,7 @@
 /// Le CLI est une bibliothèque (`clot.cli.run(tables, argv)`), pas un binaire autonome : l'app fournit ses tables.
 Package {
     name: "clot.cli"
-    version: "0.2.0"
+    version: "0.3.0"
     caps: [.Clock, .Fs, .Stdio]
     test_caps: [.Clock, .Fs, .Stdio, .Env]
     deps: [

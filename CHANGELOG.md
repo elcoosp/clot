@@ -4,6 +4,27 @@ Toutes les évolutions notables de clot sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnage
 [Semantic Versioning](https://semver.org/lang/fr/) (0.x : API expérimentale).
 
+## [0.3.0] — 2026-12-24
+
+### Added
+
+- Benchmarks honnêtes et reproductibles (`bench/`, `docs/benchmarks.md`) : 11 scénarios avec baselines
+  spatter/sql/N+1, warmup, N itérations, min/p50/p95/max, `bench/results.json` (env, version, date) ;
+  `bench/run.sh [--release|--dev] [--quick]`.
+- Audit « production ready » sur 12 axes avec preuves : `docs/production-readiness.md`.
+- Tests e2e sur fichier SQLite réel (`pkg/clot.cli/e2e_tests.blood`) : generate → verify → migrate → check,
+  WAL, entités sur le fichier, idempotence, drift ; `docs/usage.md` §11.
+- Revue de sécurité (`docs/security.md`) + 17 tests adverses (`pkg/clot/security_tests.blood`,
+  `pkg/clot.cli/security_tests.blood`) ; harnais `tools/check_refusals.sh` (10/10).
+
+### Fixed
+
+- **Sécurité** : `scaffold_sqlite` (`introspect`) neutralise les sauts de ligne dans un `DEFAULT` multi-ligne
+  (un défaut SQLite pouvait injecter des lignes de code Blood dans le source généré).
+- `page(after, 0)` renvoyait 1 ligne au lieu d'une page vide.
+- Bench lancé directement (`blood test bench`) ne dépasse plus le timeout par défaut (5 itérations,
+  `bench/run.sh` force 200).
+
 ## [0.2.0] — 2026-12-24
 
 ### Added
