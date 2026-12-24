@@ -176,12 +176,12 @@ priv fn rel_parse_specs(s: std.meta.Schema, fields: Vec<std.meta.Field>, parent_
         let target_ty: std.meta.Ty = if kind == "has_many" || kind == "many_to_many" {
             match rel_generic_arg(s, f.ty, "std.Vec") {
                 .Some(inner) => inner,
-                .None => fail rel_refuse(f.name, "`".concat(kind.clone()).concat("` requires a Vec<T> field")),
+                .None => fail rel_refuse(f.name, "`".concat(kind).concat("` requires a Vec<T> field")),
             }
         } else {
             match rel_generic_arg(s, f.ty, "std.Option") {
                 .Some(inner) => inner,
-                .None => fail rel_refuse(f.name, "`".concat(kind.clone()).concat("` requires an Option<T> field")),
+                .None => fail rel_refuse(f.name, "`".concat(kind).concat("` requires an Option<T> field")),
             }
         }
         let target_def: std.meta.Def = match s.types[target_ty.id] {
@@ -215,7 +215,7 @@ priv fn rel_parse_specs(s: std.meta.Schema, fields: Vec<std.meta.Field>, parent_
                         .Some(o) => child_opt = o,
                         .None => fail rel_refuse(f.name, "`fk` column must be i64 or Option<i64>"),
                     },
-                    .None => fail rel_refuse(f.name, "target has no field named `".concat(fk.clone()).concat("`")),
+                    .None => fail rel_refuse(f.name, "target has no field named `".concat(fk).concat("`")),
                 },
                 .None => fail rel_refuse(f.name, "relation target must be a struct"),
             }
@@ -230,7 +230,7 @@ priv fn rel_parse_specs(s: std.meta.Schema, fields: Vec<std.meta.Field>, parent_
                         .Some(o) => parent_opt = o,
                         .None => fail rel_refuse(f.name, "`fk` field must be i64 or Option<i64>"),
                     },
-                    .None => fail rel_refuse(f.name, "parent has no field named `".concat(fk.clone()).concat("`")),
+                    .None => fail rel_refuse(f.name, "parent has no field named `".concat(fk).concat("`")),
                 },
                 .None => fail rel_refuse(f.name, "parent must be a struct"),
             }
@@ -271,9 +271,9 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
     }
     let parent_def: std.meta.Def = match rel_find_def(s, parent_name) {
         .Some(d) => d,
-        .None => match rel_parent_from_fields(s, fields.clone(), parent_name) {
+        .None => match rel_parent_from_fields(s, fields, parent_name) {
             .Some(d) => d,
-            .None => fail rel_refuse("parent", "parent type `".concat(parent_name.clone()).concat("` not found (reference the parent type in a field, e.g. `pub _parent: Option<M> = .None`)"))
+            .None => fail rel_refuse("parent", "parent type `".concat(parent_name).concat("` not found (reference the parent type in a field, e.g. `pub _parent: Option<M> = .None`)"))
         },
     }
     if rel_struct_fields(s, parent_def) is .None {
@@ -311,17 +311,17 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
         let grp_name: str = "grp_".concat(std.meta.numbered("", k))
         let j_name: str = "j_".concat(std.meta.numbered("", k))
         let call: std.meta.Expr = if sp.kind == "has_many" || sp.kind == "has_one" {
-            let order_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.order.clone())
-            let fk_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.fk.clone())
-            let rows_local: std.meta.Expr = std.meta.local(mut b, rows_name.clone())
-            let keys_local: std.meta.Expr = std.meta.local(mut b, keys_name.clone())
-            let j_local: std.meta.Expr = std.meta.local(mut b, j_name.clone())
+            let order_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.order)
+            let fk_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.fk)
+            let rows_local: std.meta.Expr = std.meta.local(mut b, rows_name)
+            let keys_local: std.meta.Expr = std.meta.local(mut b, keys_name)
+            let j_local: std.meta.Expr = std.meta.local(mut b, j_name)
             let rows_call: std.meta.Expr = quote { $(u.children)::<$(m_ty), $(sp.target_ty)>($p0, $fk_lit, $order_lit)? }
             let rows_len1: std.meta.Expr = quote { $(u.vec_len)::<$(sp.target_ty)>($rows_local) }
             let rows_len2: std.meta.Expr = quote { $(u.vec_len)::<$(sp.target_ty)>($rows_local) }
             let cap_keys: std.meta.Expr = quote { $(u.vec_with_capacity)::<$(opt_i64_ty)>($rows_len1) }
             let row_at: std.meta.Expr = std.meta.push_expr(mut b, .Index { base: rows_local, index: j_local })
-            let fv: std.meta.Expr = std.meta.field_expr(mut b, row_at, sp.fk.clone())
+            let fv: std.meta.Expr = std.meta.field_expr(mut b, row_at, sp.fk)
             let val: std.meta.Expr = if sp.child_opt {
                 fv
             } else {
@@ -348,35 +348,35 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
                     ty: u64_ty,
                     source: std.meta.ForSource.Range { start: zero_u, end: rows_len2 },
                     else_body: .None,
-                    binder: std.meta.bind_pat(mut b, j_name.clone()),
+                    binder: std.meta.bind_pat(mut b, j_name),
                     body: push,
                 },
             })
             let lim_lit: std.meta.Expr = std.meta.push_expr(mut b, .LitI64 { value: if sp.kind == "has_one" { 1i64 } else { sp.limit } })
             let group_call: std.meta.Expr = quote { $(u.group)::<$(m_ty), $(sp.target_ty)>($p0, $rows_local, $keys_local, $lim_lit) }
             let inner: std.meta.Expr = if sp.kind == "has_one" {
-                let grp_local: std.meta.Expr = std.meta.local(mut b, grp_name.clone())
+                let grp_local: std.meta.Expr = std.meta.local(mut b, grp_name)
                 quote { $(u.first)::<$(sp.target_ty)>($grp_local) }
             } else {
                 group_call
             }
             if sp.kind == "has_one" {
                 let vec_vec_target_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.vec, args: [vec_target_ty] })
-                let grp_local2: std.meta.Expr = std.meta.local(mut b, grp_name.clone())
+                let grp_local2: std.meta.Expr = std.meta.local(mut b, grp_name)
                 let first_ret: std.meta.Expr = quote { $(u.first)::<$(sp.target_ty)>($grp_local2) }
-                inner = std.meta.let_expr(mut b, grp_name.clone(), vec_vec_target_ty, group_call, first_ret)
+                inner = std.meta.let_expr(mut b, grp_name, vec_vec_target_ty, group_call, first_ret)
             }
             let after_loop: std.meta.Expr = std.meta.block_tail(mut b, [keys_loop], inner)
-            let with_keys: std.meta.Expr = std.meta.let_expr(mut b, keys_name.clone(), vec_opt_i64_ty, cap_keys, after_loop)
-            std.meta.let_expr(mut b, rows_name.clone(), vec_target_ty, rows_call, with_keys)
+            let with_keys: std.meta.Expr = std.meta.let_expr(mut b, keys_name, vec_opt_i64_ty, cap_keys, after_loop)
+            std.meta.let_expr(mut b, rows_name, vec_target_ty, rows_call, with_keys)
         } else if sp.kind == "belongs_to" {
-            let keys_local: std.meta.Expr = std.meta.local(mut b, keys_name.clone())
-            let j_local: std.meta.Expr = std.meta.local(mut b, j_name.clone())
+            let keys_local: std.meta.Expr = std.meta.local(mut b, keys_name)
+            let j_local: std.meta.Expr = std.meta.local(mut b, j_name)
             let len1: std.meta.Expr = quote { $(u.slice_len)::<$(m_ty)>($p0) }
             let len2: std.meta.Expr = quote { $(u.slice_len)::<$(m_ty)>($p0) }
             let cap_keys: std.meta.Expr = quote { $(u.vec_with_capacity)::<$(opt_i64_ty)>($len1) }
             let parent_at: std.meta.Expr = std.meta.push_expr(mut b, .Index { base: p0, index: j_local })
-            let fv: std.meta.Expr = std.meta.field_expr(mut b, parent_at, sp.fk.clone())
+            let fv: std.meta.Expr = std.meta.field_expr(mut b, parent_at, sp.fk)
             let val: std.meta.Expr = if sp.parent_opt {
                 fv
             } else {
@@ -403,17 +403,17 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
                     ty: u64_ty,
                     source: std.meta.ForSource.Range { start: zero_u, end: len2 },
                     else_body: .None,
-                    binder: std.meta.bind_pat(mut b, j_name.clone()),
+                    binder: std.meta.bind_pat(mut b, j_name),
                     body: push,
                 },
             })
             let load_call: std.meta.Expr = quote { $(u.belongs_to)::<$(sp.target_ty)>($keys_local)? }
             let after_loop: std.meta.Expr = std.meta.block_tail(mut b, [keys_loop], load_call)
-            std.meta.let_expr(mut b, keys_name.clone(), vec_opt_i64_ty, cap_keys, after_loop)
+            std.meta.let_expr(mut b, keys_name, vec_opt_i64_ty, cap_keys, after_loop)
         } else {
-            let via_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.via.clone())
-            let from_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.from.clone())
-            let to_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.to.clone())
+            let via_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.via)
+            let from_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.from)
+            let to_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.to)
             quote { $(u.many_to_many)::<$(m_ty), $(sp.target_ty)>($p0, $via_lit, $from_lit, $to_lit)? }
         }
         rel_names.push(sp.name.clone())

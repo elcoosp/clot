@@ -19,6 +19,7 @@ pub struct Page<T> {
 }
 
 /// Un parent accompagné de ses relations chargées explicitement par `R.load(parents)`.
+@derive(Copy)
 pub struct With<M, R> {
     pub model: M,
     pub rels: R,
@@ -49,6 +50,7 @@ pub struct EntityAttrs {
 }
 
 /// Attributs acceptés par `@clot.SoftDelete()` (aucun pour l'instant).
+@derive(Copy)
 pub struct SoftDeleteAttrs {}
 
 /// Attributs acceptés par `@clot.Relations(...)` (header et champs).
@@ -130,7 +132,7 @@ pub struct RelationAttrs {
         clot.internal.table,
         clot.internal.col,
         clot.internal.find,
-        clot.internal.find_or_fail,
+        clot.internal.find_one,
         clot.internal.exists,
         clot.internal.delete,
         clot.internal.page,
@@ -293,7 +295,7 @@ pub fn clot.internal.find<T: spatter.TableMeta + sql.Row>(id: i64) -> Option<T> 
         .opt()?
 }
 
-pub fn clot.internal.find_or_fail<T: spatter.TableMeta + sql.Row>(id: i64) -> T needs { sql.Db } fails { sql.Error } {
+pub fn clot.internal.find_one<T: spatter.TableMeta + sql.Row>(id: i64) -> T needs { sql.Db } fails { sql.Error } {
     spatter.select(clot.internal.table<T>())
         .filter(clot.internal.pk_col<T>().eq(id))
         .one()?
@@ -452,7 +454,7 @@ pub fn clot.internal.version_of<T: spatter.TableMeta>(id: i64) -> Option<i64> ne
 }
 
 /// Erreur d'un CAS perdu : `Conflict { expected, actual }` si la ligne existe, `sql.Error.NotFound` sinon.
-priv fn conflict_error<T: spatter.TableMeta>(id: i64, expected: i64) -> clot.Error needs { sql.Db } fails { sql.Error, clot.Error } {
+priv fn conflict_error<T: spatter.TableMeta>(id: i64, expected: i64) -> clot.Error needs { sql.Db } fails { sql.Error } {
     match clot.internal.version_of<T>(id)? {
         .Some(actual) => clot.Error.Conflict { expected: expected, actual: actual },
         .None => fail sql.Error.NotFound,
@@ -557,7 +559,7 @@ pub fn clot.internal.find_in<T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64
 }
 
 pub fn clot.internal.find_or_fail_in<T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64) -> T needs { sql.Db } fails { sql.Error } {
-    provide { sql.InTx(tx.id()) } { clot.internal.find_or_fail<T>(id)? }
+    provide { sql.InTx(tx.id()) } { clot.internal.find_one<T>(id)? }
 }
 
 pub fn clot.internal.exists_in<T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64) -> bool needs { sql.Db } fails { sql.Error } {

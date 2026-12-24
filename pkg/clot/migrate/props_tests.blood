@@ -53,7 +53,7 @@ priv fn p_cat(n_tables: u64, seed: u64) -> Catalog {
 
 test "props: P1 un Problem interdit tout step destructif" {
     let bad = p_plan([p_step("ALTER TABLE \"t\" RENAME COLUMN \"a\" TO \"b\"", true, "t")], [p_prob("t", "a")])
-    assert !p1_no_destructive_with_problems(bad.clone())
+    assert !p1_no_destructive_with_problems(bad)
     let ok_problem_no_step = p_plan([], [p_prob("t", "a")])
     assert p1_no_destructive_with_problems(ok_problem_no_step)
     let ok_destructive_no_problem = p_plan([p_step("ALTER TABLE \"t\" RENAME COLUMN \"a\" TO \"b\"", true, "t")], [])
@@ -83,7 +83,7 @@ test "props: P3 tout ADD COLUMN cible une table existante ou créée" {
         p_step("ALTER TABLE a ADD COLUMN x TEXT", false, "a"),
         p_step("ALTER TABLE t ADD COLUMN y TEXT", false, "t"),
     ], [])
-    assert p3_add_column_tables_exist(p.clone(), ["t"])
+    assert p3_add_column_tables_exist(p, ["t"])
     assert !p3_add_column_tables_exist(p, ["other"])
     let orphan = p_plan([p_step("ALTER TABLE ghost ADD COLUMN x TEXT", false, "ghost")], [])
     assert !p3_add_column_tables_exist(orphan, ["t"])
@@ -93,8 +93,8 @@ test "props: P3 tout ADD COLUMN cible une table existante ou créée" {
 test "props: P4 et check_plan" {
     assert p4_empty(p_plan([], []))
     let non_empty = p_plan([p_step("CREATE TABLE a(id INTEGER)", false, "a")], [])
-    assert !p4_empty(non_empty.clone())
-    assert check_plan(non_empty.clone(), []).len() == 0u64
+    assert !p4_empty(non_empty)
+    assert check_plan(non_empty, []).len() == 0u64
     let clean = p_plan([p_step("ALTER TABLE t ADD COLUMN x TEXT", false, "t")], [p_prob("t", "y")])
     assert check_plan(clean, ["t"]).len() == 0u64
 }
@@ -106,11 +106,11 @@ test "props: diff(cat, cat) est vide sur catalogues pseudo-aléatoires" {
         seed = (seed * 1103515245u64 + 12345u64) % 2147483648u64
         let n: u64 = seed % 5u64
         let cat: Catalog = p_cat(n, seed + i)
-        let p: clot.Plan = diff([], cat.clone(), cat, [])
-        assert p4_empty(p.clone())
-        assert p1_no_destructive_with_problems(p.clone())
-        assert p2_no_duplicate_create(p.clone())
-        assert p3_add_column_tables_exist(p.clone(), empty)
+        let p: clot.Plan = diff([], cat, cat, [])
+        assert p4_empty(p)
+        assert p1_no_destructive_with_problems(p)
+        assert p2_no_duplicate_create(p)
+        assert p3_add_column_tables_exist(p, empty)
     }
 }
 
@@ -123,7 +123,7 @@ test "props: diff avec Problems n'émet aucun step destructif (pseudo-aléatoire
         let target: Catalog = p_cat(n, seed + i + 1u64)
         let r = Rename { table: "t0", from: "c0", to: "c1" }
         let p: clot.Plan = diff([], model, target, [r])
-        assert p1_no_destructive_with_problems(p.clone())
-        assert p2_no_duplicate_create(p.clone())
+        assert p1_no_destructive_with_problems(p)
+        assert p2_no_duplicate_create(p)
     }
 }

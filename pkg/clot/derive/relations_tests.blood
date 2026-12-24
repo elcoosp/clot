@@ -44,7 +44,7 @@ pub struct RelTag {
     pub name: str,
 }
 
-@derive(spatter.sqlite.Table, Eq, Show)
+@derive(spatter.sqlite.Table, Eq, Show, Copy)
 @spatter.sqlite.Table(name: "rel_post_tags", strict: true)
 pub struct RelPostTag {
     @spatter.sqlite.Table(pk: true, auto_increment: true)

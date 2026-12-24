@@ -7,18 +7,18 @@ namespace clot.migrate
 
 /// Vrai si le step crée une table (`CREATE TABLE ...`).
 pub fn is_create_step(s: clot.Step) -> bool from {} {
-    std.text.ascii_upper_str(std.text.trim(s.sql.clone())).starts_with("CREATE TABLE")
+    std.text.ascii_upper_str(std.text.trim(s.sql)).starts_with("CREATE TABLE")
 }
 
 /// Vrai si le step ajoute une colonne (`ALTER TABLE ... ADD COLUMN ...`).
 pub fn is_add_column_step(s: clot.Step) -> bool from {} {
-    let u: str = std.text.ascii_upper_str(std.text.trim(s.sql.clone()))
+    let u: str = std.text.ascii_upper_str(std.text.trim(s.sql))
     u.starts_with("ALTER TABLE") && u.contains("ADD COLUMN")
 }
 
 /// Vrai si le step renomme une colonne (`ALTER TABLE ... RENAME COLUMN ...`).
 pub fn is_rename_step(s: clot.Step) -> bool from {} {
-    let u: str = std.text.ascii_upper_str(std.text.trim(s.sql.clone()))
+    let u: str = std.text.ascii_upper_str(std.text.trim(s.sql))
     u.starts_with("ALTER TABLE") && u.contains("RENAME COLUMN")
 }
 
@@ -66,8 +66,8 @@ pub fn p4_empty(p: clot.Plan) -> bool from {} {
 /// P4 (`diff(cat, cat)` vide) s'évalue séparément avec `p4_empty`.
 pub fn check_plan(p: clot.Plan, existing: [str]) -> Vec<str> from {} {
     let out: Vec<str> = []
-    if !p1_no_destructive_with_problems(p.clone()) { out.push("P1") }
-    if !p2_no_duplicate_create(p.clone()) { out.push("P2") }
-    if !p3_add_column_tables_exist(p.clone(), existing) { out.push("P3") }
+    if !p1_no_destructive_with_problems(p) { out.push("P1") }
+    if !p2_no_duplicate_create(p) { out.push("P2") }
+    if !p3_add_column_tables_exist(p, existing) { out.push("P3") }
     out
 }

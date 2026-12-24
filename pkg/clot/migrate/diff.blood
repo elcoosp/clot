@@ -92,11 +92,11 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     match find_col(tcols, mc.name) {
                         Option.None => {
                             if mc.not_null && mc.default_expr is Option.None {
-                                problems.push(mk_problem(tname, mc.name.clone(),
+                                problems.push(mk_problem(tname, mc.name,
                                     clot.ProblemKind.NeedsRewrite,
                                     "colonne NOT NULL sans DEFAULT : réécriture manuelle requise"))
                             } else if mc.pk || mc.unique {
-                                problems.push(mk_problem(tname, mc.name.clone(),
+                                problems.push(mk_problem(tname, mc.name,
                                     clot.ProblemKind.NeedsRewrite,
                                     "colonne PK/UNIQUE ajoutée : réécriture manuelle requise"))
                             } else {
@@ -119,7 +119,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                 for ci in 0u64..tcols.len() {
                     let tc: ColCat = tcols[ci].clone()
                     if !col_named(mt.columns, tc.name) {
-                        problems.push(mk_problem(tname, tc.name.clone(),
+                        problems.push(mk_problem(tname, tc.name,
                             clot.ProblemKind.MissingInDb,
                             "colonne absente du modèle (jamais de DROP)"))
                     }
@@ -128,7 +128,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                 for fi in 0u64..mt.fks.len() {
                     let mf: FkCat = mt.fks[fi].clone()
                     if !fk_contains(tt.fks, mf) {
-                        problems.push(mk_problem(tname, mf.from.clone(),
+                        problems.push(mk_problem(tname, mf.from,
                             clot.ProblemKind.ForeignKeyChanged,
                             "clé étrangère absente de la base cible"))
                     }
@@ -136,7 +136,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                 for fi in 0u64..tt.fks.len() {
                     let tf: FkCat = tt.fks[fi].clone()
                     if !fk_contains(mt.fks, tf) {
-                        problems.push(mk_problem(tname, tf.from.clone(),
+                        problems.push(mk_problem(tname, tf.from,
                             clot.ProblemKind.ForeignKeyChanged,
                             "clé étrangère absente du modèle"))
                     }
@@ -283,12 +283,12 @@ priv fn add_column_sql(table: str, col: ColCat) -> str {
     std.text.push(mut out, " ADD COLUMN ")
     std.text.push(mut out, quote_ident(col.name))
     std.text.push(mut out, " ")
-    std.text.push(mut out, col.sql_type.clone())
+    std.text.push(mut out, col.sql_type)
     if col.not_null { std.text.push(mut out, " NOT NULL") }
     match col.default_expr {
         Option.Some(d) => {
             std.text.push(mut out, " DEFAULT ")
-            std.text.push(mut out, d.clone())
+            std.text.push(mut out, d)
         },
         Option.None => {},
     }
@@ -320,7 +320,7 @@ priv fn create_index_sql(table: str, idx: IdxCat) -> str {
 priv fn deterministic_index_name(table: str, columns: Vec<str>) -> str {
     let out: str = std.text.with_capacity(32u64)
     std.text.push(mut out, "idx_")
-    std.text.push(mut out, table.clone())
+    std.text.push(mut out, table)
     for i in 0u64..columns.len() {
         std.text.push(mut out, "_")
         std.text.push(mut out, columns[i].clone())
@@ -331,23 +331,23 @@ priv fn deterministic_index_name(table: str, columns: Vec<str>) -> str {
 priv fn compare_cols(table: str, mc: ColCat, tc: ColCat) -> Vec<clot.Problem> {
     let out: Vec<clot.Problem> = []
     if !std.text.eq_ignore_ascii_case(canon_type(mc.sql_type), canon_type(tc.sql_type)) {
-        out.push(mk_problem(table.clone(), mc.name.clone(), clot.ProblemKind.TypeChanged,
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.TypeChanged,
             "type différent : modèle ${mc.sql_type}, cible ${tc.sql_type}"))
     }
     if mc.not_null != tc.not_null {
-        out.push(mk_problem(table.clone(), mc.name.clone(), clot.ProblemKind.NullabilityChanged,
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.NullabilityChanged,
             "nullabilité différente"))
     }
     if norm_default(mc.default_expr) != norm_default(tc.default_expr) {
-        out.push(mk_problem(table.clone(), mc.name.clone(), clot.ProblemKind.DefaultChanged,
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.DefaultChanged,
             "valeur par défaut différente"))
     }
     if mc.unique != tc.unique {
-        out.push(mk_problem(table.clone(), mc.name.clone(), clot.ProblemKind.UniqueChanged,
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.UniqueChanged,
             "contrainte UNIQUE différente"))
     }
     if mc.pk != tc.pk {
-        out.push(mk_problem(table.clone(), mc.name.clone(), clot.ProblemKind.PrimaryKeyChanged,
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.PrimaryKeyChanged,
             "clé primaire différente"))
     }
     out
@@ -365,21 +365,17 @@ priv fn topo_order(cats: [TableCat]) -> Vec<str> {
         for i in 0u64..names.len() {
             let n: str = names[i].clone()
             if done.contains(n.clone()) { continue }
-            let t: TableCat = match find_cat(cats, n.clone()) {
+            let t: TableCat = match find_cat(cats, n) {
                 Option.Some(c) => c,
                 Option.None => continue,
             }
-            let ready: bool = true
-            for fi in 0u64..t.fks.len() {
+            let ready: bool = for fi in 0u64..t.fks.len() {
                 let dep: str = t.fks[fi].to_table.clone()
                 if dep == n { continue }
                 if dep.len() == 0u64 { continue }
-                if find_cat(cats, dep.clone()) is Option.None { continue }
-                if !done.contains(dep) {
-                    ready = false
-                    break
-                }
-            }
+                if find_cat(cats, dep) is Option.None { continue }
+                if !done.contains(dep) { break false }
+            } else { true }
             if ready {
                 done.push(n)
                 progressed = true

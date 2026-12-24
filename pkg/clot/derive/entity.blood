@@ -142,7 +142,7 @@ priv fn load_uses(s: std.meta.Schema) -> Uses fails { std.meta.Refused } {
         table_fn: std.meta.declared_use(s, "clot.internal.table")?,
         col_fn: std.meta.declared_use(s, "clot.internal.col")?,
         find_fn: std.meta.declared_use(s, "clot.internal.find")?,
-        find_or_fail_fn: std.meta.declared_use(s, "clot.internal.find_or_fail")?,
+        find_or_fail_fn: std.meta.declared_use(s, "clot.internal.find_one")?,
         exists_fn: std.meta.declared_use(s, "clot.internal.exists")?,
         delete_fn: std.meta.declared_use(s, "clot.internal.delete")?,
         page_fn: std.meta.declared_use(s, "clot.internal.page")?,

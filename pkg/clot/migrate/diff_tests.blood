@@ -138,11 +138,11 @@ test "diff: type, nullabilité, défaut, unique, pk, fk différents -> Problems"
     let p = diff([], model, target, [])
     assert p.steps.len() == 0u64
     assert p.problems.len() == 6u64
-    assert t_count_kind(p.clone(), clot.ProblemKind.TypeChanged) == 1u64
-    assert t_count_kind(p.clone(), clot.ProblemKind.NullabilityChanged) == 1u64
-    assert t_count_kind(p.clone(), clot.ProblemKind.DefaultChanged) == 1u64
-    assert t_count_kind(p.clone(), clot.ProblemKind.UniqueChanged) == 1u64
-    assert t_count_kind(p.clone(), clot.ProblemKind.PrimaryKeyChanged) == 1u64
+    assert t_count_kind(p, clot.ProblemKind.TypeChanged) == 1u64
+    assert t_count_kind(p, clot.ProblemKind.NullabilityChanged) == 1u64
+    assert t_count_kind(p, clot.ProblemKind.DefaultChanged) == 1u64
+    assert t_count_kind(p, clot.ProblemKind.UniqueChanged) == 1u64
+    assert t_count_kind(p, clot.ProblemKind.PrimaryKeyChanged) == 1u64
     assert t_count_kind(p, clot.ProblemKind.ForeignKeyChanged) == 1u64
 }
 
@@ -154,9 +154,9 @@ test "diff: index manquant -> CREATE [UNIQUE] INDEX ; index présent -> rien" {
     ]
     let idx_name = IdxCat { name: "idx_t_name", unique: false, columns: ["name"] }
     let idx_email = IdxCat { name: "", unique: true, columns: ["email"] }
-    let model = t_cat([t_tab("t", cols.clone(), [], [idx_name.clone(), idx_email.clone()])])
-    let target = t_cat([t_tab("t", cols.clone(), [], [])])
-    let p = diff([], model.clone(), target.clone(), [])
+    let model = t_cat([t_tab("t", cols, [], [idx_name.clone(), idx_email.clone()])])
+    let target = t_cat([t_tab("t", cols, [], [])])
+    let p = diff([], model, target, [])
     assert p.problems.len() == 0u64
     assert p.steps.len() == 2u64
     assert p.steps[0u64].sql == "CREATE INDEX \"idx_t_name\" ON \"t\" (\"name\")"
@@ -199,7 +199,7 @@ test "diff: sans rename, le couple disparu/apparu reste deux Problems" {
     ])])
     let p = diff([], model, target, [])
     assert p.problems.len() == 2u64
-    assert t_has_problem(p.clone(), "name", clot.ProblemKind.MissingInDb)
+    assert t_has_problem(p, "name", clot.ProblemKind.MissingInDb)
     assert t_has_problem(p, "full_name", clot.ProblemKind.NeedsRewrite)
 }
 
@@ -260,7 +260,7 @@ test "diff: colonnes avant index ; table existante" {
     assert is_add_column_step(p.steps[0u64].clone())
     assert p.steps[0u64].sql == "ALTER TABLE \"t\" ADD COLUMN \"extra\" TEXT"
     assert p.steps[1u64].sql == "CREATE INDEX \"idx_t_name\" ON \"t\" (\"name\")"
-    assert p3_add_column_tables_exist(p.clone(), ["t"])
+    assert p3_add_column_tables_exist(p, ["t"])
     assert check_plan(p, ["t"]).len() == 0u64
 }
 
@@ -274,7 +274,7 @@ test "diff: catalogues identiques -> plan vide" {
             t_col("org_id", "INTEGER", false, Option<str>.None, false, false),
         ], [fk], [IdxCat { name: "sqlite_autoindex_users_1", unique: true, columns: ["email"] }]),
     ])
-    let p = diff([], cat.clone(), cat, [])
+    let p = diff([], cat, cat, [])
     assert p.steps.len() == 0u64
     assert p.problems.len() == 0u64
     assert p4_empty(p)
@@ -332,6 +332,6 @@ test "diff: propriétés P1..P4 sur un scénario mixte" {
     ])])
     let p = diff([], model, target, [])
     assert p.problems.len() == 1u64
-    assert check_plan(p.clone(), ["t"]).len() == 0u64
+    assert check_plan(p, ["t"]).len() == 0u64
     assert p1_no_destructive_with_problems(p)
 }
