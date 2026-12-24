@@ -16,12 +16,14 @@ Execution report for the `bench` benchmark (WP-9.1). The numbers below come from
 | Machine | Mac mini Apple M4 (`cpu: Apple M4`) |
 | OS / arch | macOS `Darwin 25.6.0`, `arm64` |
 | Toolchain | Blood `0.0.21` (`blood test bench --release`) |
-| Backing store | SQLite **Memory** (no disk I/O, no WAL, no fsync) |
-| Concurrency | single-threaded, one fresh Memory database per scenario |
-| Iterations | 200 for lightweight scenarios; 50 for `create_many500` and `relations.load1000`; 10 for the 100-table replay baseline |
-| Warmup | 5 iterations (not recorded) before each series |
+| Backing store | SQLite **Memory** for the micro-scenarios; the `workload.blog_file_wal` workload uses a temporary file via `sql.sqlite.Open` (**WAL**, `synchronous=NORMAL`) |
+| Concurrency | single-threaded, one fresh database per scenario/variant |
+| Iterations (reference run, 200) | 200 for lightweight scenarios; 50 for `create_many500` and `relations.load1000`; 10 for the 100-table replay baseline |
+| Iterations (WP-14.1 run, 100) | 100 for lightweight scenarios and `workload.blog_memory`; 25 for `create_many500`, `relations.load1000` and `workload.blog_file_wal`; 10 for the 100-table replay baseline |
+| Warmup | 5 iterations (not recorded) before each series (N/5 when N < 40) |
 | Clock | `std.sys.Clock.now()` (monotonic ns) |
 | Run date | 2026-12-24 |
+| Host load (WP-14.1 runs) | shared Mac mini, `load average ≈ 48–53` (other `blood` builds running); see the noise notes below |
 
 Method: each sample times **one** operation; no state is reused between iterations
 (unique emails/ids for writes, dataset seeded once for reads). Percentiles use the nearest-rank
@@ -91,11 +93,93 @@ fixture goldens were green). The SHA-256 phase of `hash` is unchanged and now do
 - **Observability**: `clot.LogQueries` with a silent sink adds less than 1 µs to `find`
   (~-0.2 µs here, within noise); the real cost depends on the configured `std.Log` sink.
 
+## Realistic workloads (WP-14.1, 2026-12-24)
+
+The micro-scenarios above time one operation in isolation. The workloads below time an **app-shaped
+loop**: one iteration performs 9 named operations against a small blog + inventory schema
+(`wl_users`, `wl_posts`, `wl_tags`, `wl_post_tags`, `wl_products`, `wl_stock_moves`):
+
+1. `create_user` — `WlUser.create` (timestamps + version `0`)
+2. `create_posts` — 5 × `WlPost.create`
+3. `tag_posts` — 3 × `WlTag.upsert` + 10 × `WlPostTag.create`
+4. `load_relations` — `WlUserRels.load` (has_many) + `WlPostRels.load` (belongs_to + many_to_many), 4 queries
+5. `paginate` — `WlPost.page(None, 10)`, keyset
+6. `patch_post` — `WlPost.patch` (title + `updated_at` refresh)
+7. `upsert_user` — `WlUser.upsert` on unique `email`
+8. `soft_delete_restore` — `WlPost.soft_delete` then `WlPost.restore`
+9. `stock_tx` — `sql.tx`: `WlProduct.find_or_fail_in`, `patch_in` (−1 stock), `WlStockMove.create_in`
+
+The **baseline** performs the same 9 operations, with the same schema and statement count, in its
+own fresh database, using public `spatter` builders (and raw `sql.exec` for `soft_delete`/`restore`
+and the upsert `ON CONFLICT`). Its relation load is **hand-batched** (the same 4 queries as the
+loader), so it is an optimistic "expert hand-written" baseline — the naive N+1 cost is measured
+separately by `relations.load1000`. Each workload reports per-op p50/p95, total wall time
+(`total_ns` = sum of the measured iterations), ops/sec (`total_ops * 1e9 / total_ns`; 9 ops per
+iteration), and per-iteration p50/p95. `ratio` = ORM p50 / baseline p50.
+
+### Memory workload (`workload.blog_memory`)
+
+100 iterations (warmup 5), 900 ops, SQLite Memory, release. Committed in `bench/results.json`
+(run 5 of 5 on a loaded host). The per-iteration p50 ratio across the five 100-iteration runs was
+**0.96, 1.02, 1.04, 0.96, 1.07** — the ORM is at parity with the hand-written baseline.
+
+| Operation | ORM p50 (ns) | ORM p95 (ns) | baseline p50 (ns) | baseline p95 (ns) | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `create_user` | 16 000 | 63 041 | 15 750 | 52 292 | 1.02 |
+| `create_posts` (×5) | 80 500 | 550 667 | 81 333 | 825 042 | 0.99 |
+| `tag_posts` (3 upsert + 10 links) | 157 708 | 1 608 333 | 155 291 | 742 250 | 1.02 |
+| `load_relations` (4 queries) | 122 833 | 654 833 | 99 833 | 484 500 | 1.23 |
+| `paginate` (keyset, 10) | 16 792 | 61 209 | 16 000 | 58 750 | 1.05 |
+| `patch_post` | 17 584 | 99 416 | 16 958 | 107 250 | 1.04 |
+| `upsert_user` | 20 916 | 89 125 | 20 375 | 96 292 | 1.03 |
+| `soft_delete_restore` | 27 000 | 136 666 | 23 917 | 84 708 | 1.13 |
+| `stock_tx` (3 statements + begin/commit) | 52 125 | 197 584 | 51 416 | 187 792 | 1.01 |
+| **whole loop (per iteration)** | **526 250** | **18 471 333** | **493 500** | — | **1.07** |
+
+Totals: ORM **366.8 ms** wall for 900 ops (**2 453 ops/s**), baseline **301.3 ms** (**2 987 ops/s**).
+The per-iteration p95/max carry shared-host stalls (18.5 ms / 73.0 ms; the median iteration is
+0.53 ms, the best 0.43 ms); `p50` is the stable metric. `load_relations` pays the visible cost of
+grouping rows into `Vec<Vec<_>>` (the baseline skips that grouping).
+
+### File-backed WAL workload (`workload.blog_file_wal`)
+
+Same loop on a temporary SQLite file (`sql.sqlite.Open`: `journal_mode=wal`,
+`synchronous=NORMAL`), 25 iterations (warmup 5), 225 ops, ORM and baseline on separate files.
+This is the honest disk-persistence cost: on the loaded shared host the **p50 is dominated by
+periodic WAL/IO stalls** and is not reproducible across runs — the per-iteration p50 ratio
+ORM/baseline spread from **0.37 to 10.17** across the five runs (the committed run is 0.97:
+661 µs vs 683 µs per iteration, 5 506 vs 5 841 ops/s, 40.9 ms vs 38.5 ms wall). Use `min` as the
+stable lower bound:
+
+| Operation | ORM min (ns) | baseline min (ns) | memory ORM p50 (ns) |
+| --- | ---: | ---: | ---: |
+| `create_user` | 23 750 | 26 292 | 16 000 |
+| `create_posts` (×5) | 119 292 | 128 708 | 80 500 |
+| `tag_posts` | 253 916 | 273 417 | 157 708 |
+| `load_relations` | 72 791 | 82 250 | 122 833 |
+| `paginate` | 17 416 | 17 792 | 16 792 |
+| `patch_post` | 22 000 | 23 791 | 17 584 |
+| `upsert_user` | 27 583 | 30 042 | 20 916 |
+| `soft_delete_restore` | 39 500 | 40 375 | 27 000 |
+| `stock_tx` | 60 083 | 69 542 | 52 125 |
+
+Best-case whole iteration: **643 458 ns** (file, ORM) vs **430 250 ns** (memory, ORM) — about
+**+50 %** for WAL file persistence on the best iteration. Re-measure on an idle machine before
+citing file-backed p50s/ratios; the absolute `min` numbers above are the useful ones.
+
+### Migration plan on the blog schema (`migrate.plan_blog`)
+
+`clot.migrate.plan(wl_tables, sql.Dialect.Sqlite)` on an empty Memory database produces 6
+`CREATE TABLE` steps (introspection + direct DDL catalog + diff). p50 **15 333 ns**, p95
+207 458 ns (n=100; other runs 15.5 µs and 33.9 µs under host load). No equivalent baseline.
+
 ## Explicit limitations
 
-- **No disk latency**: everything is SQLite Memory. No figure covers WAL, fsync, cold cache,
-  or an on-disk database. In production SQLite-on-disk or PostgreSQL, network/disk latency
-  dominates and these ratios do not apply.
+- **Disk latency is measured only by `workload.blog_file_wal`** (WAL, `synchronous=NORMAL`,
+  local temp file, warm OS cache): no figure covers `synchronous=FULL`/fsync per commit, cold
+  cache, or an on-disk production workload; no PostgreSQL network/pool. The file workload's p50
+  is dominated by WAL/IO stalls on a loaded shared host (see above); its `min` is the reliable
+  number.
 - **No PG network**: no PostgreSQL scenario; no pool, no TLS, no contention.
 - **No cross-ORM comparison**: baselines are Blood spatter/sql in the same binary.
   No figures from another ORM (another language, another engine) were re-measured here.
@@ -104,8 +188,17 @@ fixture goldens were green). The SHA-256 phase of `hash` is unchanged and now do
   sometimes `p95` values carry spikes (e.g. `crud.create` max 29.7 µs, `diff_100` p95 192 µs vs
   p50 113 µs); `p50` is the stable metric, `min` the optimistic lower bound. On an earlier
   control run (5 iterations) the p50s were in the same range.
-- **Iterations per scenario**: 200/50/10 are not homogeneous (expensive scenarios are
-  reduced to stay under 30 s); the actual count is in `bench/results.json`.
+- **Iterations per scenario**: 200/50/10 (or 100/25/10 when `CLOT_BENCH_ITERS=100`) are not
+  homogeneous (expensive scenarios are reduced to stay under the test timeout); the actual count
+  is in `bench/results.json`. Workload `ops_per_sec` counts the 9 named loop steps, not the
+  individual SQL statements.
+- **Hand-written baseline**: the workload baseline is a hand-batched spatter/raw-SQL
+  implementation of the same operations (optimistic for N+1, since it groups relations with 4
+  queries); the naive per-parent N+1 cost is measured separately in `relations.load1000`.
+- **Shared-host noise (WP-14.1)**: the WP-14.1 runs were taken with `load average ≈ 48–53` on the
+  Mac mini (other builds in flight). The memory workload and CRUD p50s stayed stable, but
+  `relations.load1000`, `migrate.catalog_direct_100` and especially the file-backed workload saw
+  occasional 2–10× p50 inflation; `min` is the stable lower bound.
 - **Environment metadata**: Blood 0.0.21 does not expose `uname`; `bench/run.sh` injects
   `CLOT_BENCH_OS/ARCH/CPU` via `std.os.env`. Run without `run.sh`, these fields are `unknown`.
 - **Observed stability**: an immediate re-run of the same binary, while the machine was running

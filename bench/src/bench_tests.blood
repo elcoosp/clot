@@ -43,6 +43,120 @@ pub struct BenchAuthorRels {
     pub _parent: Option<BenchAuthor> = .None,
 }
 
+// ---------------------------------------------------------------------------
+// Realistic workload: a blog (users, posts, tags, many-to-many) plus a
+// stock transaction (products, stock moves). Measured as one app-shaped loop.
+// ---------------------------------------------------------------------------
+
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
+@spatter.sqlite.Table(name: "wl_users", strict: true)
+@clot.Entity(timestamps: true, version: true, conflict: "email")
+@clot.SoftDelete()
+pub struct WlUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub email: str,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
+@spatter.sqlite.Table(name: "wl_posts", strict: true)
+@clot.Entity(timestamps: true)
+@clot.SoftDelete()
+pub struct WlPost {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(references: "wl_users.id", on_delete: "CASCADE")
+    pub author_id: i64,
+    pub title: str,
+    @spatter.sqlite.Table(unique: true)
+    pub slug: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub views: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wl_tags", strict: true)
+@clot.Entity(conflict: "name")
+pub struct WlTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub name: str,
+    pub color: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Copy, Eq, Show)
+@spatter.sqlite.Table(name: "wl_post_tags", strict: true)
+@clot.Entity()
+pub struct WlPostTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(references: "wl_posts.id", on_delete: "CASCADE")
+    pub post_id: i64,
+    @spatter.sqlite.Table(references: "wl_tags.id", on_delete: "CASCADE")
+    pub tag_id: i64,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "WlUser")
+pub struct WlUserRels {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "id")
+    pub posts: Vec<WlPost>,
+    pub _parent: Option<WlUser> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "WlPost")
+pub struct WlPostRels {
+    @clot.Relations(kind: "belongs_to", fk: "author_id")
+    pub author: Option<WlUser>,
+    @clot.Relations(kind: "many_to_many", via: "wl_post_tags", from: "post_id", to: "tag_id")
+    pub tags: Vec<WlTag>,
+    pub _parent: Option<WlPost> = .None,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wl_products", strict: true)
+@clot.Entity(timestamps: true)
+pub struct WlProduct {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub sku: str,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub stock: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Copy, Eq, Show)
+@spatter.sqlite.Table(name: "wl_stock_moves", strict: true)
+@clot.Entity()
+pub struct WlStockMove {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(references: "wl_products.id", on_delete: "CASCADE")
+    pub product_id: i64,
+    pub qty: i64,
+}
+
 /// Silent log layer: needed by `clot.LogQueries`, no writes are kept.
 priv layer BenchNullLog: std.Log {
     fn enabled(_level: std.log.Level, _target: str) -> bool {
@@ -605,6 +719,426 @@ priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock
     with_base(mk("observe.find_logqueries", n, move s), "find_without_layer", n, move b)
 }
 
+// ---------------------------------------------------------------------------
+// Realistic app workload: one measured iteration mixes create user, create 5
+// posts, upsert 3 tags + link 10 post_tags, load has_many/belongs_to/M2M
+// relations, keyset paginate, patch a post, upsert the user, soft-delete +
+// restore a post, and a stock-adjust transaction (read, update, insert move).
+// The hand-written spatter/raw-SQL baseline performs the same operations on
+// an identical schema in its own fresh database.
+// ---------------------------------------------------------------------------
+
+priv struct WlSamples {
+    pub total: Vec<u64>,
+    pub create_user: Vec<u64>,
+    pub create_posts: Vec<u64>,
+    pub tag_posts: Vec<u64>,
+    pub load_relations: Vec<u64>,
+    pub paginate: Vec<u64>,
+    pub patch_post: Vec<u64>,
+    pub upsert_user: Vec<u64>,
+    pub soft_delete_restore: Vec<u64>,
+    pub stock_tx: Vec<u64>,
+}
+
+priv struct OpStat {
+    pub name: str,
+    pub st: Stat,
+}
+
+priv struct WorkloadResult {
+    pub name: str,
+    pub backing: str,
+    pub iters: u64,
+    pub warm: u64,
+    pub ops_per_iter: u64,
+    pub ops: Vec<OpStat>,
+    pub iter_st: Stat,
+    pub total_ns: u64,
+    pub base_ops: Vec<OpStat>,
+    pub base_iter_st: Stat,
+    pub base_total_ns: u64,
+}
+
+priv fn wl_empty_samples() -> WlSamples {
+    WlSamples {
+        total: Vec.new<u64>(),
+        create_user: Vec.new<u64>(),
+        create_posts: Vec.new<u64>(),
+        tag_posts: Vec.new<u64>(),
+        load_relations: Vec.new<u64>(),
+        paginate: Vec.new<u64>(),
+        patch_post: Vec.new<u64>(),
+        upsert_user: Vec.new<u64>(),
+        soft_delete_restore: Vec.new<u64>(),
+        stock_tx: Vec.new<u64>(),
+    }
+}
+
+priv fn wl_tag(k: u64) -> str {
+    if k == 0u64 {
+        "rust"
+    } else if k == 1u64 {
+        "sql"
+    } else {
+        "bench"
+    }
+}
+
+priv fn wl_tables() -> Vec<clot.Table> {
+    let list: Vec<clot.Table> = [
+        clot.Table { name: "wl_users", create_sql: clot.TableDef.create_sql<WlUser>().clone() },
+        clot.Table { name: "wl_posts", create_sql: clot.TableDef.create_sql<WlPost>().clone() },
+        clot.Table { name: "wl_tags", create_sql: clot.TableDef.create_sql<WlTag>().clone() },
+        clot.Table { name: "wl_post_tags", create_sql: clot.TableDef.create_sql<WlPostTag>().clone() },
+        clot.Table { name: "wl_products", create_sql: clot.TableDef.create_sql<WlProduct>().clone() },
+        clot.Table { name: "wl_stock_moves", create_sql: clot.TableDef.create_sql<WlStockMove>().clone() },
+    ]
+    list
+}
+
+priv fn wl_setup() -> i64 needs { std.sys.Clock, sql.Db } fails { sql.Error } {
+    let _ = sql.exec(WlUser.create_table_sql(), [])?
+    let _ = sql.exec(WlPost.create_table_sql(), [])?
+    let _ = sql.exec(WlTag.create_table_sql(), [])?
+    let _ = sql.exec(WlPostTag.create_table_sql(), [])?
+    let _ = sql.exec(WlProduct.create_table_sql(), [])?
+    let _ = sql.exec(WlStockMove.create_table_sql(), [])?
+    let t: i64 = clot.now_ms()
+    let p: WlProduct = spatter.insert(WlProduct.table())
+        .values(.{ sku: "SKU-1", name: "Clou", stock: .Some(1000000i64), created_at: .Some(t), updated_at: .Some(t) })
+        .returning_one()?
+    p.id
+}
+
+priv fn wl_tx_orm(tx: sql.Tx, product_id: i64) -> i64 needs { std.sys.Clock, sql.Db } fails { sql.Error } {
+    let p = WlProduct.find_or_fail_in(tx, product_id)?
+    let upd = WlProduct.patch_in(tx, product_id, .{ stock: .Set(p.stock - 1i64) })?
+    let _m = WlStockMove.create_in(tx, .{ product_id: product_id, qty: -1i64 })?
+    upd.stock
+}
+
+priv fn wl_tx_raw(tx: sql.Tx, product_id: i64) -> i64 needs { std.sys.Clock, sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } {
+        let found: Option<WlProduct> = spatter.select(WlProduct.table())
+            .filter(WlProduct.cols().id.eq(product_id))
+            .opt()?
+        let p: WlProduct = match found {
+            Option.Some(v) => v,
+            Option.None => fail sql.Error.NotFound,
+        }
+        let t: i64 = clot.now_ms()
+        let upd: WlProduct = spatter.update(WlProduct.table())
+            .set(.{ stock: .Set(p.stock - 1i64), updated_at: .Set(t) })
+            .filter(WlProduct.cols().id.eq(product_id))
+            .returning_one()?
+        let _m = spatter.insert(WlStockMove.table())
+            .values(.{ product_id: product_id, qty: -1i64 })
+            .returning_one()?
+        upd.stock
+    }
+}
+
+priv fn wl_orm_samples(n: u64, warm: u64, product_id: i64) -> WlSamples needs { std.sys.Clock, sql.Db } fails { sql.Error } {
+    let s: WlSamples = wl_empty_samples()
+    for it in 0u64..(n + warm) {
+        let email: str = "wl${it}@bench.dev"
+        let start: u64 = std.sys.Clock.now()
+
+        let t0: u64 = std.sys.Clock.now()
+        let user = WlUser.create(.{ email: email.clone(), name: "Ada" })?
+        let t1: u64 = std.sys.Clock.now()
+        if it >= warm { s.create_user.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let posts: Vec<WlPost> = Vec.with_capacity<WlPost>(5u64)
+        for j in 0u64..5u64 {
+            posts.push(WlPost.create(.{ author_id: user.id, title: "Post ${j}", slug: "p${it}_${j}", views: 0i64 })?)
+        }
+        let t1: u64 = std.sys.Clock.now()
+        if it >= warm { s.create_posts.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let tags: Vec<WlTag> = Vec.with_capacity<WlTag>(3u64)
+        for k in 0u64..3u64 {
+            tags.push(WlTag.upsert(.{ name: wl_tag(k), color: "blue" })?)
+        }
+        for j in 0u64..5u64 {
+            for k in 0u64..2u64 {
+                let _link = WlPostTag.create(.{ post_id: posts[j].id, tag_id: tags[k].id })?
+            }
+        }
+        let t1: u64 = std.sys.Clock.now()
+        if it >= warm { s.tag_posts.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let loaded_user = WlUserRels.load([user.clone()])?
+        let loaded_posts = WlPostRels.load(posts.view_of())?
+        let t1: u64 = std.sys.Clock.now()
+        assert loaded_user.len() == 1u64 && loaded_user[0u64].rels.posts.len() == 5u64
+        assert loaded_posts.len() == 5u64 && loaded_posts[0u64].rels.tags.len() == 2u64
+        assert loaded_posts[0u64].rels.author is .Some { value: a } && a.id == user.id
+        if it >= warm { s.load_relations.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let pg = WlPost.page(.None, 10u64)?
+        let t1: u64 = std.sys.Clock.now()
+        assert pg.items.len() > 0u64 && pg.items.len() <= 10u64
+        if it >= warm { s.paginate.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let patched = WlPost.patch(posts[0u64].id, .{ title: .Set("Updated title") })?
+        let t1: u64 = std.sys.Clock.now()
+        assert patched.title == "Updated title"
+        if it >= warm { s.patch_post.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let up = WlUser.upsert(.{ email: email.clone(), name: "Ada Updated" })?
+        let t1: u64 = std.sys.Clock.now()
+        assert up.id == user.id
+        if it >= warm { s.upsert_user.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let last_id: i64 = posts[4u64].id
+        let d: i64 = WlPost.soft_delete(last_id)?
+        let r: i64 = WlPost.restore(last_id)?
+        let t1: u64 = std.sys.Clock.now()
+        assert d == 1i64 && r == 1i64
+        if it >= warm { s.soft_delete_restore.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let stock: i64 = sql.tx() { tx => wl_tx_orm(tx, product_id)? }?
+        let t1: u64 = std.sys.Clock.now()
+        assert stock > 0i64
+        if it >= warm { s.stock_tx.push(t1 - t0) }
+
+        let end: u64 = std.sys.Clock.now()
+        if it >= warm { s.total.push(end - start) }
+    }
+    s
+}
+
+priv fn wl_raw_samples(n: u64, warm: u64, product_id: i64) -> WlSamples needs { std.sys.Clock, sql.Db } fails { sql.Error } {
+    let s: WlSamples = wl_empty_samples()
+    for it in 0u64..(n + warm) {
+        let email: str = "wl${it}@bench.dev"
+        let start: u64 = std.sys.Clock.now()
+
+        let t0: u64 = std.sys.Clock.now()
+        let t: i64 = clot.now_ms()
+        let user: WlUser = spatter.insert(WlUser.table())
+            .values(.{ email: email.clone(), name: "Ada", created_at: .Some(t), updated_at: .Some(t) })
+            .returning_one()?
+        let t1: u64 = std.sys.Clock.now()
+        if it >= warm { s.create_user.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let posts: Vec<WlPost> = Vec.with_capacity<WlPost>(5u64)
+        for j in 0u64..5u64 {
+            let tj: i64 = clot.now_ms()
+            posts.push(spatter.insert(WlPost.table())
+                .values(.{ author_id: user.id, title: "Post ${j}", slug: "p${it}_${j}", views: .Some(0i64), created_at: .Some(tj), updated_at: .Some(tj) })
+                .returning_one()?)
+        }
+        let t1: u64 = std.sys.Clock.now()
+        if it >= warm { s.create_posts.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let tags: Vec<WlTag> = Vec.with_capacity<WlTag>(3u64)
+        for k in 0u64..3u64 {
+            let up: WlTag = spatter.insert(WlTag.table())
+                .values(.{ name: wl_tag(k), color: "blue" })
+                .on_conflict_do_update(["name"], [spatter.set_excluded(WlTag.cols().color)])
+                .returning_one()?
+            tags.push(up)
+        }
+        for j in 0u64..5u64 {
+            for k in 0u64..2u64 {
+                let _ = spatter.insert(WlPostTag.table())
+                    .values(.{ post_id: posts[j].id, tag_id: tags[k].id })
+                    .returning_one()?
+            }
+        }
+        let t1: u64 = std.sys.Clock.now()
+        if it >= warm { s.tag_posts.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let bp: Vec<WlPost> = spatter.select(WlPost.table())
+            .filter(WlPost.cols().author_id.eq(user.id))
+            .order(WlPost.cols().id.asc())
+            .all()?
+        let bu: Vec<WlUser> = spatter.select(WlUser.table())
+            .filter(WlUser.cols().id.eq(user.id))
+            .all()?
+        let pids: Vec<i64> = Vec.with_capacity<i64>(bp.len())
+        for j in 0u64..bp.len() {
+            pids.push(bp[j].id)
+        }
+        let links: Vec<WlPostTag> = spatter.select(WlPostTag.table())
+            .filter(WlPostTag.cols().post_id.in_array(pids.view_of()))
+            .all()?
+        let tids: Vec<i64> = Vec.with_capacity<i64>(links.len())
+        for j in 0u64..links.len() {
+            tids.push(links[j].tag_id)
+        }
+        let ltags: Vec<WlTag> = spatter.select(WlTag.table())
+            .filter(WlTag.cols().id.in_array(tids.view_of()))
+            .order(WlTag.cols().id.asc())
+            .all()?
+        let t1: u64 = std.sys.Clock.now()
+        assert bp.len() == 5u64 && bu.len() == 1u64 && links.len() == 10u64 && ltags.len() == 2u64
+        if it >= warm { s.load_relations.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let rows: Vec<WlPost> = spatter.select(WlPost.table())
+            .order(WlPost.cols().id.asc())
+            .limit(11u64)
+            .all()?
+        let t1: u64 = std.sys.Clock.now()
+        assert rows.len() > 0u64 && rows.len() <= 11u64
+        if it >= warm { s.paginate.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let tp: i64 = clot.now_ms()
+        let patched: WlPost = spatter.update(WlPost.table())
+            .set(.{ title: .Set("Updated title"), updated_at: .Set(tp) })
+            .filter(WlPost.cols().id.eq(posts[0u64].id))
+            .returning_one()?
+        let t1: u64 = std.sys.Clock.now()
+        assert patched.title == "Updated title"
+        if it >= warm { s.patch_post.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let tu: i64 = clot.now_ms()
+        let up: WlUser = spatter.insert(WlUser.table())
+            .values(.{ email: email.clone(), name: "Ada Updated", created_at: .Some(tu), updated_at: .Some(tu) })
+            .on_conflict_do_update(["email"], [
+                spatter.set_excluded(WlUser.cols().name),
+                spatter.set(WlUser.cols().updated_at, tu),
+                spatter.set_excluded(WlUser.cols().deleted_at),
+            ])
+            .returning_one()?
+        let t1: u64 = std.sys.Clock.now()
+        assert up.id == user.id
+        if it >= warm { s.upsert_user.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let last_id: i64 = posts[4u64].id
+        let tn: i64 = clot.now_ms()
+        let d: i64 = sql.exec("UPDATE \"wl_posts\" SET \"deleted_at\" = ? WHERE \"id\" = ? AND \"deleted_at\" IS NULL", [sql.int(tn), sql.int(last_id)])?
+        let r: i64 = sql.exec("UPDATE \"wl_posts\" SET \"deleted_at\" = NULL WHERE \"id\" = ?", [sql.int(last_id)])?
+        let t1: u64 = std.sys.Clock.now()
+        assert d == 1i64 && r == 1i64
+        if it >= warm { s.soft_delete_restore.push(t1 - t0) }
+
+        let t0: u64 = std.sys.Clock.now()
+        let stock: i64 = sql.tx() { tx => wl_tx_raw(tx, product_id)? }?
+        let t1: u64 = std.sys.Clock.now()
+        assert stock > 0i64
+        if it >= warm { s.stock_tx.push(t1 - t0) }
+
+        let end: u64 = std.sys.Clock.now()
+        if it >= warm { s.total.push(end - start) }
+    }
+    s
+}
+
+priv fn wl_ops(s: WlSamples) -> Vec<OpStat> {
+    let ops: Vec<OpStat> = Vec.with_capacity<OpStat>(9u64)
+    ops.push(OpStat { name: "create_user", st: stat_of(s.create_user.clone()) })
+    ops.push(OpStat { name: "create_posts", st: stat_of(s.create_posts.clone()) })
+    ops.push(OpStat { name: "tag_posts", st: stat_of(s.tag_posts.clone()) })
+    ops.push(OpStat { name: "load_relations", st: stat_of(s.load_relations.clone()) })
+    ops.push(OpStat { name: "paginate", st: stat_of(s.paginate.clone()) })
+    ops.push(OpStat { name: "patch_post", st: stat_of(s.patch_post.clone()) })
+    ops.push(OpStat { name: "upsert_user", st: stat_of(s.upsert_user.clone()) })
+    ops.push(OpStat { name: "soft_delete_restore", st: stat_of(s.soft_delete_restore.clone()) })
+    ops.push(OpStat { name: "stock_tx", st: stat_of(s.stock_tx.clone()) })
+    ops
+}
+
+priv fn sum_ns(xs: [u64]) -> u64 {
+    let acc: u64 = 0u64
+    for i in 0u64..xs.len() {
+        acc += xs[i]
+    }
+    acc
+}
+
+priv fn ops_per_sec(ops: u64, total_ns: u64) -> u64 {
+    if total_ns == 0u64 { return 0u64 }
+    (ops * 1000000000u64) / total_ns
+}
+
+priv fn wl_result(name: str, backing: str, iters: u64, warm: u64, orm: WlSamples, base: WlSamples) -> WorkloadResult {
+    let orm_iter: Stat = stat_of(orm.total.clone())
+    let orm_total: u64 = sum_ns(orm.total.view_of())
+    let base_iter: Stat = stat_of(base.total.clone())
+    let base_total: u64 = sum_ns(base.total.view_of())
+    let orm_ops: Vec<OpStat> = wl_ops(orm)
+    let base_ops: Vec<OpStat> = wl_ops(base)
+    WorkloadResult {
+        name: name.clone(),
+        backing: backing.clone(),
+        iters: iters,
+        warm: warm,
+        ops_per_iter: 9u64,
+        ops: orm_ops,
+        iter_st: orm_iter,
+        total_ns: orm_total,
+        base_ops: base_ops,
+        base_iter_st: base_iter,
+        base_total_ns: base_total,
+    }
+}
+
+priv fn bench_workload_memory(name: str, n: u64, warm: u64) -> WorkloadResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let orm: WlSamples = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let pid: i64 = wl_setup()?
+        wl_orm_samples(n, warm, pid)?
+    }
+    let raw: WlSamples = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let pid: i64 = wl_setup()?
+        wl_raw_samples(n, warm, pid)?
+    }
+    wl_result(name, "sqlite.Memory", n, warm, orm, raw)
+}
+
+priv fn bench_workload_file(name: str, n: u64, warm: u64, root: str) -> WorkloadResult needs { std.sys.Clock, std.sys.Fs, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let orm_path: str = std.path.join(root, "orm.db")
+    let raw_path: str = std.path.join(root, "raw.db")
+    let orm: WlSamples = provide { std.sys.Clock.Live, sql.sqlite.Open(orm_path.clone(), .{}) } {
+        let pid: i64 = wl_setup()?
+        assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
+        wl_orm_samples(n, warm, pid)?
+    }
+    let raw: WlSamples = provide { std.sys.Clock.Live, sql.sqlite.Open(raw_path.clone(), .{}) } {
+        let pid: i64 = wl_setup()?
+        assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
+        wl_raw_samples(n, warm, pid)?
+    }
+    wl_result(name, "sqlite.Open (WAL, synchronous=NORMAL)", n, warm, orm, raw)
+}
+
+priv fn bench_plan_blog(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let tabs: Vec<clot.Table> = wl_tables()
+    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let out: Vec<u64> = Vec.with_capacity<u64>(n)
+        for i in 0u64..(n + warm) {
+            let t0: u64 = std.sys.Clock.now()
+            let p = clot.migrate.plan(tabs.view_of(), sql.Dialect.Sqlite)?
+            let t1: u64 = std.sys.Clock.now()
+            assert p.steps.len() == 6u64 && p.problems.len() == 0u64
+            if i >= warm { out.push(t1 - t0) }
+        }
+        out
+    }
+    mk("migrate.plan_blog", n, move s)
+}
+
 priv fn stat_json(st: Stat) -> str {
     "{\"iterations\": ${st.n}, \"min_ns\": ${st.min_ns}, \"p50_ns\": ${st.p50_ns}, \"p95_ns\": ${st.p95_ns}, \"max_ns\": ${st.max_ns}}"
 }
@@ -635,6 +1169,19 @@ test "bench: p50/p95 table + baselines + results.json" {
     results.push(bench_diff_100(n, warm))
     results.push(bench_canonical_hash_100(n, warm))
     results.push(bench_observe(n, warm)?)
+    results.push(bench_plan_blog(n, warm)?)
+
+    // Realistic workloads: one app-shaped loop per iteration, ORM vs hand-written
+    // spatter/raw-SQL baseline. The file-backed variant uses WAL on a temp file.
+    let workloads: Vec<WorkloadResult> = Vec.new<WorkloadResult>()
+    workloads.push(bench_workload_memory("workload.blog_memory", n, warm)?)
+    let file_wl: WorkloadResult = provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-bench-wl")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root: str = std.r#test.TempDir.path(tmp)
+        bench_workload_file("workload.blog_file_wal", nh, wh, root)?
+    }
+    workloads.push(move file_wl)
 
     // Non-regression guards (wide ceilings; p50).
     for k in 0u64..results.len() {
@@ -642,6 +1189,7 @@ test "bench: p50/p95 table + baselines + results.json" {
         if r.name == "migrate.catalog_direct_100" { assert r.st.p50_ns < 100000000u64 }
         if r.name == "migrate.diff_100" { assert r.st.p50_ns < 40000000u64 }
         if r.name == "crud.create" { assert r.st.p50_ns < 5000000u64 }
+        if r.name == "migrate.plan_blog" { assert r.st.p50_ns < 40000000u64 }
     }
 
     let out: str = std.text.with_capacity(4096u64)
@@ -666,9 +1214,22 @@ test "bench: p50/p95 table + baselines + results.json" {
         }
     }
 
-    let json: str = std.text.with_capacity(16384u64)
+    std.text.push(mut out, "\nworkloads (realistic app loop; each op is one step of the loop)\n")
+    for k in 0u64..workloads.len() {
+        let w = workloads[k]
+        let total_ops: u64 = w.iters * w.ops_per_iter
+        std.text.push(mut out, "${w.name}: iters=${w.iters} warmup=${w.warm} ops/iter=${w.ops_per_iter} total_ops=${total_ops} wall=${w.total_ns} ns ops/s=${ops_per_sec(total_ops, w.total_ns)} iter_p50=${w.iter_st.p50_ns} iter_p95=${w.iter_st.p95_ns} | baseline: wall=${w.base_total_ns} ns ops/s=${ops_per_sec(total_ops, w.base_total_ns)} iter_p50=${w.base_iter_st.p50_ns} ratio=${ratio_str(ratio_x100(w.iter_st.p50_ns, w.base_iter_st.p50_ns))}\n")
+        std.text.push(mut out, "  ${rpad("op", 22u64)}${lpad("iters", 6u64)}${lpad("min", 12u64)}${lpad("p50", 12u64)}${lpad("p95", 12u64)}${lpad("max", 12u64)}  ${lpad("base_p50", 12u64)}${lpad("base_p95", 12u64)}${lpad("ratio", 8u64)}\n")
+        for j in 0u64..w.ops.len() {
+            let o = w.ops[j]
+            let b = w.base_ops[j]
+            std.text.push(mut out, "  ${rpad(o.name, 22u64)}${lpad("${o.st.n}", 6u64)}${lpad("${o.st.min_ns}", 12u64)}${lpad("${o.st.p50_ns}", 12u64)}${lpad("${o.st.p95_ns}", 12u64)}${lpad("${o.st.max_ns}", 12u64)}  ${lpad("${b.st.p50_ns}", 12u64)}${lpad("${b.st.p95_ns}", 12u64)}${lpad(ratio_str(ratio_x100(o.st.p50_ns, b.st.p50_ns)), 8u64)}\n")
+        }
+    }
+
+    let json: str = std.text.with_capacity(32768u64)
     std.text.push(mut json, "{\n")
-    std.text.push(mut json, "  \"env\": {\"blood_version\": \"0.0.21\", \"date\": \"${date}\", \"mode\": \"${mode}\", \"os\": \"${os_name}\", \"arch\": \"${arch}\", \"cpu\": \"${cpu}\", \"iterations_default\": ${n}, \"warmup\": ${warm}, \"heavy_iterations\": ${nh}, \"warmup_heavy\": ${wh}, \"backing_store\": \"sqlite.Memory\", \"threads\": 1},\n")
+    std.text.push(mut json, "  \"env\": {\"blood_version\": \"0.0.21\", \"date\": \"${date}\", \"mode\": \"${mode}\", \"os\": \"${os_name}\", \"arch\": \"${arch}\", \"cpu\": \"${cpu}\", \"iterations_default\": ${n}, \"warmup\": ${warm}, \"heavy_iterations\": ${nh}, \"warmup_heavy\": ${wh}, \"backing_store\": \"sqlite.Memory\", \"file_backing_store\": \"sqlite.Open (WAL, synchronous=NORMAL)\", \"threads\": 1},\n")
     std.text.push(mut json, "  \"scenarios\": {\n")
     for k in 0u64..results.len() {
         let r = results[k]
@@ -680,6 +1241,21 @@ test "bench: p50/p95 table + baselines + results.json" {
             std.text.push(mut json, ", \"baseline_${j}_name\": \"${b.name}\", \"baseline_${j}_iterations\": ${b.iters}, \"baseline_${j}_min_ns\": ${b.st.min_ns}, \"baseline_${j}_p50_ns\": ${b.st.p50_ns}, \"baseline_${j}_p95_ns\": ${b.st.p95_ns}, \"baseline_${j}_max_ns\": ${b.st.max_ns}, \"baseline_${j}_ratio_p50_x100\": ${bx}")
         }
         std.text.push(mut json, "}${comma}\n")
+    }
+    std.text.push(mut json, "  },\n")
+    std.text.push(mut json, "  \"workloads\": {\n")
+    for k in 0u64..workloads.len() {
+        let w = workloads[k]
+        let comma: str = if k + 1u64 < workloads.len() { "," } else { "" }
+        let total_ops: u64 = w.iters * w.ops_per_iter
+        std.text.push(mut json, "    \"${w.name}\": {\"iterations\": ${w.iters}, \"warmup\": ${w.warm}, \"ops_per_iteration\": ${w.ops_per_iter}, \"total_ops\": ${total_ops}, \"total_ns\": ${w.total_ns}, \"ops_per_sec\": ${ops_per_sec(total_ops, w.total_ns)}, \"iter_p50_ns\": ${w.iter_st.p50_ns}, \"iter_p95_ns\": ${w.iter_st.p95_ns}, \"iter_min_ns\": ${w.iter_st.min_ns}, \"iter_max_ns\": ${w.iter_st.max_ns}, \"backing_store\": \"${w.backing}\", \"baseline_name\": \"hand_written_spatter_sql\", \"baseline_total_ops\": ${total_ops}, \"baseline_total_ns\": ${w.base_total_ns}, \"baseline_ops_per_sec\": ${ops_per_sec(total_ops, w.base_total_ns)}, \"baseline_iter_min_ns\": ${w.base_iter_st.min_ns}, \"baseline_iter_p50_ns\": ${w.base_iter_st.p50_ns}, \"baseline_iter_p95_ns\": ${w.base_iter_st.p95_ns}, \"baseline_iter_max_ns\": ${w.base_iter_st.max_ns}, \"ratio_p50_x100\": ${ratio_x100(w.iter_st.p50_ns, w.base_iter_st.p50_ns)}, \"ops\": {")
+        for j in 0u64..w.ops.len() {
+            let o = w.ops[j]
+            let b = w.base_ops[j]
+            let oc: str = if j + 1u64 < w.ops.len() { "," } else { "" }
+            std.text.push(mut json, "\"${o.name}\": {\"iterations\": ${o.st.n}, \"min_ns\": ${o.st.min_ns}, \"p50_ns\": ${o.st.p50_ns}, \"p95_ns\": ${o.st.p95_ns}, \"max_ns\": ${o.st.max_ns}, \"baseline_p50_ns\": ${b.st.p50_ns}, \"baseline_p95_ns\": ${b.st.p95_ns}, \"ratio_p50_x100\": ${ratio_x100(o.st.p50_ns, b.st.p50_ns)}}${oc}")
+        }
+        std.text.push(mut json, "}}${comma}\n")
     }
     std.text.push(mut json, "  }\n}\n")
 
