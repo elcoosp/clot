@@ -19,6 +19,7 @@ pub enum Command {
     Check { db: str, dir: str, json: bool },
     Verify { dir: str, json: bool },
     Snapshot { dir: str },
+    Introspect { db: str, out: str },
     Doctor,
     Invalid { message: str },
 }
@@ -36,6 +37,7 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
     let db: str = ""
     let dir: str = ""
     let gen: str = ""
+    let out: str = ""
     let name: str = ""
     let renames: Vec<RenameSpec> = []
     let i: u64 = 1u64
@@ -57,13 +59,15 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
                 Option.None => return invalid("renommage invalide: ${spec} (attendu <table>.<from>:<to>)"),
             }
             i += 1u64
-        } else if a == "--db" || a == "--dir" || a == "--gen" {
+        } else if a == "--db" || a == "--dir" || a == "--gen" || a == "--out" {
             if i + 1u64 >= n { return invalid("valeur manquante pour ${a}") }
             let v: str = argv[i + 1u64].clone()
             if a == "--db" {
                 db = v
             } else if a == "--dir" {
                 dir = v
+            } else if a == "--out" {
+                out = v
             } else {
                 gen = v
             }
@@ -82,14 +86,15 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
     let has_db: bool = !db.is_empty()
     let has_dir: bool = !dir.is_empty()
     let has_gen: bool = !gen.is_empty()
+    let has_out: bool = !out.is_empty()
     let has_renames: bool = renames.len() > 0u64
 
     if cmd == "plan" {
-        if allow || dry || has_db || has_gen || has_name { return invalid("usage: plan [--json] [--dir DIR] [--rename SPEC]...") }
+        if allow || dry || has_db || has_gen || has_out || has_name { return invalid("usage: plan [--json] [--dir DIR] [--rename SPEC]...") }
         return Command.Plan { json: json, dir: if has_dir { dir } else { "migrations" }, renames: renames }
     }
     if cmd == "generate" {
-        if json || dry || has_db { return invalid("usage: generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...") }
+        if json || dry || has_db || has_out { return invalid("usage: generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...") }
         if !has_name { return invalid("generate exige un NAME ([a-z0-9_]+)") }
         if !clot.migrate.migration_name_valid(name) { return invalid("nom de migration invalide: ${name}") }
         return Command.Generate {
@@ -101,7 +106,7 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         }
     }
     if cmd == "migrate" {
-        if json || has_gen || has_name || has_renames { return invalid("usage: migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]") }
+        if json || has_gen || has_out || has_name || has_renames { return invalid("usage: migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]") }
         return Command.Migrate {
             db: if has_db { db } else { "app.db" },
             dir: if has_dir { dir } else { "migrations" },
@@ -110,7 +115,7 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         }
     }
     if cmd == "check" {
-        if allow || dry || has_gen || has_name || has_renames { return invalid("usage: check [--db PATH] [--dir DIR] [--json]") }
+        if allow || dry || has_gen || has_out || has_name || has_renames { return invalid("usage: check [--db PATH] [--dir DIR] [--json]") }
         return Command.Check {
             db: if has_db { db } else { "app.db" },
             dir: if has_dir { dir } else { "migrations" },
@@ -118,16 +123,23 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         }
     }
     if cmd == "verify" {
-        if allow || dry || has_db || has_gen || has_name || has_renames { return invalid("usage: verify [--dir DIR] [--json]") }
+        if allow || dry || has_db || has_gen || has_out || has_name || has_renames { return invalid("usage: verify [--dir DIR] [--json]") }
         return Command.Verify { dir: if has_dir { dir } else { "migrations" }, json: json }
     }
     if cmd == "snapshot" {
-        if json || allow || dry || has_db || has_gen || has_name || has_renames { return invalid("usage: snapshot [--dir DIR]") }
+        if json || allow || dry || has_db || has_gen || has_out || has_name || has_renames { return invalid("usage: snapshot [--dir DIR]") }
         return Command.Snapshot { dir: if has_dir { dir } else { "." } }
     }
     if cmd == "doctor" {
-        if json || allow || dry || has_db || has_dir || has_gen || has_name || has_renames { return invalid("usage: doctor") }
+        if json || allow || dry || has_db || has_dir || has_gen || has_out || has_name || has_renames { return invalid("usage: doctor") }
         return Command.Doctor
+    }
+    if cmd == "introspect" {
+        if json || allow || dry || has_dir || has_gen || has_name || has_renames {
+            return invalid("usage: introspect --db PATH [--out FILE]")
+        }
+        if !has_db { return invalid("introspect exige --db PATH") }
+        return Command.Introspect { db: db, out: out }
     }
     invalid("commande inconnue: ${cmd}")
 }

@@ -1,0 +1,35 @@
+/// `clot introspect --db PATH [--out FILE]` : scaffold Blood depuis une base SQLite existante.
+namespace clot.cli
+
+pub fn cmd_introspect(db_path: str, out_path: str)
+    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let cat: Option<clot.migrate.Catalog> = try {
+        let c: clot.migrate.Catalog = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            clot.migrate.live_catalog()?
+        }
+        Option.Some(c)
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot introspect: lecture de la base impossible : ${db_path}")
+            Option.None
+        },
+    }
+    let catalog: clot.migrate.Catalog = match cat {
+        Option.Some(c) => c,
+        Option.None => return 1u8,
+    }
+    let src: str = clot.migrate.scaffold_sqlite(catalog)
+    if out_path.is_empty() {
+        write_out(src)
+        return 0u8
+    }
+    try {
+        std.sys.Fs.write(out_path, std.bytes.of_str(src))?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot introspect: écriture impossible : ${out_path}")
+            return 1u8
+        },
+    }
+    0u8
+}
