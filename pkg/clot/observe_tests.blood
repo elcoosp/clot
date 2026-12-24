@@ -1,0 +1,184 @@
+/// Tests de la couche `clot.LogQueries` (observabilité SQL).
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp83_log_items", strict: true)
+pub struct Wp83LogItem {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub label: str,
+}
+
+@derive(Eq, Show)
+priv enum ObsLogVal {
+    Str(str),
+    Uint(u64),
+    Other,
+}
+
+@derive(Eq, Show)
+priv struct ObsLogField {
+    priv key: str,
+    priv value: ObsLogVal,
+}
+
+@derive(Eq, Show)
+priv struct ObsLogEntry {
+    priv level: std.log.Level,
+    priv target: str,
+    priv has_ctx: bool,
+    priv msg: str,
+    priv fields: Vec<ObsLogField>,
+}
+
+priv struct ObsLogState {
+    priv enabled: bool,
+    priv entries: Vec<ObsLogEntry>,
+}
+
+priv service ObsLogBufCtrl {
+    fn set_enabled(on: bool)
+    fn drain() -> Vec<ObsLogEntry>
+}
+
+priv layer ObsLogBuf: std.Log, ObsLogBufCtrl {
+    let state: std.sync.Mutex<ObsLogState> = std.sync.Mutex.new<ObsLogState>(ObsLogState {
+        enabled: true,
+        entries: Vec.new<ObsLogEntry>(),
+    })
+
+    fn enabled(_level: std.log.Level, _target: str) -> bool {
+        state.with(|mut st: ObsLogState| -> bool { st.enabled })
+    }
+
+    fn emit(level: std.log.Level, target: str, ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        let out: Vec<ObsLogField> = Vec.with_capacity<ObsLogField>(fields.len())
+        for i in 0u64..fields.len() {
+            let item: ObsLogField = match fields[i] {
+                .Str(k, v) => ObsLogField { key: k.to_owned(), value: ObsLogVal.Str(v.to_owned()) },
+                .Uint(k, v) => ObsLogField { key: k.to_owned(), value: ObsLogVal.Uint(v) },
+                .Int(k, _) => ObsLogField { key: k.to_owned(), value: ObsLogVal.Other },
+                .Float(k, _) => ObsLogField { key: k.to_owned(), value: ObsLogVal.Other },
+                .Bool(k, _) => ObsLogField { key: k.to_owned(), value: ObsLogVal.Other },
+            }
+            out.push(move item)
+        }
+        let entry: ObsLogEntry = ObsLogEntry {
+            level,
+            target: target.clone(),
+            has_ctx: ctx is Option.Some,
+            msg: msg.clone(),
+            fields: move out,
+        }
+        state.with(|mut st: ObsLogState| -> () { st.entries.push(entry.clone()) })
+    }
+
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        Option.None
+    }
+
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+
+    fn set_enabled(on: bool) {
+        state.with(|mut st: ObsLogState| -> () { st.enabled = on })
+    }
+
+    fn drain() -> Vec<ObsLogEntry> {
+        state.with(|mut st: ObsLogState| -> Vec<ObsLogEntry> {
+            let out: Vec<ObsLogEntry> = st.entries.clone()
+            st.entries.clear()
+            out
+        })
+    }
+}
+
+priv fn obs_assert(entry: ObsLogEntry, kind: str, table: str, param_count: u64) {
+    assert entry.level is .Info
+    assert entry.target == "clot.query"
+    assert !entry.has_ctx
+    assert entry.msg == "query"
+    let has_table: bool = !table.is_empty()
+    let expected_len: u64 = if has_table { 3u64 } else { 2u64 }
+    assert entry.fields.len() == expected_len
+    assert entry.fields[0u64].key == "kind"
+    assert match entry.fields[0u64].value {
+        .Str(v) => v == kind,
+        _ => false,
+    }
+    if has_table {
+        assert entry.fields[1u64].key == "table"
+        assert match entry.fields[1u64].value {
+            .Str(v) => v == table,
+            _ => false,
+        }
+    }
+    let pc_at: u64 = if has_table { 2u64 } else { 1u64 }
+    assert entry.fields[pc_at].key == "param_count"
+    assert match entry.fields[pc_at].value {
+        .Uint(v) => v == param_count,
+        _ => false,
+    }
+}
+
+test "observe: clot.LogQueries journalise create et find avec kind et table" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        provide { ObsLogBuf } {
+            let _ = sql.exec(Wp83LogItem.create_table_sql(), [])?
+            assert ObsLogBufCtrl.drain().len() == 0u64
+
+            let row_id: i64 = provide { clot.LogQueries } {
+                let row = Wp83LogItem.create(.{ label: "hello" })?
+                let found = Wp83LogItem.find(row.id)?
+                assert found is .Some { value: r } && r.label == "hello"
+                row.id
+            }
+
+            let logs: Vec<ObsLogEntry> = ObsLogBufCtrl.drain()
+            assert logs.len() == 2u64
+            obs_assert(logs[0u64].clone(), "returning", "wp83_log_items", 1u64)
+            obs_assert(logs[1u64].clone(), "query", "wp83_log_items", 1u64)
+
+            // Hors de la couche, aucune requête n'est journalisée.
+            let _ = Wp83LogItem.find(row_id)?
+            assert ObsLogBufCtrl.drain().len() == 0u64
+        }
+    }
+}
+
+test "observe: clot.LogQueries couvre DML, batch, transactions et run_savepoint" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        provide { ObsLogBuf } {
+            let _ = sql.exec(Wp83LogItem.create_table_sql(), [])?
+
+            let _ = provide { clot.LogQueries } {
+                let _ = sql.exec("INSERT INTO \"wp83_log_items\" (\"label\") VALUES (?)", [sql.text("a")])?
+                let _ = sql.exec("UPDATE \"wp83_log_items\" SET \"label\" = ? WHERE \"id\" = ?", [sql.text("b"), sql.int(1i64)])?
+                let _ = sql.exec("DELETE FROM \"wp83_log_items\" WHERE \"id\" = ?", [sql.int(1i64)])?
+                let _ = sql.Db.run_batch(sql.TxScope.Auto, [
+                    sql.BatchOp { kind: sql.BatchKind.Query, sql: "SELECT \"label\" FROM \"wp83_log_items\"", params: [] },
+                ])?
+                let tx_id: u64 = sql.Db.begin(sql.TxMode.Deferred)?
+                let _ = sql.Db.run(sql.TxScope.In(tx_id), sql.BatchKind.Exec, "UPDATE \"wp83_log_items\" SET \"label\" = 'c'", [], 0u64)?
+                let _ = sql.Db.run_savepoint(tx_id, sql.SavepointOp.Save, 1u64)?
+                sql.Db.rollback(tx_id)?
+                let tx2: u64 = sql.Db.begin(sql.TxMode.Deferred)?
+                sql.Db.commit(tx2)?
+            }
+
+            let logs: Vec<ObsLogEntry> = ObsLogBufCtrl.drain()
+            assert logs.len() == 10u64
+            obs_assert(logs[0u64].clone(), "exec", "wp83_log_items", 1u64)
+            obs_assert(logs[1u64].clone(), "exec", "wp83_log_items", 2u64)
+            obs_assert(logs[2u64].clone(), "exec", "wp83_log_items", 1u64)
+            obs_assert(logs[3u64].clone(), "query", "wp83_log_items", 0u64)
+            obs_assert(logs[4u64].clone(), "begin", "", 0u64)
+            obs_assert(logs[5u64].clone(), "tx_exec", "wp83_log_items", 0u64)
+            obs_assert(logs[6u64].clone(), "savepoint", "", 0u64)
+            obs_assert(logs[7u64].clone(), "rollback", "", 0u64)
+            obs_assert(logs[8u64].clone(), "begin", "", 0u64)
+            obs_assert(logs[9u64].clone(), "commit", "", 0u64)
+        }
+    }
+}

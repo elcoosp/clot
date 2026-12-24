@@ -21,7 +21,7 @@ Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes
 | Fuzz de convergence | Livré (WP-4.5b) | `convergence_tests` (24 seeds LCG ; ~46 s en dev) | Convergence interne `diff → apply → canonical`, pas différentiel `sqlite3` CLI ; 3 000 cas visés non atteints |
 | Bench | Livré (WP-4.5b, WP-7.1) | `bench/src/bench_tests.blood` | Release : catalogue replay 100 tables ≈ 38,5 ms, catalogue direct (parse DDL) 100 tables ≈ 0,22 ms (WP-7.1), `diff(cat, cat)` 100 tables ≈ 0,105 ms ; dev : catalogue replay 100 tables ≈ 778 ms |
 | `examples/blog` | Livré (WP-4.3/4.4) | `examples/blog/src/blog_tests.blood` (7 tests) | Seul exemple livré (`inventory`, `ci` restent à faire) |
-| Observabilité dédiée (`clot.Observer`) | Non livré | — | `sql.SlowLog`/`QueryBudget`/`Recorder` utilisables côté `sql` |
+| Observabilité (`clot.LogQueries`, [`docs/observability.md`](observability.md)) | Livré (WP-8.3) | `observe_tests` (2) : `create`/`find` + DML/batch/transactions/savepoint, cible `clot.query`, aucune fuite hors couche | Pas de `clot.Observer` Noop/Metrics ; pas de timing dans `clot.query` (utiliser `sql.SlowLog`) ; détection de table simple (1 token) |
 
 ## Audit API publique (WP-7.3, 2026-12-24)
 
