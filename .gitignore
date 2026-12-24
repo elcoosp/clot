@@ -17,3 +17,6 @@
 
 # Blood compiler cache / store
 .blood/
+
+# Bench output (regenerated on every run)
+bench/results.json
