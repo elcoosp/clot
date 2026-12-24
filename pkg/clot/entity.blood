@@ -71,6 +71,10 @@ pub struct RelationAttrs {
         "fn {T}.create",
         "fn {T}.create_many",
         "fn {T}.patch",
+        "fn {T}.patch_at",
+        "fn {T}.upsert",
+        "fn {T}.save",
+        "fn {T}.destroy",
         "fn {T}.query",
         "fn {T}.find",
         "fn {T}.find_or_fail",
@@ -79,6 +83,19 @@ pub struct RelationAttrs {
         "fn {T}.alive",
         "fn {T}.soft_delete",
         "fn {T}.restore",
+        "fn {T}.find_in",
+        "fn {T}.find_or_fail_in",
+        "fn {T}.exists_in",
+        "fn {T}.create_in",
+        "fn {T}.create_many_in",
+        "fn {T}.save_in",
+        "fn {T}.patch_in",
+        "fn {T}.patch_at_in",
+        "fn {T}.upsert_in",
+        "fn {T}.destroy_in",
+        "fn {T}.page_in",
+        "fn {T}.soft_delete_in",
+        "fn {T}.restore_in",
         "impl clot.TableDef for {T}",
         "impl clot.InternalPk for {T}",
     ],
@@ -101,7 +118,10 @@ pub struct RelationAttrs {
         spatter.internal.patch_nullable,
         spatter.internal.collect_patch_cells,
         spatter.internal.assign_val,
+        spatter.set_excluded,
         sql.Db,
+        sql.Tx,
+        sql.InTx,
         std.sys.Clock,
         std.Option,
         std.Vec,
@@ -109,6 +129,7 @@ pub struct RelationAttrs {
         clot.TableDef,
         clot.InternalPk,
         clot.internal.table,
+        clot.internal.col,
         clot.internal.find,
         clot.internal.find_or_fail,
         clot.internal.exists,
@@ -122,6 +143,27 @@ pub struct RelationAttrs {
         clot.internal.create_many_with,
         clot.internal.patch_with,
         clot.internal.patch_with_ts,
+        clot.internal.now_assign,
+        clot.internal.save_cas,
+        clot.internal.patch_cas,
+        clot.internal.patch_cas_ts,
+        clot.internal.upsert_with,
+        clot.internal.find_in,
+        clot.internal.find_or_fail_in,
+        clot.internal.exists_in,
+        clot.internal.page_in,
+        clot.internal.soft_delete_in,
+        clot.internal.restore_in,
+        clot.internal.delete_in,
+        clot.internal.create_with_in,
+        clot.internal.create_many_with_in,
+        clot.internal.patch_with_in,
+        clot.internal.patch_with_ts_in,
+        clot.internal.update_row_in,
+        clot.internal.save_cas_in,
+        clot.internal.patch_cas_in,
+        clot.internal.patch_cas_ts_in,
+        clot.internal.upsert_with_in,
         clot.now_ms,
     ],
 )
@@ -343,4 +385,233 @@ pub fn clot.internal.update_row<T: spatter.TableMeta + sql.Row>(
         .set_all(assigns)
         .filter(clot.internal.pk_col<T>().eq(id))
         .returning_one()?
+}
+
+/// Assignment `col = clot.now_ms()` (utilisé par `save`/`upsert` avec timestamps).
+pub fn clot.internal.now_assign<T: spatter.TableMeta>(
+    name: str,
+) -> spatter.Assignment<spatter.sqlite.Sqlite> needs { std.sys.Clock } {
+    spatter.set(clot.internal.col<T, i64>(name), clot.now_ms())
+}
+
+/// Colonne `version` (type `i64`) d'une entité versionnée.
+pub fn clot.internal.version_col<T: spatter.TableMeta>() -> spatter.Column<spatter.sqlite.Sqlite, i64> from {} {
+    clot.internal.col<T, i64>("version")
+}
+
+/// Version courante de la ligne `id` (`None` si la ligne n'existe pas).
+pub fn clot.internal.version_of<T: spatter.TableMeta>(id: i64) -> Option<i64> needs { sql.Db } fails { sql.Error } {
+    spatter.select_scalar(clot.internal.table<T>(), clot.internal.version_col<T>().to_expr())
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .scalar_opt()?
+}
+
+/// Erreur d'un CAS perdu : `Conflict { expected, actual }` si la ligne existe, `sql.Error.NotFound` sinon.
+priv fn conflict_error<T: spatter.TableMeta>(id: i64, expected: i64) -> clot.Error needs { sql.Db } fails { sql.Error } {
+    match clot.internal.version_of<T>(id)? {
+        .Some(actual) => clot.Error.Conflict { expected: expected, actual: actual },
+        .None => clot.Error.NotFound,
+    }
+}
+
+/// `save` avec `version: true` : CAS `WHERE pk = ? AND version = ?`, `SET version = version + 1`.
+pub fn clot.internal.save_cas<T: spatter.TableMeta + sql.Row>(
+    id: i64,
+    expected_version: i64,
+    assigns: [spatter.Assignment<spatter.sqlite.Sqlite>],
+) -> T needs { sql.Db } fails { sql.Error, clot.Error } {
+    let ver: spatter.Column<spatter.sqlite.Sqlite, i64> = clot.internal.version_col<T>()
+    let updated: Option<T> = spatter.update(clot.internal.table<T>())
+        .set_all(assigns)
+        .set_expr(ver.clone(), ver.clone().add_i64(1i64))
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .filter(ver.eq(expected_version))
+        .returning_opt()?
+    match updated {
+        .Some(row) => row,
+        .None => {
+            let e: clot.Error = conflict_error<T>(id, expected_version)?
+            fail e
+        },
+    }
+}
+
+/// `patch_at` sans timestamps : CAS sur `version`.
+pub fn clot.internal.patch_cas<T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
+    id: i64,
+    expected_version: i64,
+    move patch: P,
+) -> T needs { sql.Db } fails { sql.Error, clot.Error } {
+    let t: spatter.Table<spatter.sqlite.Sqlite, T, spatter.NoModel, P> =
+        spatter.Table.from_parts<spatter.sqlite.Sqlite, T, spatter.NoModel, P>(
+            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let ver: spatter.Column<spatter.sqlite.Sqlite, i64> = clot.internal.version_col<T>()
+    let updated: Option<T> = spatter.update(t)
+        .set(patch)
+        .set_expr(ver.clone(), ver.clone().add_i64(1i64))
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .filter(ver.eq(expected_version))
+        .returning_opt()?
+    match updated {
+        .Some(row) => row,
+        .None => {
+            let e: clot.Error = conflict_error<T>(id, expected_version)?
+            fail e
+        },
+    }
+}
+
+/// `patch_at` avec timestamps : CAS sur `version` et `updated_at = clot.now_ms()`.
+pub fn clot.internal.patch_cas_ts<T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
+    id: i64,
+    expected_version: i64,
+    move patch: P,
+) -> T needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error } {
+    let t: spatter.Table<spatter.sqlite.Sqlite, T, spatter.NoModel, P> =
+        spatter.Table.from_parts<spatter.sqlite.Sqlite, T, spatter.NoModel, P>(
+            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let ver: spatter.Column<spatter.sqlite.Sqlite, i64> = clot.internal.version_col<T>()
+    let upd: spatter.Column<spatter.sqlite.Sqlite, i64> = clot.internal.col<T, i64>("updated_at")
+    let updated: Option<T> = spatter.update(t)
+        .set(patch)
+        .set_col(upd, clot.now_ms())
+        .set_expr(ver.clone(), ver.clone().add_i64(1i64))
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .filter(ver.eq(expected_version))
+        .returning_opt()?
+    match updated {
+        .Some(row) => row,
+        .None => {
+            let e: clot.Error = conflict_error<T>(id, expected_version)?
+            fail e
+        },
+    }
+}
+
+/// `upsert` : `INSERT ... ON CONFLICT (<cible>) DO UPDATE SET <sets>` + `RETURNING`.
+pub fn clot.internal.upsert_with<T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
+    move row: N,
+    target_cols: [str],
+    sets: [spatter.Assignment<spatter.sqlite.Sqlite>],
+) -> T needs { sql.Db } fails { sql.Error } {
+    let t: spatter.Table<spatter.sqlite.Sqlite, T, N, spatter.NoModel> =
+        spatter.Table.from_parts<spatter.sqlite.Sqlite, T, N, spatter.NoModel>(
+            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    spatter.insert(t)
+        .values(row)
+        .on_conflict_do_update(target_cols, sets)
+        .returning_one()?
+}
+
+// ---------------------------------------------------------------------------
+// Variantes transactionnelles : rebindent `sql.Db` sur `tx.id()` via `sql.InTx`.
+// ---------------------------------------------------------------------------
+
+pub fn clot.internal.find_in<T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64) -> Option<T> needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.find<T>(id)? }
+}
+
+pub fn clot.internal.find_or_fail_in<T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64) -> T needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.find_or_fail<T>(id)? }
+}
+
+pub fn clot.internal.exists_in<T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.exists<T>(id)? }
+}
+
+pub fn clot.internal.page_in<T: spatter.TableMeta + sql.Row + clot.InternalPk>(
+    tx: sql.Tx,
+    after: Option<i64>,
+    limit: u64,
+) -> clot.Page<T> needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.page<T>(after, limit)? }
+}
+
+pub fn clot.internal.soft_delete_in<T: spatter.TableMeta + sql.Row>(
+    tx: sql.Tx,
+    id: i64,
+) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.soft_delete<T>(id)? }
+}
+
+pub fn clot.internal.restore_in<T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.restore<T>(id)? }
+}
+
+pub fn clot.internal.delete_in<T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.delete<T>(id)? }
+}
+
+pub fn clot.internal.create_with_in<T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
+    tx: sql.Tx,
+    move row: N,
+) -> T needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.create_with<T, N>(move row)? }
+}
+
+pub fn clot.internal.create_many_with_in<T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
+    tx: sql.Tx,
+    rows: Vec<N>,
+) -> Vec<T> needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.create_many_with<T, N>(rows)? }
+}
+
+pub fn clot.internal.patch_with_in<T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
+    tx: sql.Tx,
+    id: i64,
+    move patch: P,
+) -> T needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.patch_with<T, P>(id, move patch)? }
+}
+
+pub fn clot.internal.patch_with_ts_in<T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
+    tx: sql.Tx,
+    id: i64,
+    move patch: P,
+) -> T needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.patch_with_ts<T, P>(id, move patch)? }
+}
+
+pub fn clot.internal.update_row_in<T: spatter.TableMeta + sql.Row>(
+    tx: sql.Tx,
+    id: i64,
+    assigns: [spatter.Assignment<spatter.sqlite.Sqlite>],
+) -> T needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.update_row<T>(id, assigns)? }
+}
+
+pub fn clot.internal.save_cas_in<T: spatter.TableMeta + sql.Row>(
+    tx: sql.Tx,
+    id: i64,
+    expected_version: i64,
+    assigns: [spatter.Assignment<spatter.sqlite.Sqlite>],
+) -> T needs { sql.Db } fails { sql.Error, clot.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.save_cas<T>(id, expected_version, assigns)? }
+}
+
+pub fn clot.internal.patch_cas_in<T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
+    tx: sql.Tx,
+    id: i64,
+    expected_version: i64,
+    move patch: P,
+) -> T needs { sql.Db } fails { sql.Error, clot.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.patch_cas<T, P>(id, expected_version, move patch)? }
+}
+
+pub fn clot.internal.patch_cas_ts_in<T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
+    tx: sql.Tx,
+    id: i64,
+    expected_version: i64,
+    move patch: P,
+) -> T needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.patch_cas_ts<T, P>(id, expected_version, move patch)? }
+}
+
+pub fn clot.internal.upsert_with_in<T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
+    tx: sql.Tx,
+    move row: N,
+    target_cols: [str],
+    sets: [spatter.Assignment<spatter.sqlite.Sqlite>],
+) -> T needs { sql.Db } fails { sql.Error } {
+    provide { sql.InTx(tx.id()) } { clot.internal.upsert_with<T, N>(move row, target_cols, sets)? }
 }
