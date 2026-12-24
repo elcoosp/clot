@@ -329,13 +329,14 @@ resolve `parent: "M"` into a type). `belongs_to` and `many_to_many` targets must
 | kind | Queries | Implementation |
 |---|---|---|
 | `has_many` | 1 (chunked) | `SELECT <cols C> FROM child WHERE fk IN (ids) [ORDER BY order, pk]`; `limit N` computed in SQL with a portable window: `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order, pk) <= N` (SQLite 3.25+ / PostgreSQL) |
-| `has_one` | 1 | like has_many, takes the first by `order` (default pk) |
+| `has_one` | 1 (chunked) | `SELECT <cols C> FROM child WHERE fk IN (ids)` with the first row per parent computed in SQL: `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order, pk) <= 1` |
 | `belongs_to` | 1 | `SELECT <cols Target> FROM target WHERE pk IN (distinct fk of the parent)` |
 | `many_to_many` | 2 | (1) `SELECT from, to FROM via WHERE from IN (ids)` (2) `SELECT <cols Target> FROM target WHERE pk IN (to_ids)` |
 
 Rules:
 - Chunking: **500 keys per query** (`clot.REL_CHUNK`, private); stable, deterministic order.
 - Combination `order` + `limit N` on `has_many`: SQL-side per-parent `limit` via a window function (default order = target pk, ties broken by pk); output stays globally ordered by `order`, pk. No limit ⇒ plain ordered `SELECT` (SQL unchanged).
+- `has_one`: per-parent `LIMIT 1` via the same window function (`ROW_NUMBER() ... <= 1`, default order = target pk, ties broken by pk); rows for parents without a match are absent → `None`.
 - Parent keys not found → empty `Vec` / `None`.
 - `With<M, R> { pub model: M, pub rels: R }` aligned 1:1 with `parents`.
 - **Guaranteed cost**: `parents.len() == 0` ⇒ 0 queries; otherwise exactly 1 (or 2 for M2M) per chunk.

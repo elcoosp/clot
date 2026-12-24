@@ -47,6 +47,14 @@ pub struct PgArticleTopRels {
     pub comments: Vec<PgComment>,
 }
 
+@derive(clot.Relations, Eq, Show)
+@clot.Relations(parent: "PgArticle", dialect: "pg")
+pub struct PgArticleOneComment {
+    pub _parent: Option<PgArticle> = .None,
+    @clot.Relations(kind: "has_one", fk: "article_id", order: "body")
+    pub comment: Option<PgComment>,
+}
+
 priv fn pg_t_rows(cols: [str], rows: [[sql.Val]]) -> sql.Rows {
     let columns: Vec<str> = Vec.with_capacity<str>(cols.len())
     for i in 0u64..cols.len() { columns.push(cols[i].clone()) }
@@ -314,6 +322,34 @@ test "pg entity: @clot.Relations(dialect: pg) has_many limit emits ROW_NUMBER() 
         assert !pg_t_has(rsql, "?")
         let ps: Vec<sql.Val> = pg_t_last_params()
         assert ps.len() == 2u64 && ps[0] == sql.int(1i64) && ps[1] == sql.int(2i64)
+    }
+}
+
+test "pg entity: @clot.Relations(dialect: pg) has_one limit emits ROW_NUMBER() window <= $2" {
+    provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
+        let parent = PgArticle {
+            id: 1i64,
+            email: "a@x.dev",
+            name: "A",
+            version: 0i64,
+            created_at: 0i64,
+            updated_at: 0i64,
+            deleted_at: .None,
+        }
+        sql.RecorderCtrl.push_rows(pg_t_rows(pg_t_comment_cols().view_of(), [
+            [sql.int(10i64), sql.int(1i64), sql.text("alpha")],
+        ]))
+        let loaded: Vec<clot.With<PgArticle, PgArticleOneComment>> = PgArticleOneComment.load([parent])?
+        assert loaded.len() == 1u64
+        assert loaded[0u64].rels.comment is .Some { value: c } && c.body == "alpha"
+        let rsql: str = pg_t_last_sql()
+        assert pg_t_has(rsql, "SELECT \"pg_comments\".\"id\", \"pg_comments\".\"article_id\", \"pg_comments\".\"body\" FROM (")
+        assert pg_t_has(rsql, "ROW_NUMBER() OVER (PARTITION BY \"pg_comments\".\"article_id\" ORDER BY \"pg_comments\".\"body\" ASC, \"pg_comments\".\"id\" ASC) AS \"__clot_rn\"")
+        assert pg_t_has(rsql, "FROM \"pg_comments\" WHERE \"pg_comments\".\"article_id\" IN ($1)) AS \"pg_comments\" WHERE \"__clot_rn\" <= $2")
+        assert pg_t_has(rsql, "ORDER BY \"pg_comments\".\"body\" ASC, \"pg_comments\".\"id\" ASC")
+        assert !pg_t_has(rsql, "?")
+        let ps: Vec<sql.Val> = pg_t_last_params()
+        assert ps.len() == 2u64 && ps[0] == sql.int(1i64) && ps[1] == sql.int(1i64)
     }
 }
 
