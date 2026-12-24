@@ -353,3 +353,53 @@ Un exemple complet de workflow (`generate` dans un dossier temporaire + `diff`, 
 `migrate`, `check`) est dans `examples/ci/` et `.github/workflows/clot.yml`. Voir aussi
 [`docs/cookbook.md`](cookbook.md) pour les 12 recettes API et [`docs/migrations.md`](migrations.md)
 pour la politique de migration.
+
+## 11. Parcours production (fichier SQLite)
+
+Hors harnais mémoire (`sql.sqlite.Memory`), le CLI ouvre un vrai fichier SQLite via
+`sql.sqlite.Open(path)` : pool libéré à la sortie du `provide`, `journal_mode = wal`,
+`synchronous = NORMAL`, `foreign_keys = ON`. Le parcours est couvert par
+`pkg/clot.cli/e2e_tests.blood` dans un dossier temporaire (`std.r#test.TempDir.with_prefix`).
+
+Commandes testées (exemple `ci`, dossier temporaire `$DIR` ; sorties capturées réellement) :
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+DIR=$(mktemp -d)
+blood run ci.main -- generate init --dir "$DIR/migrations" --gen "$DIR/migrations.gen.blood"
+blood run ci.main -- verify --dir "$DIR/migrations"
+blood run ci.main -- migrate --db "$DIR/app.db" --dir "$DIR/migrations"
+blood run ci.main -- check --db "$DIR/app.db" --dir "$DIR/migrations"
+```
+
+Sorties (exit **0**) :
+
+```text
+écrit $DIR/migrations/0001_init.sql
+écrit $DIR/migrations.gen.blood
+ok: migrations valides
+migrations appliquées: 1
+ok: base, migrations et modèle sont synchronisés
+```
+
+- `migrate` relancé est idempotent : `migrations appliquées: 0` (exit **0**), `check` reste à **0**.
+- Les données écrites via une entité (`Author.create`, `Post.create`) dans `provide { sql.sqlite.Open(DB, .{}) } { … }`
+  sont relues après fermeture/réouverture du pool (`Author.find_or_fail`, `query().all()`), et
+  `sql.sqlite.Sqlite.pragma_str("journal_mode")?` vaut `"wal"`.
+- Drift : une colonne ajoutée hors migration (ici via `sqlite3`, équivalent à
+  `sql.exec("ALTER TABLE … ADD COLUMN …", [])`) fait sortir `check` en **1** :
+
+```sh
+sqlite3 "$DIR/app.db" "ALTER TABLE builds ADD COLUMN legacy TEXT;"
+blood run ci.main -- check --db "$DIR/app.db" --dir "$DIR/migrations"
+```
+
+```text
+drift: oui, migrations en attente: oui, migrations à générer: non
+steps: 0, problems: 1
+  problem builds.legacy MissingInDb: colonne absente du modèle (jamais de DROP)
+```
+
+Le dossier temporaire du test est supprimé par
+`defer std.r#test.TempDir.close_quiet(move tmp)` ; le test exemple crée ses tables `authors`/`posts`
+(une FK) avec `tables()` et passe par `generate`, `verify`, `migrate`, `check`.
