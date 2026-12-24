@@ -1,8 +1,8 @@
-# État clot — v0.2.0 (pré-alpha, 2026-12-24)
+# État clot — v0.3.0 (pré-alpha, 2026-12-24)
 
 Base : `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` et les rapports de WP.
-Vérifié le 2026-12-24 (WP-9.4) : `blood check` ok ; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`
-→ 163 tests passés, 0 échec (+2 `examples/inventory`, hors CI → 165 au total).
+Vérifié le 2026-12-24 (WP-10.1) : `blood check` ok ; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`
+→ 165 tests passés, 0 échec (+2 `examples/inventory`, hors CI → 167 au total). `sh tools/check_docs.sh` → ok (exit 0).
 
 Audit « production ready » (12 axes, statut + preuves) : [`docs/production-readiness.md`](production-readiness.md).
 
@@ -43,8 +43,22 @@ Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes
 - `docs/contracts.md` réécrit : types publics exacts, correspondance des erreurs, API `clot.migrate` complète,
   section « Surface publique stable » ; `clot.migrate.apply` (cité à tort) remplacé par `sql.migrate`.
 - Vérifié (WP-9.2) : `docs/spec.md` ne cite plus les variantes d'erreur retirées ni `clot.migrate.apply` ;
-  il reste périmé sur §4.2 (noms `T.New`/`T.Patch`/`T.update`/`T.delete`/`find_by_`, MySQL) — voir
-  `docs/production-readiness.md` §11.
+  il restait périmé sur §4.2 (noms `New`/`Patch`/`update`/`delete`, finder par champ unique, MySQL) — résolu
+  par WP-10.1 ci-dessous.
+
+## Convergence docs ↔ code (WP-10.1, 2026-12-24)
+
+- `docs/spec.md` §1–§7 réalignés sur le code livré (v0.3.0) : attributs (`soft_delete: true` refusé,
+  `renamed_from` inactif, `find_by` refusé), fonctions générées (`save`/`destroy`, `ClotNew`/`ClotPatch`,
+  dialecte SQLite, `_in(tx)`), relations (`_parent`, chunk 500), `clot.Error` = `Conflict | Usage` + `sql.Error`
+  non enveloppé, modules (`model_catalog_direct`/`catalog_from_ddl`, `scaffold_sqlite`, `LogQueries`, pas de
+  `clot.migrate.apply`), migrations (parse DDL par défaut, replay SQLite, PG dev-only) et gates réels
+  (G1–G10, CI réelle, écarts connus).
+- `tools/check_docs.sh` : échoue (exit 1) si un motif d'API périmée subsiste dans `README.md`, `docs/spec.md`,
+  `docs/usage.md`, `docs/cookbook.md` ou `skills/clot/SKILL.md`, ou si un chemin cité n'existe pas.
+  Exécuté sur les docs : `ok: docs conformes`, exit 0.
+- `README.md` remis à v0.3.0 : `examples/inventory` et `examples/ci` marqués livrés, limite obsolète
+  `alive`/`soft_delete`/`restore` retirée, mentions `pkg/sql`/`pkg/verify` remplacées par les noms de paquets.
 
 ## Gates et CI
 
