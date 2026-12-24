@@ -4,6 +4,37 @@ Toutes les évolutions notables de clot sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnage
 [Semantic Versioning](https://semver.org/lang/fr/) (0.x : API expérimentale).
 
+## [0.2.0] — 2026-12-24
+
+### Added
+
+- `clot introspect --db PATH [--out FILE]` : scaffold d'entités Blood depuis une base SQLite existante
+  (`clot.migrate.scaffold_sqlite`, types/`Option`/PK/unique/default/FK).
+- Catalogue modèle **sans replay DDL** : `clot.migrate.catalog_from_ddl` / `model_catalog_direct`
+  (parseur dédié aux DDL `spatter.sqlite.create_table_sql`, équivalence prouvée sur 64 schémas
+  aléatoires + cas limites). `diff.plan` et le CLI l'utilisent par défaut : **0,22 ms pour 100 tables**
+  contre ~36 ms par replay.
+- Observabilité : layer `clot.LogQueries` au-dessus de `sql.Db` (logs `std.Log` target `"clot.query"`,
+  kind/table/param_count) + `docs/observability.md`.
+- Exemples `examples/inventory` (version, soft-delete, pagination keyset, transactions, QueryBudget) et
+  `examples/ci` (+ `.github/workflows/clot.yml`).
+- Harnais compile-fail `refusals/` (9 cas + témoin) et `tools/check_refusals.sh` (+ job CI `refusals`).
+- Tests de concurrence (`pkg/clot/concurrency_tests.blood`) : tx, retries Busy, CAS Conflict, stress,
+  pagination, scope/fork déterministe.
+- Docs : `architecture.md`, `contributing.md`, `concurrency.md`, `cookbook.md` (12 recettes),
+  `usage.md`, `observability.md`.
+
+### Changed
+
+- `clot.Error` réduit à `Conflict | Usage` (variantes jamais levées retirées), orphelins supprimés
+  (`TableDef.as_table`, `is_rename_step`, `clot.internal.find_by`), `docs/contracts.md` aligné.
+- CLI : `--rename <table>.<from>:<to>` (répétable) pour `plan`/`generate`, lint `pkg/clot.cli` à 0 finding.
+- `blood lint` : 0 finding sur tout le workspace (pkg, exemples, bench).
+
+### Fixed
+
+- `bench/run.sh` (flag `--release` dupliqué), conflit d'éditions de docs, clones inutiles.
+
 ## [0.1.0] — 2026-12-24
 
 Première version publiable : **pré-alpha**, cible d'exécution SQLite (`sql.sqlite`), toolchain Blood 0.0.21.

@@ -37,6 +37,9 @@
   concurrence/tx/retries (`concurrency_tests.blood`) + `docs/concurrency.md` ; WP-7.3 audit API (Error réduit à
   `Conflict|Usage`, orphelins retirés, `docs/contracts.md` exact) ; WP-7.4 `docs/cookbook.md` (12 recettes) +
   `docs/usage.md`.
+- **Vague 8** (24/12) : WP-8.1 `model_catalog_direct` par défaut dans `diff.plan` et le CLI (0,22 ms / 100 tables) ;
+  WP-8.2 `docs/architecture.md` + `docs/contributing.md` + carte rapide AGENTS.md ; WP-8.3 layer `clot.LogQueries`
+  + `docs/observability.md`. Release **v0.2.0**.
 - Suite : micro-optimisations bsqlite (ou chemin DDL direct), `clot.Observer` (v1.1), `clot introspect` (v1.1),
   remote GitHub + PRs.
 
