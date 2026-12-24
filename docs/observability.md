@@ -3,6 +3,8 @@
 > Verified against Blood 0.0.21, `pkg/sql` and `sql.sqlite` from the toolchain.
 > `clot.LogQueries` tests: `pkg/clot/observe_tests.blood`
 > (`blood test pkg/clot -k "observe:"`).
+> `clot.Observer` tests: `pkg/clot/observer_tests.blood`
+> (`blood test pkg/clot -k "observer:"`).
 
 `clot` has no hard dependency on observability: nothing is installed by default, no clock is
 required, and no cost is paid outside the layers provided explicitly. All
@@ -14,6 +16,7 @@ underlying `Db` without changing the entities' API or the generated SQL.
 | Layer | `needs` | Role |
 | --- | --- | --- |
 | `clot.LogQueries` | `sql.Db, std.Log` | Logs each SQL operation to `std.Log`, target `"clot.query"`, level `Info`. Fields: `kind`, `table` (if detectable), `param_count`. Stateless, no clock. |
+| `clot.Observer(mode)` | `sql.Db` | Counts observed operations by kind and by table when `mode` is `clot.ObserverMode.Metrics`; `clot.ObserverMode.Noop` forwards without recording. Inspect via `clot.ObserverCtrl`. Per-scope, thread-safe, no clock. |
 | `sql.SlowLog(threshold_ms)` | `sql.Db, std.sys.Clock, std.Log` | Emits a `Warn` event on `"sql.slow"` when a query exceeds `threshold_ms`. Fields: `op`, `sql`, `elapsed_ms`, `elapsed_ns`. |
 | `sql.QueryBudget(max_queries)` | `sql.Db` | Caps the number of statements in scope (`sql.Error.Usage` on overflow). Inspect via `sql.QueryBudgetCtrl`: `used()`, `remaining()`, `limit()`. |
 | `sql.ReadOnly` | `sql.Db` | Rejects writes (`Exec`, `Returning`, `exec_script`, non-`ReadOnly` transactions) with `sql.Error.Usage`. |
@@ -33,6 +36,35 @@ underlying `Db` without changing the entities' API or the generated SQL.
   (no secret leakage), nor is the SQL text.
 - No `elapsed_ns`: for timing, stack `sql.SlowLog` (which requires a clock) or
   provide a `std.Log` of your choice. The default `std.Log` is `std.Log.Null` (no cost).
+
+### `clot.Observer` in detail
+
+```blood
+provide { clot.Observer(clot.ObserverMode.Metrics) } {
+    let _ = Note.find(1i64)?
+    assert clot.ObserverCtrl.total() == 1u64
+    assert clot.ObserverCtrl.count_kind("query") == 1u64
+    assert clot.ObserverCtrl.count_table("notes") == 1u64
+}
+```
+
+- `provide { clot.Observer(clot.ObserverMode.Metrics) }` wraps the underlying `Db`; the
+  layer is per-scope (counters start at zero on entry and disappear when the block ends)
+  and thread-safe (`std.sync.Mutex`).
+- `provide { clot.Observer(clot.ObserverMode.Noop) }` forwards every call unchanged and
+  records nothing: no allocation, no clock, no state updates.
+- In `Metrics` mode every `Db` operation is counted before delegation, including calls
+  rejected by an outer layer (`QueryBudget`, `ReadOnly`) or failing in the backend:
+  `run` by kind (`query`, `exec`, `returning`, `tx_query`, `tx_exec`, `tx_returning`),
+  each operation of `run_batch`, plus `exec_script`, `begin`, `commit`, `rollback`, and
+  `run_savepoint` (kind `savepoint`).
+- `table` uses the same simple 1-token detection as `clot.LogQueries`; an undetectable
+  table is not recorded (`count_table("")` is always `0`), and transaction control
+  operations have no table.
+- `clot.ObserverCtrl` exposes `total()`, `count_kind(kind)`, `count_table(table)`,
+  `snapshot()` (a `clot.ObserverSnapshot` with `total`, `by_kind`, `by_table` in
+  first-seen order, each entry a `clot.ObserverCount { name, count }`) and `reset()`.
+- No `elapsed_ns`: for timing, stack `sql.SlowLog` (which requires a clock).
 
 ## 2. Stacking layers
 
@@ -83,8 +115,10 @@ Ordering notes:
 
 - `sql.ReadOnly` must wrap `sql.InTx` so that `sql.savepoint` and the `_in(tx)` variants remain
   usable; an inner `ReadOnly` rejects `Db.begin(TxMode.Deferred)`.
-- `sql.SlowLog` and `clot.LogQueries` do not read the SQL for gating: they compose in
-  any order with `QueryBudget` and `ReadOnly`.
+- `sql.SlowLog`, `clot.LogQueries` and `clot.Observer` do not read the SQL for gating: they
+  compose in any order with `QueryBudget` and `ReadOnly`. The innermost `provide` is invoked
+  first; put `clot.Observer(Metrics)` inside `QueryBudget`/`ReadOnly` to count calls they
+  reject.
 - `clot.LogQueries` does not require `std.sys.Clock`; it works under `std.Log.Null` without
   allocation when the `Info` level / `"clot.query"` target is disabled.
 
@@ -102,5 +136,6 @@ that accumulates `(level, target, msg, fields)` in a `Mutex`, then `drain()` aft
 - No `elapsed_ns` in `clot.query`: use `sql.SlowLog` for timing.
 - Table detection is deliberately simple (1-token pass): subqueries, join `FROM`,
   and aliases are not resolved; `table` is omitted or approximate in those cases.
-- `clot.Observer` (Noop/Metrics) remains in the v1.1 backlog: `clot.LogQueries` is the
-  observability layer shipped in v0.1.
+- `clot.Observer` (Noop/Metrics) counts per scope only: there is no global counter, and
+  `clot.query` event fields are not exposed through it (use `clot.LogQueries` for the
+  per-query event log).
