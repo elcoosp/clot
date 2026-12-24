@@ -7,10 +7,10 @@ pub fn cmd_doctor(tables: [clot.Table], db_path: str, dir: str)
     write_out("toolchain: 0.0.21\n")
     write_out("dialect: sqlite\n")
     write_out("dir: ${dir} (")
-    write_out(if path_exists(dir.clone()) { "présent" } else { "absent" })
+    write_out(if path_exists(dir) { "présent" } else { "absent" })
     write_out(")\n")
     write_out("db: ${db_path} (")
-    write_out(if path_exists(db_path.clone()) { "présent" } else { "absent" })
+    write_out(if path_exists(db_path) { "présent" } else { "absent" })
     write_out(")\n")
     write_out("tables: ")
     let count: str = ""
@@ -25,7 +25,7 @@ priv fn path_exists(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
         std.sys.Fs.exists(path)?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot doctor: chemina illisible : ${path}")
+            std.sys.Stdio.eprintln("clot doctor: chemin illisible : ${path}")
             false
         }
     }

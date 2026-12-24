@@ -2,11 +2,11 @@ namespace clot.cli
 
 test "parse_args: plan par défaut et --json" {
     let a: Vec<str> = ["plan"]
-    assert parse_args(a) == Command.Plan { json: false, dir: "migrations" }
+    assert parse_args(a) == Command.Plan { json: false, dir: "migrations", renames: [] }
     let b: Vec<str> = ["plan", "--json"]
-    assert parse_args(b) == Command.Plan { json: true, dir: "migrations" }
+    assert parse_args(b) == Command.Plan { json: true, dir: "migrations", renames: [] }
     let c: Vec<str> = ["plan", "--dir", "db/migrations"]
-    assert parse_args(c) == Command.Plan { json: false, dir: "db/migrations" }
+    assert parse_args(c) == Command.Plan { json: false, dir: "db/migrations", renames: [] }
 }
 
 test "parse_args: generate NAME avec flags" {
@@ -16,6 +16,7 @@ test "parse_args: generate NAME avec flags" {
         allow_destructive: false,
         dir: "migrations",
         gen_path: "migrations.gen.blood",
+        renames: [],
     }
     let b: Vec<str> = ["generate", "drop_old", "--allow-destructive", "--dir", "m", "--gen", "gen.blood"]
     assert parse_args(b) == Command.Generate {
@@ -23,6 +24,7 @@ test "parse_args: generate NAME avec flags" {
         allow_destructive: true,
         dir: "m",
         gen_path: "gen.blood",
+        renames: [],
     }
 }
 
@@ -81,4 +83,65 @@ test "parse_args: usages invalides" {
     assert parse_args(misplaced) is Command.Invalid { .. }
     let doctor_flag: Vec<str> = ["doctor", "--json"]
     assert parse_args(doctor_flag) is Command.Invalid { .. }
+}
+
+test "parse_args: --rename répétable pour plan et generate" {
+    let a: Vec<str> = ["plan", "--rename", "users.old_name:name"]
+    assert parse_args(a) == Command.Plan {
+        json: false,
+        dir: "migrations",
+        renames: [RenameSpec { table: "users", from: "old_name", to: "name" }],
+    }
+    let b: Vec<str> = ["plan", "--rename", "users.old_name:name", "--rename", "posts.body:content", "--json"]
+    assert parse_args(b) == Command.Plan {
+        json: true,
+        dir: "migrations",
+        renames: [
+            RenameSpec { table: "users", from: "old_name", to: "name" },
+            RenameSpec { table: "posts", from: "body", to: "content" },
+        ],
+    }
+    let c: Vec<str> = ["generate", "rename_cols", "--rename", "users.old_name:name", "--allow-destructive"]
+    assert parse_args(c) == Command.Generate {
+        name: "rename_cols",
+        allow_destructive: true,
+        dir: "migrations",
+        gen_path: "migrations.gen.blood",
+        renames: [RenameSpec { table: "users", from: "old_name", to: "name" }],
+    }
+}
+
+test "parse_rename_spec: formes valides et rejets" {
+    assert parse_rename_spec("users.old_name:name") is Option.Some { .. }
+    let ok: Option<RenameSpec> = parse_rename_spec("users.old_name:name")
+    match ok {
+        Option.Some(r) => {
+            assert r.table == "users"
+            assert r.from == "old_name"
+            assert r.to == "name"
+        },
+        Option.None => assert false,
+    }
+    assert parse_rename_spec("users.:name") is Option.None
+    assert parse_rename_spec("users.old:") is Option.None
+    assert parse_rename_spec(".old:name") is Option.None
+    assert parse_rename_spec("users.old") is Option.None
+    assert parse_rename_spec("users.old_name:name:extra") is Option.None
+    assert parse_rename_spec("us.ers.old:name") is Option.None
+    assert parse_rename_spec("Users.old:name") is Option.None
+    assert parse_rename_spec("users.old-name:name") is Option.None
+    assert parse_rename_spec("1users.old:name") is Option.None
+}
+
+test "parse_args: --rename invalide ou mal placé -> Invalid" {
+    let missing: Vec<str> = ["plan", "--rename"]
+    assert parse_args(missing) is Command.Invalid { .. }
+    let bad_spec: Vec<str> = ["plan", "--rename", "users.old"]
+    assert parse_args(bad_spec) is Command.Invalid { .. }
+    let bad_ident: Vec<str> = ["generate", "fix", "--rename", "users.old-name:name"]
+    assert parse_args(bad_ident) is Command.Invalid { .. }
+    let wrong_cmd: Vec<str> = ["verify", "--rename", "users.old:name"]
+    assert parse_args(wrong_cmd) is Command.Invalid { .. }
+    let migrate: Vec<str> = ["migrate", "--rename", "users.old:name"]
+    assert parse_args(migrate) is Command.Invalid { .. }
 }

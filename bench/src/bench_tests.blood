@@ -1,0 +1,127 @@
+/// Bench : modèles 3/100 tables, diff(100,100), CRUD create/find sur entité de test.
+namespace bench
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "bench_users", strict: true)
+@clot.Entity()
+pub struct BenchUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub email: str,
+    pub name: str,
+}
+
+priv fn make_tables(n: u64) -> Vec<clot.Table> {
+    let out: Vec<clot.Table> = Vec.with_capacity<clot.Table>(n)
+    for i in 0u64..n {
+        let name: str = "t${i}"
+        let ddl: str = "CREATE TABLE ${name}(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, age INTEGER DEFAULT 0)"
+        out.push(clot.Table { name: name, create_sql: ddl })
+    }
+    out
+}
+
+priv fn median(samples: [u64]) -> u64 {
+    if samples.len() == 0u64 { return 0u64 }
+    let sorted: Vec<u64> = Vec.with_capacity<u64>(samples.len())
+    for i in 0u64..samples.len() { sorted.push(samples[i]) }
+    sorted.sort_by(|a: u64, b: u64| -> std.Ordering { a.cmp(b) })
+    sorted[sorted.len() / 2u64]
+}
+
+test "bench: catalog 3/100 tables, diff 100, CRUD create/find" {
+    let tables3: Vec<clot.Table> = make_tables(3u64)
+    let tables100: Vec<clot.Table> = make_tables(100u64)
+
+    let cat3 = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        clot.migrate.model_catalog(tables3)?
+    }
+    let cat100 = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        clot.migrate.model_catalog(tables100)?
+    }
+
+    let s_cat3: Vec<u64> = Vec.with_capacity<u64>(30u64)
+    for _ in 0u64..30u64 {
+        let ns = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+            let t0: u64 = std.sys.Clock.now()
+            let cat = clot.migrate.model_catalog(tables3)?
+            let _txt: str = clot.migrate.canonical(cat)
+            let _h: str = clot.migrate.hash(cat)
+            let t1: u64 = std.sys.Clock.now()
+            t1 - t0
+        }
+        s_cat3.push(ns)
+    }
+
+    let s_cat100: Vec<u64> = Vec.with_capacity<u64>(10u64)
+    for _ in 0u64..10u64 {
+        let ns = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+            let t0: u64 = std.sys.Clock.now()
+            let cat = clot.migrate.model_catalog(tables100)?
+            let _txt: str = clot.migrate.canonical(cat)
+            let _h: str = clot.migrate.hash(cat)
+            let t1: u64 = std.sys.Clock.now()
+            t1 - t0
+        }
+        s_cat100.push(ns)
+    }
+
+    let s_diff3: Vec<u64> = Vec.with_capacity<u64>(50u64)
+    provide { std.sys.Clock.Live } {
+        for _ in 0u64..50u64 {
+            let t0: u64 = std.sys.Clock.now()
+            let p = clot.migrate.diff(tables3, cat3, cat3, [])
+            let t1: u64 = std.sys.Clock.now()
+            assert p.steps.len() == 0u64
+            assert p.problems.len() == 0u64
+            s_diff3.push(t1 - t0)
+        }
+    }
+
+    let s_diff100: Vec<u64> = Vec.with_capacity<u64>(50u64)
+    provide { std.sys.Clock.Live } {
+        for _ in 0u64..50u64 {
+            let t0: u64 = std.sys.Clock.now()
+            let p = clot.migrate.diff(tables100, cat100, cat100, [])
+            let t1: u64 = std.sys.Clock.now()
+            assert p.steps.len() == 0u64
+            assert p.problems.len() == 0u64
+            s_diff100.push(t1 - t0)
+        }
+    }
+
+    let s_crud: Vec<u64> = Vec.with_capacity<u64>(200u64)
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        for i in 0u64..200u64 {
+            let email: str = "user${i}@bench.dev"
+            let t0: u64 = std.sys.Clock.now()
+            let u = BenchUser.create(.{ email: email, name: "Ada" })?
+            let got = BenchUser.find(u.id)?
+            let t1: u64 = std.sys.Clock.now()
+            assert got is .Some
+            s_crud.push(t1 - t0)
+        }
+    }
+
+    let cat3_ns: u64 = median(s_cat3)
+    let cat100_ns: u64 = median(s_cat100)
+    let diff3_ns: u64 = median(s_diff3)
+    let diff100_ns: u64 = median(s_diff100)
+    let crud_ns: u64 = median(s_crud)
+
+    let out: str = std.text.with_capacity(512u64)
+    std.text.push(mut out, "bench (ns monotone, mediane)\n")
+    std.text.push(mut out, "catalog 3 tables (model+canonical+hash)   : ${cat3_ns} ns\n")
+    std.text.push(mut out, "catalog 100 tables (model+canonical+hash) : ${cat100_ns} ns\n")
+    std.text.push(mut out, "diff(cat,cat) 3 tables                    : ${diff3_ns} ns\n")
+    std.text.push(mut out, "diff(cat,cat) 100 tables                  : ${diff100_ns} ns\n")
+    std.text.push(mut out, "CRUD create+find (1 entite)               : ${crud_ns} ns\n")
+
+    let json: str = "{\n  \"catalog_3_tables_ns\": ${cat3_ns},\n  \"catalog_100_tables_ns\": ${cat100_ns},\n  \"diff_3_tables_ns\": ${diff3_ns},\n  \"diff_100_tables_ns\": ${diff100_ns},\n  \"crud_create_find_ns\": ${crud_ns}\n}\n"
+
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
+        std.sys.Stdio.write_out(out)?
+        std.sys.Fs.write("bench/results.json", std.bytes.of_str(json))?
+    }
+}

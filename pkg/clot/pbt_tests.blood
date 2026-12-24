@@ -1,0 +1,158 @@
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "pbt_items", strict: true)
+pub struct PbtItem {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub label: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "pbt_owners", strict: true)
+pub struct PbtOwner {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "pbt_children", strict: true)
+pub struct PbtChild {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub owner_id: i64,
+    pub rank: i64,
+    pub label: str,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "PbtOwner")
+pub struct PbtOwnerRels {
+    @clot.Relations(kind: "has_many", fk: "owner_id", order: "rank")
+    pub children: Vec<PbtChild>,
+    pub _parent: Option<PbtOwner> = .None,
+}
+
+priv fn pbt_page_trial(mut t: std.Tape) -> bool needs { sql.Db } {
+    let n: u64 = 1u64 + t.uint_span(0u64, 24u64)
+    let limit: u64 = 1u64 + t.uint_span(0u64, 7u64)
+    try {
+        let _ = spatter.delete(PbtItem.table()).allow_unbounded().exec()?
+        let expected: Vec<i64> = Vec.with_capacity(n)
+        for i in 0..n {
+            let row = PbtItem.create(.{ label: "item ${i}" })?
+            expected.push(row.id)
+        }
+        let ids: Vec<i64> = Vec.with_capacity(n)
+        let after: Option<i64> = .None
+        let done: bool = false
+        let guard: u64 = 0u64
+        while !done && guard <= n {
+            guard = guard + 1u64
+            let page = PbtItem.page(after, limit)?
+            for i in 0..page.items.len() {
+                ids.push(page.items[i].id)
+            }
+            match page.next_after {
+                .Some(a) => { after = .Some(a) }
+                .None => { done = true }
+            }
+        }
+        if !done || ids.len() != n { return false }
+        for i in 0..n {
+            if ids[i] != expected[i] { return false }
+        }
+        true
+    } catch {
+        sql.Error.Connection => false
+        sql.Error.Busy => false
+        sql.Error.Timeout => false
+        sql.Error.UniqueViolation => false
+        sql.Error.ForeignKeyViolation => false
+        sql.Error.Constraint => false
+        sql.Error.Syntax { .. } => false
+        sql.Error.NotFound => false
+        sql.Error.Decode => false
+        sql.Error.Transaction => false
+        sql.Error.MigrationMismatch { .. } => false
+        sql.Error.Usage => false
+        sql.Error.Internal => false
+    }
+}
+
+priv fn pbt_loader_trial(mut t: std.Tape) -> bool needs { sql.Db } {
+    let np: u64 = 1u64 + t.uint_span(0u64, 5u64)
+    let nc: u64 = t.uint_span(0u64, 20u64)
+    let owner_slots: Vec<u64> = Vec.with_capacity(nc)
+    let ranks: Vec<i64> = Vec.with_capacity(nc)
+    for _ in 0..nc {
+        owner_slots.push(t.uint_span(0u64, np - 1u64))
+        ranks.push(t.int_span(0i64, 3i64))
+    }
+    try {
+        let _ = spatter.delete(PbtChild.table()).allow_unbounded().exec()?
+        let _ = spatter.delete(PbtOwner.table()).allow_unbounded().exec()?
+        let owners: Vec<PbtOwner> = Vec.with_capacity(np)
+        for i in 0..np {
+            owners.push(PbtOwner.create(.{ name: "owner ${i}" })?)
+        }
+        for i in 0..nc {
+            let slot: u64 = owner_slots[i]
+            let _ = PbtChild.create(.{
+                owner_id: owners[slot].id,
+                rank: ranks[i],
+                label: "child ${i}",
+            })?
+        }
+        let loaded = PbtOwnerRels.load(owners.view_of())?
+        if loaded.len() != owners.len() { return false }
+        for i in 0..owners.len() {
+            if loaded[i].model.id != owners[i].id { return false }
+            let naive = PbtChild.query()
+                .filter(PbtChild.cols().owner_id.eq(owners[i].id))
+                .order(PbtChild.cols().rank.asc())
+                .order(PbtChild.cols().id.asc())
+                .all()?
+            let rel = loaded[i].rels.children
+            if rel.len() != naive.len() { return false }
+            for k in 0..naive.len() {
+                if rel[k].id != naive[k].id { return false }
+            }
+        }
+        true
+    } catch {
+        sql.Error.Connection => false
+        sql.Error.Busy => false
+        sql.Error.Timeout => false
+        sql.Error.UniqueViolation => false
+        sql.Error.ForeignKeyViolation => false
+        sql.Error.Constraint => false
+        sql.Error.Syntax { .. } => false
+        sql.Error.NotFound => false
+        sql.Error.Decode => false
+        sql.Error.Transaction => false
+        sql.Error.MigrationMismatch { .. } => false
+        sql.Error.Usage => false
+        sql.Error.Internal => false
+    }
+}
+
+test "P-pagination: page énumère exactement les n pk en ordre croissant" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(PbtItem.create_table_sql(), [])?
+        verify.property(name: "pbt_page_keyset", seed: 20261228u64, trials: 200u64) { mut t =>
+            pbt_page_trial(mut t)
+        }
+    }
+}
+
+test "P-loader: R.load(parents) correspond à la requête naïve par parent" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(PbtOwner.create_table_sql(), [])?
+        let _ = sql.exec(PbtChild.create_table_sql(), [])?
+        verify.property(name: "pbt_has_many_loader", seed: 20261229u64, trials: 200u64) { mut t =>
+            pbt_loader_trial(mut t)
+        }
+    }
+}

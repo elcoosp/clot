@@ -1,0 +1,170 @@
+namespace clot.migrate
+
+priv fn pbt_type(mut t: std.Tape) -> str {
+    match t.pick(4u64) {
+        0u64 => "INTEGER",
+        1u64 => "TEXT",
+        2u64 => "REAL",
+        _ => "BLOB",
+    }
+}
+
+priv fn pbt_col(mut t: std.Tape, idx: u64) -> ColCat {
+    let name: str = "c${idx}"
+    ColCat {
+        name: name.clone(),
+        sql_type: pbt_type(mut t),
+        not_null: t.bool(),
+        default_expr: if t.bool() { Option.Some("0") } else { Option<str>.None },
+        pk: t.bool(),
+        unique: t.bool(),
+    }
+}
+
+priv fn pbt_table(mut t: std.Tape, ti: u64) -> TableCat {
+    let ncols: u64 = 1u64 + t.uint_span(0u64, 4u64)
+    let cols: Vec<ColCat> = Vec.with_capacity(ncols)
+    for i in 0..ncols {
+        cols.push(pbt_col(mut t, i))
+    }
+    let fks: Vec<FkCat> = []
+    if t.bool() && ti > 0u64 {
+        fks.push(FkCat {
+            from: "c0",
+            to_table: "t${t.uint_span(0u64, ti - 1u64)}",
+            to_col: "c0",
+            on_delete: "NO ACTION",
+            on_update: "NO ACTION",
+        })
+    }
+    let idxs: Vec<IdxCat> = []
+    if t.bool() {
+        idxs.push(IdxCat {
+            name: "idx_${ti}_${t.uint_span(0u64, 3u64)}",
+            unique: t.bool(),
+            columns: ["c0"],
+        })
+    }
+    TableCat {
+        name: "t${ti}",
+        columns: cols,
+        fks: fks,
+        indexes: idxs,
+    }
+}
+
+priv fn pbt_catalog(mut t: std.Tape) -> Catalog {
+    let nt: u64 = t.uint_span(0u64, 3u64)
+    let tables: Vec<TableCat> = Vec.with_capacity(nt)
+    for i in 0..nt {
+        tables.push(pbt_table(mut t, i))
+    }
+    Catalog { tables: tables }
+}
+
+priv fn pbt_tables_ddl(cat: Catalog) -> Vec<clot.Table> {
+    let out: Vec<clot.Table> = Vec.with_capacity(cat.tables.len())
+    for i in 0u64..cat.tables.len() {
+        let name: str = cat.tables[i].name.clone()
+        out.push(clot.Table {
+            name: name.clone(),
+            create_sql: "CREATE TABLE \"${name}\"(c0 INTEGER)",
+        })
+    }
+    out
+}
+
+priv fn pbt_renames(mut t: std.Tape) -> Vec<Rename> {
+    let out: Vec<Rename> = []
+    let n: u64 = t.uint_span(0u64, 2u64)
+    for i in 0..n {
+        out.push(Rename {
+            table: "t${t.uint_span(0u64, 2u64)}",
+            from: "c${t.uint_span(0u64, 3u64)}",
+            to: "c${t.uint_span(0u64, 3u64)}",
+        })
+    }
+    out
+}
+
+priv fn pbt_reverse_cats(cat: Catalog) -> Catalog {
+    let tables: Vec<TableCat> = Vec.with_capacity(cat.tables.len())
+    for k in 0u64..cat.tables.len() {
+        let i: u64 = cat.tables.len() - 1u64 - k
+        let src: TableCat = cat.tables[i].clone()
+        let fks: Vec<FkCat> = Vec.with_capacity(src.fks.len())
+        for f in 0u64..src.fks.len() {
+            fks.push(src.fks[src.fks.len() - 1u64 - f].clone())
+        }
+        let idxs: Vec<IdxCat> = Vec.with_capacity(src.indexes.len())
+        for x in 0u64..src.indexes.len() {
+            idxs.push(src.indexes[src.indexes.len() - 1u64 - x].clone())
+        }
+        tables.push(TableCat {
+            name: src.name.clone(),
+            columns: src.columns.clone(),
+            fks: fks,
+            indexes: idxs,
+        })
+    }
+    Catalog { tables: tables }
+}
+
+priv fn pbt_has_create(plan: clot.Plan, name: str) -> bool {
+    for i in 0u64..plan.steps.len() {
+        if is_create_step(plan.steps[i]) && !plan.steps[i].destructive && plan.steps[i].table == name { return true }
+    }
+    false
+}
+
+test "P-diff: diff([], c, c, []) est vide pour tout catalogue" {
+    verify.property(name: "pbt_diff_reflexive", seed: 20261224u64, trials: 200u64) { mut t =>
+        let cat: Catalog = pbt_catalog(mut t)
+        let p: clot.Plan = diff([], cat, cat, [])
+        p.steps.len() == 0u64 && p.problems.len() == 0u64
+    }
+}
+
+test "P-safety: un Problem interdit tout Step destructif" {
+    verify.property(name: "pbt_plan_safety", seed: 20261225u64, trials: 200u64) { mut t =>
+        let model: Catalog = pbt_catalog(mut t)
+        let target: Catalog = pbt_catalog(mut t)
+        let ddl: Vec<clot.Table> = pbt_tables_ddl(model)
+        let renames: Vec<Rename> = pbt_renames(mut t)
+        let p: clot.Plan = diff(ddl, model, target, renames)
+        p1_no_destructive_with_problems(p)
+    }
+}
+
+test "P-create: une table absente de la cible est créée par un Step non destructif" {
+    verify.property(name: "pbt_missing_table_create", seed: 20261226u64, trials: 200u64) { mut t =>
+        let nt: u64 = 1u64 + t.uint_span(0u64, 3u64)
+        let tables: Vec<TableCat> = Vec.with_capacity(nt)
+        for i in 0..nt {
+            tables.push(pbt_table(mut t, i))
+        }
+        let model: Catalog = Catalog { tables: tables }
+        let ddl: Vec<clot.Table> = pbt_tables_ddl(model)
+        let p: clot.Plan = diff(ddl, model, Catalog { tables: [] }, [])
+        if p.problems.len() != 0u64 { return false }
+        for i in 0u64..model.tables.len() {
+            if !pbt_has_create(p, model.tables[i].name) { return false }
+        }
+        true
+    }
+}
+
+test "P-catalog: canonical et hash stables, ordre d'insertion indifférent" {
+    verify.property(name: "pbt_catalog_canonical", seed: 20261227u64, trials: 200u64) { mut t =>
+        let cat: Catalog = pbt_catalog(mut t)
+        let a: str = canonical(cat)
+        let b: str = canonical(cat)
+        if a != b { return false }
+        let h: str = hash(cat)
+        if h != hash(cat) { return false }
+        if h.len() != 64u64 { return false }
+        let rev: Catalog = pbt_reverse_cats(cat)
+        if canonical(rev) != a { return false }
+        hash(rev) == h
+    }
+}

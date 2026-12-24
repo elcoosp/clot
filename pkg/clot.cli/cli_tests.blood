@@ -219,3 +219,75 @@ test "run: generate incrémente la version et régénère le module" {
         assert gen.contains("version: 1")
     }
 }
+
+priv fn renamed_users_table() -> clot.Table {
+    clot.Table {
+        name: "users",
+        create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+    }
+}
+
+priv fn seed_old_name_migration() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/migrations")?
+    std.sys.Fs.write("/migrations/0001_init.sql",
+        std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, old_name TEXT NOT NULL);\n"))?
+}
+
+test "run: plan --rename montre le step destructif et aucun Problem MissingInDb" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        seed_old_name_migration()?
+        let args: Vec<str> = ["plan", "--dir", "/migrations", "--rename", "users.old_name:name", "--json"]
+        assert run_args([renamed_users_table()], args) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\"ok\":true")
+        assert out.contains("\"problems\":[]")
+        assert out.contains("\"destructive\":true")
+        assert out.contains("RENAME COLUMN")
+        assert out.contains("old_name")
+        assert !out.contains("MissingInDb")
+
+        let text_args: Vec<str> = ["plan", "--dir", "/migrations", "--rename", "users.old_name:name"]
+        assert run_args([renamed_users_table()], text_args) == 0u8
+        let tout: str = std.sys.Stdio.Capture.stdout_text()?
+        assert tout.contains("step [destructive] users:")
+    }
+}
+
+test "run: plan sans --rename signale la colonne manquante" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        seed_old_name_migration()?
+        let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert run_args([renamed_users_table()], args) == 1u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\"kind\":\"MissingInDb\"")
+    }
+}
+
+test "run: generate --rename exige --allow-destructive et n'écrit rien sinon" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        seed_old_name_migration()?
+        let refused: Vec<str> = [
+            "generate", "rename_name", "--dir", "/migrations", "--gen", "/migrations.gen.blood",
+            "--rename", "users.old_name:name",
+        ]
+        assert run_args([renamed_users_table()], refused) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("--allow-destructive")
+        assert !std.sys.Fs.exists("/migrations/0002_rename_name.sql")?
+        assert !std.sys.Fs.exists("/migrations.gen.blood")?
+
+        let allowed: Vec<str> = [
+            "generate", "rename_name", "--allow-destructive", "--dir", "/migrations", "--gen", "/migrations.gen.blood",
+            "--rename", "users.old_name:name",
+        ]
+        assert run_args([renamed_users_table()], allowed) == 0u8
+        assert std.sys.Fs.exists("/migrations/0002_rename_name.sql")?
+        let sql: str = std.sys.Fs.read_text("/migrations/0002_rename_name.sql")?
+        assert sql.starts_with("-- clot: destructive")
+        assert sql.contains("RENAME COLUMN")
+        let gen: str = std.sys.Fs.read_text("/migrations.gen.blood")?
+        assert gen.contains("version: 2")
+        assert gen.contains("name: \"rename_name\"")
+        let plan_args: Vec<str> = ["plan", "--dir", "/migrations", "--rename", "users.old_name:name", "--json"]
+        assert run_args([renamed_users_table()], plan_args) == 0u8
+    }
+}

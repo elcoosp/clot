@@ -186,7 +186,7 @@ pub fn migration_sql(steps: Vec<clot.Step>) -> str from {} {
     for i in 0u64..steps.len() {
         let body: str = std.text.trim(steps[i].sql.clone())
         std.text.push(mut out, "\n")
-        std.text.push(mut out, body.clone())
+        std.text.push(mut out, body)
         if !body.ends_with(";") { std.text.push(mut out, ";") }
         std.text.push(mut out, "\n")
     }
@@ -219,7 +219,7 @@ pub fn snapshot_json(model: clot.migrate.Catalog) -> str from {} {
     })
     let out: str = std.text.with_capacity(256u64)
     std.text.push(mut out, "{\n  \"dialect\": \"sqlite\",\n  \"hash\": \"")
-    std.text.push(mut out, clot.migrate.hash(model.clone()))
+    std.text.push(mut out, clot.migrate.hash(model))
     std.text.push(mut out, "\",\n  \"tables\": [")
     for i in 0u64..tables.len() {
         if i > 0u64 { std.text.push(mut out, ",") }

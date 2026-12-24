@@ -1,9 +1,9 @@
 /// `clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]`.
 namespace clot.cli
 
-pub fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bool)
+priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bool)
     -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
-    let files: Vec<clot.MigrationFile> = match load_files(dir.clone()) {
+    let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
             errln("clot: impossible de lire les migrations dans ${dir}")

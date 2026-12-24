@@ -4,12 +4,12 @@ namespace clot.cli
 /// Lit les migrations du dossier ; un dossier absent équivaut à une liste vide.
 priv fn load_files(dir: str) -> Option<Vec<clot.MigrationFile>> needs { std.sys.Fs, std.sys.Stdio } {
     try {
-        let present: bool = std.sys.Fs.exists(dir.clone())?
+        let present: bool = std.sys.Fs.exists(dir)?
         if !present {
             let empty: Vec<clot.MigrationFile> = []
             return Option.Some(empty)
         }
-        Option.Some(clot.migrate.files(dir.clone())?)
+        Option.Some(clot.migrate.files(dir)?)
     } catch {
         _ => {
             std.sys.Stdio.eprintln("clot: lecture des migrations impossible dans ${dir}")
@@ -74,7 +74,8 @@ priv fn any_destructive_file(files: [clot.MigrationFile]) -> bool from {} {
 }
 
 /// Diff modèle × (rejeu des fichiers) : le calcul commun à `plan` et `generate`.
-priv fn plan_against_replay(tables: [clot.Table], dir: str) -> Option<clot.Plan> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn plan_against_replay(tables: [clot.Table], dir: str, renames: [clot.migrate.Rename])
+    -> Option<clot.Plan> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
@@ -96,7 +97,7 @@ priv fn plan_against_replay(tables: [clot.Table], dir: str) -> Option<clot.Plan>
             return Option.None
         },
     }
-    Option.Some(clot.migrate.diff(tables.clone(), model, target, []))
+    Option.Some(clot.migrate.diff(tables, model, target, renames))
 }
 
 priv fn errln(msg: str) needs { std.sys.Stdio } {

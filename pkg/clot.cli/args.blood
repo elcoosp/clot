@@ -1,12 +1,20 @@
 /// Parsing pur des arguments du CLI `clot` (argv sans le nom du programme).
 namespace clot.cli
 
+/// Renommage explicite demandé par `--rename <table>.<from>:<to>`.
+@derive(Eq, Show)
+pub struct RenameSpec {
+    pub table: str,
+    pub from: str,
+    pub to: str,
+}
+
 /// Commande résolue à partir de `argv`. `Invalid` porte un message d'usage (exit 2).
 @derive(Eq, Show)
 pub enum Command {
     Help,
-    Plan { json: bool, dir: str },
-    Generate { name: str, allow_destructive: bool, dir: str, gen_path: str },
+    Plan { json: bool, dir: str, renames: Vec<RenameSpec> },
+    Generate { name: str, allow_destructive: bool, dir: str, gen_path: str, renames: Vec<RenameSpec> },
     Migrate { db: str, dir: str, dry_run: bool, allow_destructive: bool },
     Check { db: str, dir: str, json: bool },
     Verify { dir: str, json: bool },
@@ -29,6 +37,7 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
     let dir: str = ""
     let gen: str = ""
     let name: str = ""
+    let renames: Vec<RenameSpec> = []
     let i: u64 = 1u64
     while i < n {
         let a: str = argv[i].clone()
@@ -40,6 +49,14 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
             allow = true
         } else if a == "--dry-run" {
             dry = true
+        } else if a == "--rename" {
+            if i + 1u64 >= n { return invalid("valeur manquante pour --rename") }
+            let spec: str = argv[i + 1u64].clone()
+            match parse_rename_spec(spec) {
+                Option.Some(r) => renames.push(r),
+                Option.None => return invalid("renommage invalide: ${spec} (attendu <table>.<from>:<to>)"),
+            }
+            i += 1u64
         } else if a == "--db" || a == "--dir" || a == "--gen" {
             if i + 1u64 >= n { return invalid("valeur manquante pour ${a}") }
             let v: str = argv[i + 1u64].clone()
@@ -65,24 +82,26 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
     let has_db: bool = !db.is_empty()
     let has_dir: bool = !dir.is_empty()
     let has_gen: bool = !gen.is_empty()
+    let has_renames: bool = renames.len() > 0u64
 
     if cmd == "plan" {
-        if allow || dry || has_db || has_gen || has_name { return invalid("usage: plan [--json] [--dir DIR]") }
-        return Command.Plan { json: json, dir: if has_dir { dir } else { "migrations" } }
+        if allow || dry || has_db || has_gen || has_name { return invalid("usage: plan [--json] [--dir DIR] [--rename SPEC]...") }
+        return Command.Plan { json: json, dir: if has_dir { dir } else { "migrations" }, renames: renames }
     }
     if cmd == "generate" {
-        if json || dry || has_db { return invalid("usage: generate NAME [--allow-destructive] [--dir DIR] [--gen PATH]") }
+        if json || dry || has_db { return invalid("usage: generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...") }
         if !has_name { return invalid("generate exige un NAME ([a-z0-9_]+)") }
-        if !clot.migrate.migration_name_valid(name.clone()) { return invalid("nom de migration invalide: ${name}") }
+        if !clot.migrate.migration_name_valid(name) { return invalid("nom de migration invalide: ${name}") }
         return Command.Generate {
             name: name,
             allow_destructive: allow,
             dir: if has_dir { dir } else { "migrations" },
             gen_path: if has_gen { gen } else { "migrations.gen.blood" },
+            renames: renames,
         }
     }
     if cmd == "migrate" {
-        if json || has_gen || has_name { return invalid("usage: migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]") }
+        if json || has_gen || has_name || has_renames { return invalid("usage: migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]") }
         return Command.Migrate {
             db: if has_db { db } else { "app.db" },
             dir: if has_dir { dir } else { "migrations" },
@@ -91,7 +110,7 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         }
     }
     if cmd == "check" {
-        if allow || dry || has_gen || has_name { return invalid("usage: check [--db PATH] [--dir DIR] [--json]") }
+        if allow || dry || has_gen || has_name || has_renames { return invalid("usage: check [--db PATH] [--dir DIR] [--json]") }
         return Command.Check {
             db: if has_db { db } else { "app.db" },
             dir: if has_dir { dir } else { "migrations" },
@@ -99,18 +118,56 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         }
     }
     if cmd == "verify" {
-        if allow || dry || has_db || has_gen || has_name { return invalid("usage: verify [--dir DIR] [--json]") }
+        if allow || dry || has_db || has_gen || has_name || has_renames { return invalid("usage: verify [--dir DIR] [--json]") }
         return Command.Verify { dir: if has_dir { dir } else { "migrations" }, json: json }
     }
     if cmd == "snapshot" {
-        if json || allow || dry || has_db || has_gen || has_name { return invalid("usage: snapshot [--dir DIR]") }
+        if json || allow || dry || has_db || has_gen || has_name || has_renames { return invalid("usage: snapshot [--dir DIR]") }
         return Command.Snapshot { dir: if has_dir { dir } else { "." } }
     }
     if cmd == "doctor" {
-        if json || allow || dry || has_db || has_dir || has_gen || has_name { return invalid("usage: doctor") }
+        if json || allow || dry || has_db || has_dir || has_gen || has_name || has_renames { return invalid("usage: doctor") }
         return Command.Doctor
     }
     invalid("commande inconnue: ${cmd}")
+}
+
+/// `--rename <table>.<from>:<to>` : identifiants `[a-z_][a-z0-9_]*`, un seul `.` et un seul `:`.
+pub fn parse_rename_spec(spec: str) -> Option<RenameSpec> from {} {
+    let n: u64 = spec.len()
+    let dot: i64 = -1i64
+    let colon: i64 = -1i64
+    for i in 0u64..n {
+        let b: u8 = std.text.byte(spec, i)
+        if b == 46u8 {
+            if dot >= 0i64 { return Option.None }
+            dot = i.to_i64()
+        } else if b == 58u8 {
+            if colon >= 0i64 { return Option.None }
+            colon = i.to_i64()
+        }
+    }
+    if dot <= 0i64 || colon <= dot + 1i64 || colon >= n.to_i64() - 1i64 { return Option.None }
+    let table: str = spec[0u64..dot.to_u64()].clone()
+    let from: str = spec[(dot + 1i64).to_u64()..colon.to_u64()].clone()
+    let to: str = spec[(colon + 1i64).to_u64()..n].clone()
+    if !ident_valid(table) || !ident_valid(from) || !ident_valid(to) {
+        return Option.None
+    }
+    Option.Some(RenameSpec { table: table, from: from, to: to })
+}
+
+priv fn ident_valid(s: str) -> bool from {} {
+    let n: u64 = s.len()
+    if n == 0u64 { return false }
+    let first: u8 = std.text.byte(s, 0u64)
+    if !((first >= 97u8 && first <= 122u8) || first == 95u8) { return false }
+    for i in 0u64..n {
+        let c: u8 = std.text.byte(s, i)
+        let ok: bool = (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8) || c == 95u8
+        if !ok { return false }
+    }
+    true
 }
 
 priv fn invalid(message: str) -> Command {

@@ -11,6 +11,7 @@ Package {
     ]
     test_deps: [
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "verify", source: .Blood }
     ]
     batches: [
         Batch { name: "clot", include: ["pkg/clot/*.blood", "pkg/clot/migrate/*.blood", "pkg/clot/derive/*.blood"], exclude: ["pkg/clot/*_tests.blood", "pkg/clot/**/*_tests.blood"] }

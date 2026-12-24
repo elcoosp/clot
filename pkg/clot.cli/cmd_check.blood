@@ -3,7 +3,7 @@ namespace clot.cli
 
 pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
     -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
-    let files: Vec<clot.MigrationFile> = match load_files(dir.clone()) {
+    let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
             errln("clot: impossible de lire les migrations dans ${dir}")
@@ -24,7 +24,7 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
             return 1u8
         },
     }
-    let live: clot.migrate.Catalog = match live_catalog_of(db_path.clone()) {
+    let live: clot.migrate.Catalog = match live_catalog_of(db_path) {
         Option.Some(c) => c,
         Option.None => {
             errln("clot: impossible d'ouvrir la base ${db_path}")
@@ -32,9 +32,9 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
         },
     }
 
-    let drift: clot.Plan = clot.migrate.diff(tables.clone(), model.clone(), live.clone(), [])
-    let pending: clot.Plan = clot.migrate.diff(tables.clone(), target.clone(), live.clone(), [])
-    let stale: clot.Plan = clot.migrate.diff(tables.clone(), model.clone(), target.clone(), [])
+    let drift: clot.Plan = clot.migrate.diff(tables, model, live, [])
+    let pending: clot.Plan = clot.migrate.diff(tables, target, live, [])
+    let stale: clot.Plan = clot.migrate.diff(tables, model, target, [])
 
     let steps: Vec<clot.Step> = []
     merge_steps(mut steps, drift.steps.view_of())
@@ -47,7 +47,7 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
 
     let ok: bool = steps.len() == 0u64 && problems.len() == 0u64
     if json {
-        write_out(json_report(ok, steps.clone(), problems.clone()))
+        write_out(json_report(ok, steps, problems))
     } else if ok {
         write_out("ok: base, migrations et modèle sont synchronisés\n")
     } else {

@@ -1,0 +1,161 @@
+/// Fuzz de convergence : un modèle aléatoire (DDL spatter-like) diff → apply → doit égaler le modèle.
+namespace clot.migrate
+
+priv struct FuzzCase {
+    pub tables: Vec<clot.Table>,
+    pub target_sqls: Vec<str>,
+}
+
+@derive(Copy)
+priv struct Lcg {
+    pub state: u64,
+}
+
+priv fn fz_next(s: u64) -> u64 {
+    std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+}
+
+priv fn fz_pick(s: u64, n: u64) -> u64 {
+    fz_next(s) % n
+}
+
+priv fn fz_default(ty: str) -> str {
+    if ty == "TEXT" { "'x'" } else { "0" }
+}
+
+/// Construit un catalogue modèle aléatoire et un DDL cible partiel (préfixes de colonnes,
+/// tables absentes) tel que le diff ne produise que des steps non destructifs.
+priv fn fz_generate(seed: u64) -> FuzzCase {
+    let rng = Lcg { state: seed }
+    let n_tables: u64 = 1u64 + (fz_pick(rng.state, 4u64))
+    rng.state = fz_next(rng.state)
+
+    let tables: Vec<clot.Table> = Vec.with_capacity<clot.Table>(n_tables)
+    let target_sqls: Vec<str> = Vec.with_capacity<str>(n_tables)
+
+    for ti in 0u64..n_tables {
+        let tname: str = "t${ti}"
+        let n_cols: u64 = 1u64 + (fz_pick(rng.state, 3u64))
+        rng.state = fz_next(rng.state)
+
+        let parts: Vec<str> = Vec.with_capacity<str>(n_cols + 1u64)
+        let addable: Vec<bool> = Vec.with_capacity<bool>(n_cols + 1u64)
+        parts.push("id INTEGER PRIMARY KEY")
+        addable.push(false)
+
+        for ci in 0u64..n_cols {
+            let cname: str = "c${ci}"
+            let ty_kind: u64 = fz_pick(rng.state, 3u64)
+            rng.state = fz_next(rng.state)
+            let ty: str = if ty_kind == 0u64 {
+                "INTEGER"
+            } else if ty_kind == 1u64 {
+                "TEXT"
+            } else {
+                "REAL"
+            }
+
+            let mode: u64 = fz_pick(rng.state, 6u64)
+            rng.state = fz_next(rng.state)
+
+            if mode == 5u64 && ti > 0u64 {
+                let parent: u64 = fz_pick(rng.state, ti)
+                rng.state = fz_next(rng.state)
+                let del_kind: u64 = fz_pick(rng.state, 4u64)
+                rng.state = fz_next(rng.state)
+                let upd_kind: u64 = fz_pick(rng.state, 4u64)
+                rng.state = fz_next(rng.state)
+                let acts: Vec<str> = ["NO ACTION", "CASCADE", "SET NULL", "RESTRICT"]
+                let del: str = acts[del_kind].clone()
+                let upd: str = acts[upd_kind].clone()
+                parts.push("${cname} INTEGER REFERENCES t${parent}(id) ON DELETE ${del} ON UPDATE ${upd}")
+                addable.push(false)
+            } else if mode == 4u64 {
+                parts.push("${cname} ${ty} UNIQUE")
+                addable.push(false)
+            } else if mode == 3u64 {
+                parts.push("${cname} ${ty} NOT NULL")
+                addable.push(false)
+            } else if mode == 2u64 {
+                let d: str = fz_default(ty)
+                parts.push("${cname} ${ty} NOT NULL DEFAULT ${d}")
+                addable.push(true)
+            } else if mode == 1u64 {
+                let d: str = fz_default(ty)
+                parts.push("${cname} ${ty} DEFAULT ${d}")
+                addable.push(true)
+            } else {
+                parts.push("${cname} ${ty}")
+                addable.push(true)
+            }
+        }
+
+        let full_sql: str = std.text.join(parts, ", ")
+        let full_ddl: str = "CREATE TABLE ${tname}(${full_sql})"
+        tables.push(clot.Table { name: tname.clone(), create_sql: full_ddl.clone() })
+
+        let present: bool = ti == 0u64 || (fz_pick(rng.state, 2u64) == 0u64)
+        rng.state = fz_next(rng.state)
+        if present {
+            let last_non: u64 = 0u64
+            for i in 0u64..addable.len() {
+                if !addable[i] { last_non = i }
+            }
+            let tail: u64 = addable.len() - last_non
+            let cutoff: u64 = last_non + 1u64 + (fz_pick(rng.state, tail))
+            rng.state = fz_next(rng.state)
+            let kept: Vec<str> = Vec.with_capacity<str>(cutoff)
+            for i in 0u64..cutoff { kept.push(parts[i].clone()) }
+            target_sqls.push("CREATE TABLE ${tname}(${std.text.join(kept, ", ")})")
+        }
+    }
+
+    FuzzCase { tables: tables, target_sqls: target_sqls }
+}
+
+priv fn fz_catalog_from_sqls(sqls: [str]) -> Catalog needs { sql.Db } fails { sql.Error } {
+    for i in 0u64..sqls.len() {
+        let _ = sql.exec(sqls[i], [])?
+    }
+    live_catalog()?
+}
+
+priv fn fz_apply(target_sqls: [str], steps: [clot.Step]) -> Catalog needs { sql.Db } fails { sql.Error } {
+    for i in 0u64..target_sqls.len() {
+        let _ = sql.exec(target_sqls[i], [])?
+    }
+    for i in 0u64..steps.len() {
+        let _ = sql.exec(steps[i].sql, [])?
+    }
+    live_catalog()?
+}
+
+test "convergence: fuzz diff -> apply -> canonical == modele, second diff vide" {
+    let seeds: Vec<u64> = [
+        7u64, 11u64, 23u64, 42u64, 99u64, 123u64, 256u64, 1024u64,
+        2024u64, 4096u64, 8191u64, 12345u64, 65535u64, 100003u64, 314159u64, 999983u64,
+        1u64, 2u64, 3u64, 5u64, 13u64, 17u64, 31u64, 61u64,
+    ]
+    for si in 0u64..seeds.len() {
+        let c = fz_generate(seeds[si])
+        let model_cat = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+            model_catalog(c.tables.clone())?
+        }
+        let target_cat = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+            fz_catalog_from_sqls(c.target_sqls.clone())?
+        }
+        let p = diff(c.tables, model_cat, target_cat, [])
+        assert p.problems.len() == 0u64
+        assert p1_no_destructive_with_problems(p)
+        assert p2_no_duplicate_create(p)
+
+        let applied = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+            fz_apply(c.target_sqls.clone(), p.steps.clone())?
+        }
+        assert canonical(applied) == canonical(model_cat)
+        assert hash(applied) == hash(model_cat)
+
+        let p2 = diff(c.tables, model_cat, applied, [])
+        assert p4_empty(p2)
+    }
+}
