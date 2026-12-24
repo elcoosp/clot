@@ -210,6 +210,7 @@ pub fn feed(limit: u64) -> Vec<clot.With<User, UserRels>> needs { sql.Db } fails
 
 | Clé | Type | Défaut | Effet |
 |---|---|---|---|
+| `dialect` | str | `"sqlite"` | `"sqlite"` ou `"pg"` ; mappe les helpers runtime vers `spatter.sqlite.Sqlite` / `spatter.pg.Pg` (doit être cohérent avec le `@derive(spatter.<dialect>.Table)`) ; valeur inconnue = refus clair |
 | `timestamps` | bool | false | exige les champs `created_at: i64`, `updated_at: i64` ; `create`, `save`, `patch`, `patch_at`, `upsert` les remplissent (`needs std.sys.Clock`) |
 | `version` | bool | false | exige `version: i64` ; `save` et `patch_at` font du compare-and-swap |
 | `conflict` | str | `""` | colonne(s) unique(s) cible d'`upsert` (séparées par `,`), sinon déduites des `unique` |
@@ -219,13 +220,15 @@ pub fn feed(limit: u64) -> Vec<clot.With<User, UserRels>> needs { sql.Db } fails
 `soft_delete: true` sur `@clot.Entity(...)` est **refusé au compile-time** avec un message de migration
 vers `@derive(clot.SoftDelete)`.
 
-**`@clot.SoftDelete()`** (header) — sur un struct qui dérive aussi de `clot.Entity` :
+**`@clot.SoftDelete(...)`** (header) — sur un struct qui dérive aussi de `clot.Entity` :
 
 | Clé | Type | Défaut | Effet |
 |---|---|---|---|
+| `dialect` | str | `"sqlite"` | `"sqlite"` ou `"pg"` ; dialecte des helpers `alive`/`soft_delete`/`restore` |
 | — | — | — | exige `deleted_at: Option<i64>` ; émet `alive()`, `soft_delete`, `restore` et leurs variantes `_in(tx, …)` |
 
-**`@clot.Relations(...)`** : header `parent: "User"` (identificateur Blood, doublé par le champ sentinelle
+**`@clot.Relations(...)`** : header `parent: "User"` et `dialect: "sqlite" | "pg"` (défaut `"sqlite"`,
+identificateur Blood pour `parent`, doublé par le champ sentinelle
 `pub _parent: Option<User> = .None` — le deriver ne résout pas un nom de type depuis une chaîne).
 Champs : `kind` ∈ `has_many | has_one | belongs_to | many_to_many`, `fk` (colonne côté enfant pour
 `has_many/has_one` ; côté parent pour `belongs_to`), `order` (colonne, défaut = pk cible), `limit: N`,
@@ -251,8 +254,11 @@ dans `refusals/` et sont vérifiés par `sh tools/check_refusals.sh`.
   inchangés à l'appel).
 - Pas d'accesseur par champ unique généré (`find_by` refusé) : utiliser
   `T.query().filter(T.cols().email.eq(x)).opt()?`.
-- Le dialecte n'est pas lisible par le deriver : **les helpers émis ciblent SQLite** (`spatter.sqlite.Sqlite`)
-  pour v1.0 ; PostgreSQL n'a pas de codegen (introspection seule, dev-only).
+- Le dialecte est déclaré sur les attributs (`dialect: "sqlite" | "pg"`) ; les helpers runtime sont génériques
+  `clot.internal.<op><D, T, …>` et le code émis cible `spatter.sqlite.Sqlite` (défaut) ou `spatter.pg.Pg`.
+  Les signatures générées ne changent pas ; `TableDef.create_sql()` émet le DDL du dialecte choisi
+  (`sqlite_create_table_sql` / `pg_create_table_sql`). **Le moteur PG reste dev-only** (crypto/TLS Blood non
+  audités) : SQLite est le cœur prod v1.0.
 
 Avec `D` le dialecte de `T.table()` (inféré, jamais nommé dans les signatures générées) :
 
@@ -507,8 +513,8 @@ Le CLI est **stateless** (pas de serveur, pas de cache), sortie JSON déterminis
 - **Compatibilité** : pré-1.0 → tiers d'API (`stable`: entités, loaders, format migration, codes de sortie ;
   `experimental`: `--json`, `doctor`, `snapshot`, `introspect`). Toute rupture = bump mineur + "migration
   guide" + `clot verify` qui détecte le décalage de lock. Les attributs inconnus = erreur de compilation.
-- **Postgres** : introspection seule, **dev-only** jusqu'à l'audit crypto/TLS de Blood (`sql.pg` hérite de la
-  crypto non auditée). Le cœur prod v1.0 = SQLite.
+- **Postgres** : entités/relations dialecte `"pg"` + introspection, **dev-only** jusqu'à l'audit crypto/TLS de
+  Blood (`sql.pg` hérite de la crypto non auditée). Le cœur prod v1.0 = SQLite.
 
 ---
 

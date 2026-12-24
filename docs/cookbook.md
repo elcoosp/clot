@@ -406,3 +406,49 @@ Sources : `spatter` commit `b8f8e088` (`src/projection.blood`, `src/projection_t
 `sql` v0.0.21 (`db.blood` : `exec`, `scalar`, `query_as`, `query_opt` ; `value.blood` : `int`, `text`) ;
 `examples/blog/src/blog_tests.blood` (`sql.exec`) ; les deux extraits ont été compilés et exécutés sur
 `examples/blog` pendant la rédaction.
+
+## 13. Entités PostgreSQL (dialecte `"pg"`, dev-only)
+
+Le runtime clot est paramétré par le dialecte : déclarer `dialect: "pg"` sur les attributs clot en plus du
+`@derive(spatter.pg.Table)`. Les fonctions générées sont identiques (mêmes noms, mêmes signatures) et
+émettent du SQL PostgreSQL (placeholders `$1`, `$2`, … et identifiants quotés `"table"."colonne"`).
+
+```blood
+@derive(spatter.pg.Table, clot.Entity, clot.SoftDelete, Eq, Show)
+@spatter.pg.Table(name: "articles")
+@clot.Entity(dialect: "pg", version: true, timestamps: true, conflict: "email")
+@clot.SoftDelete(dialect: "pg")
+pub struct Article {
+    @spatter.pg.Table(pk: true, serial: true)
+    pub id: i64,
+    @spatter.pg.Table(unique: true)
+    pub email: str,
+    pub name: str,
+    pub version: i64,
+    @spatter.pg.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.pg.Table(default_sql: "0")
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(clot.Relations, Eq, Show)
+@clot.Relations(parent: "Article", dialect: "pg")
+pub struct ArticleRels {
+    pub _parent: Option<Article> = .None,
+    @clot.Relations(kind: "has_many", fk: "article_id")
+    pub comments: Vec<Comment>,
+}
+```
+
+Même code appelant qu'en SQLite : `Article.create(.{ … })`, `Article.find(id)`, `Article.patch(id, …)`,
+`Article.save(row)` (CAS version), `Article.patch_at`, `Article.destroy(id)`, `Article.page(...)`,
+`Article.soft_delete(id)` / `Article.alive()` / `Article.restore(id)`, `Article.upsert(...)`,
+`ArticleRels.load(parents)`. Le DDL vient de `Article.create_table_sql()` (ou
+`clot.TableDef.create_sql<Article>()`), exécutable via `sql.exec(...)`.
+
+Validé sans serveur avec `sql.Recorder(sql.Dialect.Postgres)` (`pkg/clot/derive/entity_pg_tests.blood`) et
+optionnellement contre un vrai PostgreSQL via `PG_URL`.
+
+> **Dev-only** : le *moteur* PostgreSQL de clot (entités comme migrations/introspection) n'est pas audité
+> (crypto/TLS Blood) ; le cœur production reste SQLite. `docs/contracts.md` documente la clé `dialect`.

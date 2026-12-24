@@ -5,15 +5,20 @@
 
 ## Attributs (identifiants résolus par le compilateur)
 
-`@clot.Entity(timestamps: true, version: true, conflict: "email", renamed_from: "old")`
+`@clot.Entity(dialect: "sqlite" | "pg", timestamps: true, version: true, conflict: "email", renamed_from: "old")`
 (header + champs ; clés inconnues = refus de compilation ; `soft_delete: true` est refusé avec un message
-de migration vers `@derive(clot.SoftDelete)`)
+de migration vers `@derive(clot.SoftDelete)` ; `dialect` défaut `"sqlite"`, valeur inconnue = refus clair)
 
-`@clot.SoftDelete()` (header ; exige `deleted_at: Option<i64>`)
+`@clot.SoftDelete(dialect: "sqlite" | "pg")` (header ; exige `deleted_at: Option<i64>`)
 
-`@clot.Relations(parent: "User")` (header) ;
+`@clot.Relations(parent: "User", dialect: "sqlite" | "pg")` (header) ;
 `@clot.Relations(kind: "has_many|has_one|belongs_to|many_to_many", fk: "author_id", order: "id", limit: 5, via: "post_tags", from: "post_id", to: "tag_id")`
 (champs ; le type cible est le type du champ `Vec<Post>` / `Option<Org>`).
+
+> `dialect` doit être cohérent avec le derive spatter du struct (`spatter.sqlite.Table` ↔ `"sqlite"`,
+> `spatter.pg.Table` ↔ `"pg"`). Le deriver ne lit jamais les attributs spatter : il mappe la clé `dialect`
+> vers `spatter.sqlite.Sqlite` / `spatter.pg.Pg` et émet les helpers runtime correspondants. Le *moteur* PG
+> reste **dev-only** (crypto/TLS Blood non audités).
 
 ## Fonctions générées par `@derive(clot.Entity)` — sur `T`  (révision 2026-12-24, PR contract)
 
@@ -23,8 +28,10 @@ de migration vers `@derive(clot.SoftDelete)`)
 >   **`T.ClotNew`** et **`T.ClotPatch`** (mêmes champs ; `create(.{ ... })` et `patch(id, .{ ... })` inchangés à l'appel).
 > - `outputs` n'accepte que `{T}` → pas de `find_by_<champ>` généré ; utiliser
 >   `T.query().filter(T.cols().email.eq(x)).opt()?`.
-> - Le dialecte n'est pas lisible par le deriver → les helpers émis ciblent SQLite (spatter.sqlite.Sqlite)
->   pour v1.0. PostgreSQL = WP-4.1.
+> - Le dialecte est déclaré par l'utilisateur via `@clot.Entity(dialect: "pg")` (défaut `"sqlite"`) ;
+>   les helpers runtime sont génériques `clot.internal.<op><D, T, …>` et le code émis cible
+>   `spatter.sqlite.Sqlite` ou `spatter.pg.Pg` selon la clé. L'API publique des fonctions générées ne change pas.
+>   `TableDef.create_sql()` appelle `sqlite_create_table_sql` ou `pg_create_table_sql` selon le dialecte.
 
 ```
 T.query()                                          -> spatter.Select<D, T>                 from {}
@@ -103,10 +110,12 @@ pub enum ProblemKind { MissingInDb, MissingInModel, TypeChanged, NullabilityChan
                        UniqueChanged, ForeignKeyChanged, PrimaryKeyChanged, NeedsRewrite }
 pub struct Plan { pub steps: Vec<Step>, pub problems: Vec<Problem>, pub notes: Vec<str> }
 pub struct EntityAttrs { timestamps: bool = false, version: bool = false, soft_delete: bool = false,
-                         conflict: str = "", renamed_from: str = "", find_by: bool = false }
-pub struct SoftDeleteAttrs {}
+                         conflict: str = "", renamed_from: str = "", find_by: bool = false,
+                         dialect: str = "sqlite" }
+pub struct SoftDeleteAttrs { dialect: str = "sqlite" }
 pub struct RelationAttrs { parent: str = "", kind: str = "", fk: str = "", order: str = "",
-                           limit: i64 = 0, via: str = "", from: str = "", to: str = "" }
+                           limit: i64 = 0, via: str = "", from: str = "", to: str = "",
+                           dialect: str = "sqlite" }
 pub trait Entity {}      // porteur des attributs @clot.Entity(...)
 pub trait SoftDelete {}  // porteur des attributs @clot.SoftDelete()
 pub trait Relations {}   // porteur des attributs @clot.Relations(...)
@@ -122,11 +131,12 @@ Notes :
   `renamed_from` est accepté mais inactif (aucun `find_by_<champ>` ni renommage automatique généré).
 - `InternalPk` est public uniquement pour que les relations génériques accèdent à la clé primaire ;
   il est implémenté par `@derive(clot.Entity)` et ne fait pas partie de la surface utilisateur.
-- `clot.internal.*` (helpers runtime référencés par les derivers : `table`, `col`, `pk_col`, `find`, `find_one`,
+- `clot.internal.*` (helpers runtime référencés par les derivers, paramétrés par le dialecte `D: spatter.Dialect` : `table`, `col`, `pk_col`, `find`, `find_one`,
   `exists`, `delete`, `page`, `alive_expr`, `soft_delete`, `restore`, `create_with`, `create_many_with`,
   `patch_with`, `patch_with_ts`, `update_row`, `now_assign`, `version_col`, `version_of`, `save_cas`,
   `patch_cas`, `patch_cas_ts`, `upsert_with`, leurs variantes `_in`, et `rel_children`, `rel_group`,
   `rel_first`, `rel_belongs_to`, `rel_many_to_many`) est **interne** : aucune garantie de stabilité.
+  Les helpers sont génériques `clot.internal.<op><D, T, …>` (`D` = `spatter.sqlite.Sqlite` ou `spatter.pg.Pg`).
 - Les points d'entrée compilateur `clot.derive_entity`, `clot.derive_relations`, `clot.derive_soft_delete`
   sont référencés par `@deriver` et ne sont pas appelés par le code utilisateur.
 

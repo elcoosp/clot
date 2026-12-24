@@ -98,6 +98,8 @@ priv fn rel_key_kind(s: std.meta.Schema, ty: std.meta.Ty) -> Option<bool> {
 }
 
 priv struct RelUses {
+    priv sqlite: std.meta.Def,
+    priv pg: std.meta.Def,
     priv option: std.meta.Def,
     priv vec: std.meta.Def,
     priv vec_with_capacity: std.meta.Def,
@@ -115,6 +117,8 @@ priv struct RelUses {
 
 priv fn rel_load_uses(s: std.meta.Schema) -> RelUses fails { std.meta.Refused } {
     RelUses {
+        sqlite: std.meta.declared_use(s, "spatter.sqlite.Sqlite")?,
+        pg: std.meta.declared_use(s, "spatter.pg.Pg")?,
         option: std.meta.declared_use(s, "std.Option")?,
         vec: std.meta.declared_use(s, "std.Vec")?,
         vec_with_capacity: std.meta.declared_use(s, "std.Vec.with_capacity")?,
@@ -261,9 +265,13 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
     let fields: Vec<std.meta.Field> = s.fields()
     let hdr: Vec<std.meta.AttrArg> = std.meta.def_attrs(s, s.target)
     for i in 0..hdr.len() {
-        if hdr[i].key != "parent" {
+        if hdr[i].key != "parent" && hdr[i].key != "dialect" {
             fail rel_refuse(owner, "unknown @clot.Relations header key `".concat(hdr[i].key.clone()).concat("`"))
         }
+    }
+    let dialect_name: str = std.meta.attr_str(hdr, "dialect", "sqlite")?
+    if dialect_name != "sqlite" && dialect_name != "pg" {
+        fail rel_refuse(owner, "unknown dialect `".concat(dialect_name).concat("` (expected \"sqlite\" or \"pg\")"))
     }
     let parent_name: str = std.meta.attr_str(hdr, "parent", "")?
     if parent_name.is_empty() {
@@ -286,6 +294,8 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
 
     let m_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: parent_def, args: [] })
     let r_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: s.target, args: [] })
+    let dialect_def: std.meta.Def = if dialect_name == "pg" { u.pg } else { u.sqlite }
+    let dialect_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: dialect_def, args: [] })
     let db_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.db, args: [] })
     let slice_m_ty: std.meta.Ty = std.meta.push_ty(mut b, .Slice { elem: m_ty })
     let with_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.with_ty, args: [m_ty, r_ty] })
@@ -316,7 +326,7 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
             let rows_local: std.meta.Expr = std.meta.local(mut b, rows_name)
             let keys_local: std.meta.Expr = std.meta.local(mut b, keys_name)
             let j_local: std.meta.Expr = std.meta.local(mut b, j_name)
-            let rows_call: std.meta.Expr = quote { $(u.children)::<$(m_ty), $(sp.target_ty)>($p0, $fk_lit, $order_lit)? }
+            let rows_call: std.meta.Expr = quote { $(u.children)::<$(dialect_ty), $(m_ty), $(sp.target_ty)>($p0, $fk_lit, $order_lit)? }
             let rows_len1: std.meta.Expr = quote { $(u.vec_len)::<$(sp.target_ty)>($rows_local) }
             let rows_len2: std.meta.Expr = quote { $(u.vec_len)::<$(sp.target_ty)>($rows_local) }
             let cap_keys: std.meta.Expr = quote { $(u.vec_with_capacity)::<$(opt_i64_ty)>($rows_len1) }
@@ -407,14 +417,14 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
                     body: push,
                 },
             })
-            let load_call: std.meta.Expr = quote { $(u.belongs_to)::<$(sp.target_ty)>($keys_local)? }
+            let load_call: std.meta.Expr = quote { $(u.belongs_to)::<$(dialect_ty), $(sp.target_ty)>($keys_local)? }
             let after_loop: std.meta.Expr = std.meta.block_tail(mut b, [keys_loop], load_call)
             std.meta.let_expr(mut b, keys_name, vec_opt_i64_ty, cap_keys, after_loop)
         } else {
             let via_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.via)
             let from_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.from)
             let to_lit: std.meta.Expr = std.meta.str_lit(mut b, sp.to)
-            quote { $(u.many_to_many)::<$(m_ty), $(sp.target_ty)>($p0, $via_lit, $from_lit, $to_lit)? }
+            quote { $(u.many_to_many)::<$(dialect_ty), $(m_ty), $(sp.target_ty)>($p0, $via_lit, $from_lit, $to_lit)? }
         }
         rel_names.push(sp.name.clone())
         rel_types.push(if sp.kind == "has_many" || sp.kind == "many_to_many" {

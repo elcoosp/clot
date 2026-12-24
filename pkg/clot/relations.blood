@@ -28,7 +28,7 @@ priv fn next_chunk_end(start: u64, len: u64) -> u64 {
 
 /// Enfants pour `has_many`/`has_one` : 1 requête par chunk de parents, triés par `order`
 /// (défaut : PK cible). Les clés fk sont extraites par le code généré.
-pub fn clot.internal.rel_children<M: clot.InternalPk, C: spatter.TableMeta + sql.Row>(
+pub fn clot.internal.rel_children<D: spatter.Dialect, M: clot.InternalPk, C: spatter.TableMeta + sql.Row>(
     parents: [M],
     fk: str,
     order: str,
@@ -47,10 +47,10 @@ pub fn clot.internal.rel_children<M: clot.InternalPk, C: spatter.TableMeta + sql
     while start < ids.len() {
         let end: u64 = next_chunk_end(start, ids.len())
         let chunk: Vec<i64> = chunk_ids(ids.view_of(), start, end)
-        let rows: Vec<C> = spatter.select(clot.internal.table<C>())
-            .filter(clot.internal.col<C, i64>(fk).in_array(chunk.view_of()))
-            .order(clot.internal.col<C, i64>(ord).asc())
-            .order(clot.internal.pk_col<C>().asc())
+        let rows: Vec<C> = spatter.select(clot.internal.table<D, C>())
+            .filter(clot.internal.col<D, C, i64>(fk).in_array(chunk.view_of()))
+            .order(clot.internal.col<D, C, i64>(ord).asc())
+            .order(clot.internal.pk_col<D, C>().asc())
             .all()?
         for r in move rows {
             out.push(r)
@@ -122,7 +122,7 @@ pub fn clot.internal.rel_first<C: std.Clone>(move groups: Vec<Vec<C>>) -> Vec<Op
 }
 
 /// `belongs_to` : `keys` (fk parent par parent) → cibles par PK, 1 requête par chunk.
-pub fn clot.internal.rel_belongs_to<C: spatter.TableMeta + sql.Row + clot.InternalPk + std.Clone>(
+pub fn clot.internal.rel_belongs_to<D: spatter.Dialect, C: spatter.TableMeta + sql.Row + clot.InternalPk + std.Clone>(
     keys: Vec<Option<i64>>,
 ) -> Vec<Option<C>> needs { sql.Db } fails { sql.Error } {
     let n: u64 = keys.len()
@@ -147,9 +147,9 @@ pub fn clot.internal.rel_belongs_to<C: spatter.TableMeta + sql.Row + clot.Intern
     while start < ids.len() {
         let end: u64 = next_chunk_end(start, ids.len())
         let chunk: Vec<i64> = chunk_ids(ids.view_of(), start, end)
-        let rows: Vec<C> = spatter.select(clot.internal.table<C>())
-            .filter(clot.internal.pk_col<C>().in_array(chunk.view_of()))
-            .order(clot.internal.pk_col<C>().asc())
+        let rows: Vec<C> = spatter.select(clot.internal.table<D, C>())
+            .filter(clot.internal.pk_col<D, C>().in_array(chunk.view_of()))
+            .order(clot.internal.pk_col<D, C>().asc())
             .all()?
         for r in move rows {
             let pk: i64 = clot.InternalPk.pk_value(r)
@@ -169,7 +169,7 @@ pub fn clot.internal.rel_belongs_to<C: spatter.TableMeta + sql.Row + clot.Intern
 
 /// `many_to_many` : (1) table `via` `(from, to)` pour les parents ; (2) cibles par PK.
 /// Chunké côté parents et côté `to_ids` ; doublons `to` éliminés par parent.
-pub fn clot.internal.rel_many_to_many<M: clot.InternalPk, C: spatter.TableMeta + sql.Row + clot.InternalPk + std.Clone>(
+pub fn clot.internal.rel_many_to_many<D: spatter.Dialect, M: clot.InternalPk, C: spatter.TableMeta + sql.Row + clot.InternalPk + std.Clone>(
     parents: [M],
     via: str,
     from_col: str,
@@ -205,9 +205,9 @@ pub fn clot.internal.rel_many_to_many<M: clot.InternalPk, C: spatter.TableMeta +
     while start < ids.len() {
         let end: u64 = next_chunk_end(start, ids.len())
         let chunk: Vec<i64> = chunk_ids(ids.view_of(), start, end)
-        let via_table = spatter.Table.new<spatter.sqlite.Sqlite, RelViaRow>(via_s)
-        let from_c = spatter.Column.new<spatter.sqlite.Sqlite, i64>(via_s, from_s)
-        let to_c = spatter.Column.new<spatter.sqlite.Sqlite, i64>(via_s, to_s)
+        let via_table = spatter.Table.new<D, RelViaRow>(via_s)
+        let from_c = spatter.Column.new<D, i64>(via_s, from_s)
+        let to_c = spatter.Column.new<D, i64>(via_s, to_s)
         let links: Vec<RelViaRow> = spatter.select_cols(via_table, [from_c.select_as("from_id"), to_c.select_as("to_id")])
             .filter(from_c.clone().in_array(chunk.view_of()))
             .order(from_c.asc())
@@ -238,9 +238,9 @@ pub fn clot.internal.rel_many_to_many<M: clot.InternalPk, C: spatter.TableMeta +
     while start2 < to_ids.len() {
         let end2: u64 = next_chunk_end(start2, to_ids.len())
         let chunk2: Vec<i64> = chunk_ids(to_ids.view_of(), start2, end2)
-        let rows: Vec<C> = spatter.select(clot.internal.table<C>())
-            .filter(clot.internal.pk_col<C>().in_array(chunk2.view_of()))
-            .order(clot.internal.pk_col<C>().asc())
+        let rows: Vec<C> = spatter.select(clot.internal.table<D, C>())
+            .filter(clot.internal.pk_col<D, C>().in_array(chunk2.view_of()))
+            .order(clot.internal.pk_col<D, C>().asc())
             .all()?
         for r in move rows {
             let pk: i64 = clot.InternalPk.pk_value(r)
