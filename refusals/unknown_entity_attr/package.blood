@@ -1,0 +1,4 @@
+Package {
+    name: "refusal_unknown_entity_attr"
+    deps: [Dep { name: "clot", caps: [.Clock] }]
+}

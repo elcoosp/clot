@@ -23,6 +23,7 @@ Vérifié le 2026-12-24 : `blood check` ok ; `blood test pkg/clot pkg/clot.cli p
 
 - CI principale (`.github/workflows/ci.yml`) : `blood check`, `blood lint pkg/clot pkg/clot.cli pkg/clot.test`,
   `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`.
+- Job `refusals` : harnais compile-fail `tools/check_refusals.sh` (9 cas `refusals/*` attendus en échec avec `rejected derive_attr` + motif, 1 témoin positif).
 - Job optionnel `pbt-fuzz` (`continue-on-error: true`) : `blood test pkg/clot -k P-` et
   `blood test pkg/clot -k convergence` (`-k` n'accepte pas d'alternance `P-|convergence` : deux étapes).
 - Pas de job PostgreSQL live : le test `pg integration` (`pg_integration_tests.blood`) est un no-op sans `PG_URL` ;

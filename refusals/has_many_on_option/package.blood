@@ -1,0 +1,4 @@
+Package {
+    name: "refusal_has_many_on_option"
+    deps: [Dep { name: "clot", caps: [.Clock] }]
+}

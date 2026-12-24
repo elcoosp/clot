@@ -1,0 +1,4 @@
+Package {
+    name: "refusal_belongs_to_on_vec"
+    deps: [Dep { name: "clot", caps: [.Clock] }]
+}

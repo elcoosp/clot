@@ -1,0 +1,28 @@
+/// expect: `many_to_many` requires `via`, `from` and `to`
+namespace many_to_many_no_via
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "rel_users", strict: true)
+@clot.Entity()
+pub struct RelUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "rel_tags", strict: true)
+@clot.Entity()
+pub struct RelTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "RelUser")
+pub struct RelUserRels {
+    @clot.Relations(kind: "many_to_many", from: "user_id", to: "tag_id")
+    pub tags: Vec<RelTag>,
+    pub _parent: Option<RelUser> = .None,
+}

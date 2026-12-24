@@ -1,0 +1,4 @@
+Package {
+    name: "refusal_control_ok"
+    deps: [Dep { name: "clot", caps: [.Clock] }]
+}

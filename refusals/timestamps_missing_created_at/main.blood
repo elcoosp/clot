@@ -1,0 +1,11 @@
+/// expect: timestamps requires `created_at: i64` and `updated_at: i64` fields
+namespace timestamps_missing_created_at
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "users", strict: true)
+@clot.Entity(timestamps: true)
+pub struct User {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
