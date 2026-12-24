@@ -39,9 +39,11 @@ CI: `.github/workflows/ci.yml` — all jobs are blocking:
 | `refusals` | `sh tools/check_refusals.sh` (compile-fail `refusals/*`, 9 cases + control) | 10 min |
 | `pg` | `postgres:18-alpine` service, `PG_URL` on `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"` | 10 min |
 | `bench` | `./bench/run.sh --quick` (20 iterations) | 10 min |
+| `docs` | `sh tools/check_docs.sh` (stale API patterns + cited paths) | 5 min |
 
-`.github/workflows/clot.yml` covers the `examples/ci` example. A `docs` job does not exist as long as
-`tools/check_docs.sh` is not present in the repository.
+Every job starts with `actions/checkout@v7`; the jobs that run Blood call `blood pkg fetch` right after
+installing the toolchain (package provenance receipts are required on a fresh checkout).
+`.github/workflows/clot.yml` covers the `examples/ci` example.
 
 ## 2. Development loop
 

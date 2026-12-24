@@ -1,5 +1,5 @@
 /// clot — Blood ORM on top of spatter (typed queries/DDL) and sql (Db, Tx, migrate).
-/// The package is pure: `caps: []`; only the `sql.Db` capability is requested by the execution functions.
+/// The package requests only `.Clock` (wrapped in `sql.Db` by the execution functions).
 Package {
     name: "clot"
     version: "0.6.0"

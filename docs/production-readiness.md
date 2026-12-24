@@ -6,8 +6,9 @@
 
 Overall verdict: **good for SQLite use in pre-alpha (0.x)** — the v0.2 blockers around CI,
 golden fixtures and observability are closed. Still not for 1.0 while the "top risks" below
-remain open: no `LICENSE` file, PostgreSQL dev-only on unaudited crypto/TLS, and documentation
-drift in `README.md`/`docs/spec.md`/`docs/contributing.md`/`docs/architecture.md`.
+remain open: PostgreSQL dev-only on unaudited crypto/TLS, documentation drift, and CI polish
+(`README.md`, `LICENSE` and `SECURITY.md` were added after the audit branch was cut; the drift items
+below were fixed on `main` in the v0.7.0 release).
 No SQL injection, no trap/assert in library code, no destructive migration generated.
 
 ## Summary
@@ -22,7 +23,7 @@ No SQL injection, no trap/assert in library code, no destructive migration gener
 | 6 | Observability | PASS | `clot.LogQueries` (2 tests) + `clot.Observer` Noop/Metrics (4 tests); `observer_tests` / `observe_tests` |
 | 7 | Tests | PASS | 205 listed (`pkg/clot` 145, `clot.cli` 45, `clot.test` 5, `blog` 7, `inventory` 2, `bench` 1); 204 in CI `test` job + 1 in `bench` job; differential fuzz, 6 PBT, 10 refusals |
 | 8 | CI | PASS (caveats) | 7 blocking jobs (`check`, `test`, `pbt`, `refusals`, `pg`, `bench`, `docs`), `blood pkg fetch`, `actions/checkout@v7`, `postgres:18-alpine`; installer still unpinned, release bench outside CI |
-| 9 | Dependencies & crypto | PARTIAL | toolchain 0.0.21, spatter pinned rev, `sql.pg` test-only; **no LICENSE / SECURITY.md**; PG crypto unaudited |
+| 9 | Dependencies & crypto | PARTIAL | toolchain 0.0.21, spatter pinned rev, `sql.pg` test-only; MIT `LICENSE` + `SECURITY.md` added; PG crypto unaudited |
 | 10 | Compatibility & versioning | PARTIAL | tags v0.1.0→v0.6.0 + CHANGELOG + packages 0.6.0; README/spec still announce v0.3.0; API tiers untyped |
 | 11 | Docs | PARTIAL | `sh tools/check_docs.sh` ok; examples in CI; known drift in README/spec/contributing/architecture |
 | 12 | Known limitations | PASS | documented in `docs/status.md`, `docs/security.md`, `docs/concurrency.md`, `docs/observability.md`, `docs/benchmarks.md` |
@@ -211,8 +212,8 @@ Remaining caveats:
 - Capabilities: `pkg/clot` has `caps: [.Clock]`; `pkg/clot.cli` has `[.Clock, .Fs, .Stdio]` — no
   network in the core.
 - Caveats: (a) no crypto or TLS is used by the core; `sql.pg`/`pg` bundle unaudited crypto →
-  PG is **dev-only**; (b) **no `LICENSE` file** and **no `SECURITY.md`** in the repository at
-  `v0.6.0` (verified: `test ! -e LICENSE`, `test ! -e SECURITY.md`).
+  PG is **dev-only**; (b) `LICENSE` (MIT) and `SECURITY.md` were added on `main` after this audit branch
+  was cut (`docs/status.md`, repo root).
 
 ## 10. Compatibility & versioning — PARTIAL
 
@@ -272,8 +273,8 @@ Documentation drift still present (outside this WP's editing scope):
 
 ## Top risks
 
-1. **No license** (`LICENSE` missing) and no `SECURITY.md`: blocking for distributing/consuming
-   the package, unchanged from v0.2.
+1. **License** — closed on `main`: MIT `LICENSE` and `SECURITY.md` were added after this audit branch
+   was cut.
 2. **PostgreSQL dev-only + crypto/TLS unaudited**: blocking for a prod PG target. CI now exercises
    PG integration against `postgres:18-alpine` (with `sslmode=disable`), but the engine and the
    `sql.pg` crypto/TLS stack remain unaudited; keep PG off the production path.
@@ -289,11 +290,9 @@ Documentation drift still present (outside this WP's editing scope):
 
 ## Nice-to-have
 
-- Add `LICENSE` + `SECURITY.md`; mark API tiers (stable/experimental) in `docs/contracts.md`.
-- Docs: align `README.md` (v0.6.0, move `clot.Observer`, differential fuzz and `fixtures/` to
-  delivered), `docs/spec.md` §7 (test counts, 7 blocking jobs, G3 closed, PG/bench in CI),
-  `docs/architecture.md:174`, `docs/contributing.md` (docs job, `.Scheduler`), and the
-  `caps: []` comment in `pkg/clot/package.blood:2`.
+- Mark API tiers (stable/experimental) in `docs/contracts.md`.
+- Docs: aligned on `main` in the v0.7.0 release (`README.md`, `docs/spec.md` §7 counts and gates,
+  `docs/architecture.md`, `docs/contributing.md`, `pkg/clot/package.blood` comment).
 - CI: pin the Blood 0.0.21 installer (or assert `blood --version`), run the 200-iteration bench on
   `main`/tags, add `timeout-minutes` to `clot.yml`.
 - Differential fuzz in CI on a small case count; WAL/on-disk contention test; backoff option in

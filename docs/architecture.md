@@ -171,7 +171,7 @@ clot.Table { name, create_sql }        (DDL rendered at compile time by spatter)
 - **`_parent: Option<Parent> = .None` is mandatory** in `@derive(clot.Relations)` structs: the deriver cannot resolve `parent: "…"` on its own.
 - **Separate `@derive(clot.SoftDelete)`**: `soft_delete: true` on `@clot.Entity` is refused with a migration message.
 - **`clot.Error` reduced to `Conflict | Usage`** (WP-7.3); `plan`/`generate` express blockers via `Plan.problems` and the exit code.
-- **`model_catalog_direct`** (WP-7.1): database-free model catalog via DDL parsing; equivalence proven, not yet wired into `diff`/`plan`.
+- **`model_catalog_direct`** (WP-7.1): database-free model catalog via DDL parsing; equivalence proven and wired as the default path of `diff`/`plan` and the CLI.
 
 ## 5. Extension points
 

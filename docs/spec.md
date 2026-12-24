@@ -539,8 +539,8 @@ Status as of 2026-12-24: **167 tests** listed (`pkg/clot` 98, `pkg/clot.cli` 35,
 
 **Real gates (source: `docs/contributing.md` §3)**:
 
-- `G1` `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test` zero findings — blocking (CI job `blood`).
-- `G2` `blood test pkg/clot pkg/clot.cli pkg/clot.test` (+ `examples/blog bench`) green — blocking (CI).
+- `G1` `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` zero findings — blocking (CI job `check`).
+- `G2` `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` green — blocking (CI job `test`; the bench has its own blocking job `bench`).
 - `G3` migration goldens (≥ 40 scenarios) byte-for-byte — `fixtures/*` (50 scenarios, exact
   `text_plan`/`json_report` goldens) asserted by `pkg/clot.cli/fixtures_tests.blood`
   (`sh fixtures/regen.sh` regenerates); plus `migrate/diff_tests`, `files_tests`.
@@ -548,11 +548,11 @@ Status as of 2026-12-24: **167 tests** listed (`pkg/clot` 98, `pkg/clot.cli` 35,
   `props_tests`, `cli_tests`, `verify`).
 - `G5` `rg "sql\.internal\." pkg/clot` = 0 — blocking (review / CI).
 - `G6` `QueryBudget` test per loader (1 req/relation, 2 for M2M, 0 if `parents` empty) — blocking.
-- `G7` `verify.property` properties green — CI job `pbt-fuzz`, **non-blocking** (`continue-on-error: true`).
+- `G7` `verify.property` properties green — CI job `pbt`, **blocking**.
 - `G8` README examples compiled as tests — `examples/blog`, `examples/inventory`, `bench`.
 - `G9` bench: diff 3 tables ≤ 10 ms; 100 tables ≤ 40 ms — `./bench/run.sh` (outside CI).
 - `G10` toolchain `0.0.21` pinned in `workspace.blood` — blocking.
-- `docs` `sh tools/check_docs.sh`: stale API patterns + cited paths — local check (WP-10.1).
+- `docs` `sh tools/check_docs.sh`: stale API patterns + cited paths — blocking (CI job `docs`).
 
 **Actual CI** (`.github/workflows/ci.yml`): job `blood` (`check`, `lint`, `test`), job `refusals`
 (`tools/check_refusals.sh`), optional `pbt-fuzz` job (`-k P-` then `-k convergence`); `.github/workflows/clot.yml`
