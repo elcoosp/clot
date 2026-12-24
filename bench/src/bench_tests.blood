@@ -66,6 +66,37 @@ test "bench: catalog 3/100 tables, diff 100, CRUD create/find" {
         s_cat100.push(ns)
     }
 
+    let direct3 = clot.migrate.model_catalog_direct(tables3.clone())
+    let direct100 = clot.migrate.model_catalog_direct(tables100.clone())
+    assert clot.migrate.canonical(direct3) == clot.migrate.canonical(cat3)
+    assert clot.migrate.canonical(direct100) == clot.migrate.canonical(cat100)
+
+    let s_direct3: Vec<u64> = Vec.with_capacity<u64>(50u64)
+    for _ in 0u64..50u64 {
+        let ns = provide { std.sys.Clock.Live } {
+            let t0: u64 = std.sys.Clock.now()
+            let cat = clot.migrate.model_catalog_direct(tables3)
+            let _txt: str = clot.migrate.canonical(cat)
+            let _h: str = clot.migrate.hash(cat)
+            let t1: u64 = std.sys.Clock.now()
+            t1 - t0
+        }
+        s_direct3.push(ns)
+    }
+
+    let s_direct100: Vec<u64> = Vec.with_capacity<u64>(30u64)
+    for _ in 0u64..30u64 {
+        let ns = provide { std.sys.Clock.Live } {
+            let t0: u64 = std.sys.Clock.now()
+            let cat = clot.migrate.model_catalog_direct(tables100)
+            let _txt: str = clot.migrate.canonical(cat)
+            let _h: str = clot.migrate.hash(cat)
+            let t1: u64 = std.sys.Clock.now()
+            t1 - t0
+        }
+        s_direct100.push(ns)
+    }
+
     let s_diff3: Vec<u64> = Vec.with_capacity<u64>(50u64)
     provide { std.sys.Clock.Live } {
         for _ in 0u64..50u64 {
@@ -106,12 +137,16 @@ test "bench: catalog 3/100 tables, diff 100, CRUD create/find" {
 
     let cat3_ns: u64 = median(s_cat3)
     let cat100_ns: u64 = median(s_cat100)
+    let direct3_ns: u64 = median(s_direct3)
+    let direct100_ns: u64 = median(s_direct100)
     let diff3_ns: u64 = median(s_diff3)
     let diff100_ns: u64 = median(s_diff100)
     let crud_ns: u64 = median(s_crud)
 
     assert cat3_ns < 200000000u64
     assert cat100_ns < 1500000000u64
+    assert direct3_ns < 50000000u64
+    assert direct100_ns < 100000000u64
     assert diff3_ns < 10000000u64
     assert diff100_ns < 40000000u64
     assert crud_ns < 5000000u64
@@ -120,11 +155,13 @@ test "bench: catalog 3/100 tables, diff 100, CRUD create/find" {
     std.text.push(mut out, "bench (ns monotone, mediane)\n")
     std.text.push(mut out, "catalog 3 tables (model+canonical+hash)   : ${cat3_ns} ns\n")
     std.text.push(mut out, "catalog 100 tables (model+canonical+hash) : ${cat100_ns} ns\n")
+    std.text.push(mut out, "catalog direct 3 tables (parse+canon+hash): ${direct3_ns} ns\n")
+    std.text.push(mut out, "catalog direct 100 tables (parse+canon+hash): ${direct100_ns} ns\n")
     std.text.push(mut out, "diff(cat,cat) 3 tables                    : ${diff3_ns} ns\n")
     std.text.push(mut out, "diff(cat,cat) 100 tables                  : ${diff100_ns} ns\n")
     std.text.push(mut out, "CRUD create+find (1 entite)               : ${crud_ns} ns\n")
 
-    let json: str = "{\n  \"catalog_3_tables_ns\": ${cat3_ns},\n  \"catalog_100_tables_ns\": ${cat100_ns},\n  \"diff_3_tables_ns\": ${diff3_ns},\n  \"diff_100_tables_ns\": ${diff100_ns},\n  \"crud_create_find_ns\": ${crud_ns}\n}\n"
+    let json: str = "{\n  \"catalog_3_tables_ns\": ${cat3_ns},\n  \"catalog_100_tables_ns\": ${cat100_ns},\n  \"catalog_direct_3_tables_ns\": ${direct3_ns},\n  \"catalog_direct_100_tables_ns\": ${direct100_ns},\n  \"diff_3_tables_ns\": ${diff3_ns},\n  \"diff_100_tables_ns\": ${diff100_ns},\n  \"crud_create_find_ns\": ${crud_ns}\n}\n"
 
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         std.sys.Stdio.write_out(out)?

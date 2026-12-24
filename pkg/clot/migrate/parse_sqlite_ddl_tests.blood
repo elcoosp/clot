@@ -1,0 +1,300 @@
+/// Preuve d'équivalence : `model_catalog_direct` (parse DDL) == `model_catalog` (replay SQLite).
+namespace clot.migrate
+
+priv fn pt_table(name: str, ddl: str) -> clot.Table {
+    clot.Table { name: name.clone(), create_sql: ddl.clone() }
+}
+
+priv fn pt_equiv(tables: [clot.Table]) -> bool needs { sql.Db } fails { sql.Error } {
+    let direct: Catalog = model_catalog_direct(tables.clone())
+    let replay: Catalog = model_catalog(tables.clone())?
+    canonical(direct) == canonical(replay)
+}
+
+@derive(Copy)
+priv struct PtGen {
+    pub state: u64,
+}
+
+priv fn pt_next(mut g: PtGen) -> u64 {
+    g.state = std.u64.wrapping_add(std.u64.wrapping_mul(g.state, 6364136223846793005u64), 1442695040888963407u64)
+    g.state
+}
+
+priv fn pt_pick(mut g: PtGen, n: u64) -> u64 {
+    pt_next(mut g) % n
+}
+
+priv struct PtTableMeta {
+    pub name: str,
+    pub pk_cols: Vec<str>,
+}
+
+priv fn pt_def(g: PtGen, ty: str, strict: bool) -> str {
+    let s: u64 = g.state
+    if strict {
+        if ty == "TEXT" {
+            if s % 4u64 == 0u64 { return "'a b'" }
+            if s % 4u64 == 1u64 { return "'it''s'" }
+            if s % 4u64 == 2u64 { return "NULL" }
+            return "''"
+        }
+        if ty == "BLOB" { return "NULL" }
+        if s % 3u64 == 0u64 { return "-5" }
+        if s % 3u64 == 1u64 { return "0" }
+        return "1.5"
+    }
+    if ty == "TEXT" {
+        if s % 5u64 == 0u64 { return "'a b'" }
+        if s % 5u64 == 1u64 { return "'it''s'" }
+        if s % 5u64 == 2u64 { return "'  sp  '" }
+        if s % 5u64 == 3u64 { return "NULL" }
+        return "'NULL'"
+    }
+    if s % 4u64 == 0u64 { return "(1 + 2)" }
+    if s % 4u64 == 1u64 { return "-5" }
+    if s % 4u64 == 2u64 { return "+7" }
+    return "0"
+}
+
+priv fn pt_gen_tables(seed: u64) -> Vec<clot.Table> {
+    let g = PtGen { state: seed }
+    let n_tables: u64 = 1u64 + pt_pick(mut g, 3u64)
+    let tables: Vec<clot.Table> = Vec.with_capacity<clot.Table>(n_tables)
+    let metas: Vec<PtTableMeta> = Vec.with_capacity<PtTableMeta>(n_tables)
+    for ti in 0u64..n_tables {
+        let tname: str = "t${ti}"
+        let ncols: u64 = 1u64 + pt_pick(mut g, 4u64)
+        let strict: bool = pt_pick(mut g, 2u64) == 0u64
+        let pk_mode: u64 = pt_pick(mut g, 5u64)
+        let has_pk: bool = pk_mode < 3u64
+        let composite: bool = pk_mode == 2u64 && ncols >= 2u64
+        let without_rowid: bool = pk_mode != 0u64 && has_pk && composite || (pk_mode == 1u64 && pt_pick(mut g, 4u64) == 0u64)
+        let parts: Vec<str> = Vec.with_capacity<str>(ncols + 4u64)
+        let pk_cols: Vec<str> = Vec.with_capacity<str>(2u64)
+
+        for ci in 0u64..ncols {
+            let cname: str = "c${ci}"
+            let tk: u64 = pt_pick(mut g, if strict { 4u64 } else { 6u64 })
+            let is_single_pk: bool = (pk_mode == 0u64 && ci == 0u64) || (pk_mode == 1u64 && ci == 0u64)
+            let is_comp_member: bool = composite && (ci == 0u64 || ci == 1u64)
+            let ty: str = if is_single_pk {
+                if pk_mode == 0u64 { "INTEGER" } else { "TEXT" }
+            } else if is_comp_member {
+                if ci == 0u64 { "TEXT" } else { "INTEGER" }
+            } else if tk == 0u64 {
+                "INTEGER"
+            } else if tk == 1u64 {
+                "TEXT"
+            } else if tk == 2u64 {
+                "REAL"
+            } else if tk == 3u64 {
+                "BLOB"
+            } else if tk == 4u64 {
+                "NUMERIC"
+            } else {
+                "VARCHAR(20)"
+            }
+
+            let def: str = std.text.with_capacity(64u64)
+            std.text.push(mut def, "\"")
+            std.text.push(mut def, cname)
+            std.text.push(mut def, "\" ")
+            std.text.push(mut def, ty)
+
+            if is_single_pk {
+                if pk_mode == 0u64 {
+                    if without_rowid {
+                        std.text.push(mut def, " PRIMARY KEY")
+                    } else {
+                        std.text.push(mut def, " PRIMARY KEY AUTOINCREMENT")
+                    }
+                    pk_cols.push(cname.clone())
+                } else {
+                    std.text.push(mut def, " PRIMARY KEY")
+                    pk_cols.push(cname.clone())
+                }
+                if pt_pick(mut g, 4u64) == 0u64 {
+                    std.text.push(mut def, " UNIQUE")
+                }
+            } else if !is_comp_member {
+                if pt_pick(mut g, 3u64) == 0u64 {
+                    std.text.push(mut def, " NOT NULL")
+                }
+                if pt_pick(mut g, 4u64) == 0u64 {
+                    std.text.push(mut def, " UNIQUE")
+                }
+                if pt_pick(mut g, 3u64) == 0u64 {
+                    std.text.push(mut def, " DEFAULT ")
+                    std.text.push(mut def, pt_def(g, ty, strict))
+                }
+                if ti > 0u64 && metas[ti - 1u64].pk_cols.len() > 0u64 && pt_pick(mut g, 4u64) == 0u64 {
+                    let prev: view PtTableMeta = metas[ti - 1u64]
+                    let ref_col: str = prev.pk_cols[0u64].clone()
+                    std.text.push(mut def, " REFERENCES \"")
+                    std.text.push(mut def, prev.name)
+                    std.text.push(mut def, "\"")
+                    if pt_pick(mut g, 3u64) != 0u64 {
+                        std.text.push(mut def, " (\"")
+                        std.text.push(mut def, ref_col)
+                        std.text.push(mut def, "\")")
+                    }
+                    let acts: Vec<str> = ["NO ACTION", "CASCADE", "SET NULL", "SET DEFAULT", "RESTRICT"]
+                    let del: str = acts[pt_pick(mut g, 5u64)].clone()
+                    let upd: str = acts[pt_pick(mut g, 5u64)].clone()
+                    if pt_pick(mut g, 2u64) == 0u64 {
+                        std.text.push(mut def, " ON DELETE ")
+                        std.text.push(mut def, del)
+                    }
+                    if pt_pick(mut g, 2u64) == 0u64 {
+                        std.text.push(mut def, " ON UPDATE ")
+                        std.text.push(mut def, upd)
+                    }
+                }
+                if pt_pick(mut g, 5u64) == 0u64 {
+                    std.text.push(mut def, " CHECK (\"")
+                    std.text.push(mut def, cname)
+                    std.text.push(mut def, "\" IS NOT NULL)")
+                }
+            }
+            parts.push(def)
+        }
+
+        if composite {
+            pk_cols.push("c0")
+            pk_cols.push("c1")
+        }
+        let def_cte: str = std.text.with_capacity(256u64)
+        if composite {
+            let pk_line: str = "PRIMARY KEY (\"c0\", \"c1\")"
+            if pt_pick(mut g, 3u64) == 0u64 {
+                std.text.push(mut def_cte, ", CONSTRAINT \"pk_named\" ")
+                std.text.push(mut def_cte, pk_line)
+            } else {
+                std.text.push(mut def_cte, ", ")
+                std.text.push(mut def_cte, pk_line)
+            }
+            if pt_pick(mut g, 4u64) == 0u64 {
+                std.text.push(mut def_cte, ", UNIQUE (\"c0\", \"c1\")")
+            }
+        } else if has_pk && pk_mode == 0u64 && !without_rowid && pt_pick(mut g, 4u64) == 0u64 {
+            std.text.push(mut def_cte, ", UNIQUE (\"c0\")")
+        }
+        if ncols >= 2u64 && pt_pick(mut g, 4u64) == 0u64 {
+            let ucols: str = if ncols >= 3u64 && pt_pick(mut g, 2u64) == 0u64 { "\"c0\", \"c2\"" } else { "\"c0\", \"c1\"" }
+            std.text.push(mut def_cte, ", UNIQUE (")
+            std.text.push(mut def_cte, ucols)
+            std.text.push(mut def_cte, ")")
+        }
+        if ncols >= 2u64 && ti > 0u64 && metas[ti - 1u64].pk_cols.len() > 0u64 && pt_pick(mut g, 5u64) == 0u64 {
+            let prev: view PtTableMeta = metas[ti - 1u64]
+            let ref_col: str = prev.pk_cols[0u64].clone()
+            std.text.push(mut def_cte, ", FOREIGN KEY (\"c0\") REFERENCES \"")
+            std.text.push(mut def_cte, prev.name)
+            std.text.push(mut def_cte, "\" (\"")
+            std.text.push(mut def_cte, ref_col)
+            std.text.push(mut def_cte, "\") ON DELETE CASCADE ON UPDATE SET NULL")
+        }
+        if ncols >= 2u64 && pt_pick(mut g, 5u64) == 0u64 {
+            std.text.push(mut def_cte, ", CHECK (\"c0\" <> \"c1\")")
+        }
+
+        let ddl: str = std.text.with_capacity(512u64)
+        std.text.push(mut ddl, "CREATE TABLE ")
+        if pt_pick(mut g, 2u64) == 0u64 {
+            std.text.push(mut ddl, "IF NOT EXISTS ")
+        }
+        std.text.push(mut ddl, "\"")
+        std.text.push(mut ddl, tname)
+        std.text.push(mut ddl, "\" (")
+        std.text.push(mut ddl, std.text.join(parts, ", "))
+        std.text.push(mut ddl, def_cte)
+        std.text.push(mut ddl, ")")
+        if without_rowid && strict {
+            std.text.push(mut ddl, " WITHOUT ROWID, STRICT")
+        } else if without_rowid {
+            std.text.push(mut ddl, " WITHOUT ROWID")
+        } else if strict {
+            std.text.push(mut ddl, " STRICT")
+        }
+        tables.push(pt_table(tname, ddl))
+        metas.push(PtTableMeta { name: tname.clone(), pk_cols: pk_cols.clone() })
+    }
+    tables
+}
+
+test "parse_ddl: equivalence sur DDL spatter et cas limites" {
+    let tables: Vec<clot.Table> = [
+        pt_table("orgs", "CREATE TABLE IF NOT EXISTS \"orgs\" (\"id\" INTEGER PRIMARY KEY, \"name\" TEXT NOT NULL) STRICT"),
+        pt_table("users", "CREATE TABLE IF NOT EXISTS \"users\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"email\" TEXT NOT NULL UNIQUE, \"org_id\" INTEGER REFERENCES \"orgs\" (\"id\") ON DELETE CASCADE ON UPDATE SET NULL, \"age\" INTEGER DEFAULT 0, \"bio\" TEXT DEFAULT 'a b''c') STRICT"),
+        pt_table("kv", "CREATE TABLE IF NOT EXISTS \"kv\" (\"k\" TEXT PRIMARY KEY, \"v\" TEXT NOT NULL) WITHOUT ROWID, STRICT"),
+        pt_table("comp", "CREATE TABLE \"comp\" (\"a\" TEXT NOT NULL, \"b\" INTEGER NOT NULL, \"v\" TEXT, PRIMARY KEY (\"a\", \"b\")) WITHOUT ROWID"),
+        pt_table("q", "CREATE TABLE \"q\" (\"a\" TEXT UNIQUE, \"k\" TEXT UNIQUE PRIMARY KEY)"),
+        pt_table("z", "CREATE TABLE \"z\" (\"id\" INTEGER PRIMARY KEY UNIQUE, \"a\" TEXT UNIQUE)"),
+        pt_table("e", "CREATE TABLE \"e\" (\"a\" TEXT UNIQUE, \"b\" INTEGER, UNIQUE(\"a\"))"),
+        pt_table("dd", "CREATE TABLE \"dd\" (\"a\" TEXT DEFAULT 'a b''c', \"b\" TEXT DEFAULT '  x  ', \"c\" REAL DEFAULT (1.5+2), \"e\" INTEGER DEFAULT -5, \"f\" TEXT DEFAULT NULL, \"g\" TEXT DEFAULT 'NULL', \"h\" TEXT DEFAULT '', \"i\" INTEGER DEFAULT +7, \"j\" TEXT DEFAULT ((0)))"),
+        pt_table("nn", "CREATE TABLE \"nn\" (\"a\" VARCHAR(20) DEFAULT 'a b', \"b\" DOUBLE PRECISION, \"c\" unsigned big int, \"d\" TEXT NULL)"),
+        pt_table("ck", "CREATE TABLE \"ck\" (\"a\" TEXT CHECK (\"a\" <> ''), \"b\" INTEGER, CONSTRAINT \"uq\" UNIQUE (\"a\"), CONSTRAINT \"ck2\" CHECK (\"b\" > 0))"),
+        pt_table("p", "CREATE TABLE \"p\" (\"id\" INTEGER PRIMARY KEY, \"x\" TEXT)"),
+        pt_table("f", "CREATE TABLE \"f\" (\"pid\" INTEGER REFERENCES \"p\", \"y\" INTEGER, FOREIGN KEY (\"y\") REFERENCES \"p\" (\"id\") ON DELETE RESTRICT)"),
+        pt_table("tr", "CREATE TABLE \"tr\"(\"a\" INTEGER, \"b\" TEXT);"),
+        pt_table("empty", "   "),
+        pt_table("d1", "CREATE TABLE \"d1\" (\"a\" TEXT, \"b\" TEXT, PRIMARY KEY (\"a\", \"b\"), UNIQUE (\"a\", \"b\"))"),
+        pt_table("u2", "CREATE TABLE \"u2\" (\"a\" TEXT UNIQUE, UNIQUE (\"a\"))"),
+    ]
+    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        pt_equiv(tables.clone())?
+    }
+    assert ok
+    // même résultat que l'ordre attendu, tables triées, sans base
+    let cat: Catalog = model_catalog_direct(tables.clone())
+    assert cat.tables.len() == 15u64
+    for i in 0u64..cat.tables.len() {
+        if i > 0u64 {
+            assert std.text.cmp(cat.tables[i - 1u64].name, cat.tables[i].name) == std.Ordering.Less
+        }
+    }
+}
+
+test "parse_ddl: equivalence sur exemples blog et inventory" {
+    let blog: Vec<clot.Table> = [
+        pt_table("tags", "CREATE TABLE IF NOT EXISTS \"tags\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"name\" TEXT NOT NULL UNIQUE) STRICT"),
+        pt_table("users", "CREATE TABLE IF NOT EXISTS \"users\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"email\" TEXT NOT NULL UNIQUE, \"name\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL DEFAULT 0, \"updated_at\" INTEGER NOT NULL DEFAULT 0, \"version\" INTEGER NOT NULL DEFAULT 0, \"deleted_at\" INTEGER) STRICT"),
+        pt_table("posts", "CREATE TABLE IF NOT EXISTS \"posts\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"author_id\" INTEGER NOT NULL REFERENCES \"users\" (\"id\") ON DELETE CASCADE, \"title\" TEXT NOT NULL, \"slug\" TEXT NOT NULL UNIQUE, \"views\" INTEGER NOT NULL DEFAULT 0, \"created_at\" INTEGER NOT NULL DEFAULT 0, \"updated_at\" INTEGER NOT NULL DEFAULT 0) STRICT"),
+        pt_table("post_tags", "CREATE TABLE IF NOT EXISTS \"post_tags\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"post_id\" INTEGER NOT NULL REFERENCES \"posts\" (\"id\") ON DELETE CASCADE, \"tag_id\" INTEGER NOT NULL REFERENCES \"tags\" (\"id\") ON DELETE CASCADE) STRICT"),
+    ]
+    let inventory: Vec<clot.Table> = [
+        pt_table("products", "CREATE TABLE IF NOT EXISTS \"products\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"sku\" TEXT NOT NULL UNIQUE, \"name\" TEXT NOT NULL, \"price\" INTEGER NOT NULL DEFAULT 0, \"stock\" INTEGER NOT NULL DEFAULT 0, \"created_at\" INTEGER NOT NULL DEFAULT 0, \"updated_at\" INTEGER NOT NULL DEFAULT 0, \"version\" INTEGER NOT NULL DEFAULT 0, \"deleted_at\" INTEGER) STRICT"),
+        pt_table("warehouses", "CREATE TABLE IF NOT EXISTS \"warehouses\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"code\" TEXT NOT NULL UNIQUE, \"name\" TEXT NOT NULL) STRICT"),
+        pt_table("stock_moves", "CREATE TABLE IF NOT EXISTS \"stock_moves\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"product_id\" INTEGER NOT NULL REFERENCES \"products\" (\"id\") ON DELETE CASCADE, \"warehouse_id\" INTEGER NOT NULL REFERENCES \"warehouses\" (\"id\") ON DELETE CASCADE, \"qty\" INTEGER NOT NULL) STRICT"),
+    ]
+    let ok_blog: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { pt_equiv(blog.clone())? }
+    let ok_inv: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { pt_equiv(inventory.clone())? }
+    assert ok_blog
+    assert ok_inv
+}
+
+test "parse_ddl: equivalence sur 64 schemas generes (types, defauts, FK, STRICT, WITHOUT ROWID)" {
+    let good: u64 = 0u64
+    for seed in 1u64..65u64 {
+        let tables: Vec<clot.Table> = pt_gen_tables(seed)
+        let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+            pt_equiv(tables.clone())?
+        }
+        assert ok
+        good += 1u64
+    }
+    assert good == 64u64
+}
+
+test "parse_ddl: direct est pur et ne demande pas de base" {
+    let tables: Vec<clot.Table> = [
+        pt_table("t", "CREATE TABLE \"t\" (\"id\" INTEGER PRIMARY KEY, \"s\" TEXT) STRICT"),
+    ]
+    let cat = model_catalog_direct(tables.clone())
+    assert cat.tables.len() == 1u64
+    assert cat.tables[0u64].name == "t"
+    assert cat.tables[0u64].columns.len() == 2u64
+    assert canonical(cat) == canonical(model_catalog_direct(tables.clone()))
+    assert hash(model_catalog_direct(tables.clone())) == hash(model_catalog_direct(tables.clone()))
+}
