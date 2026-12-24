@@ -1,0 +1,225 @@
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
+@spatter.sqlite.Table(name: "wp72_conc_products", strict: true)
+@clot.Entity(timestamps: true, version: true, conflict: "sku")
+@clot.SoftDelete()
+pub struct ConcProduct {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub sku: str,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+
+priv fn conc_count() -> u64 needs { sql.Db } fails { sql.Error } {
+    ConcProduct.query().all()?.len()
+}
+
+test "concurrency: transaction multi-opérations — create_in ×3, patch_in, find_in — commit" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let (ids, patched, seen) = sql.tx() { tx =>
+            let a = ConcProduct.create_in(tx, .{ sku: "TX-A", name: "A" })?
+            let b = ConcProduct.create_in(tx, .{ sku: "TX-B", name: "B" })?
+            let c = ConcProduct.create_in(tx, .{ sku: "TX-C", name: "C" })?
+            let p = ConcProduct.patch_in(tx, b.id, .{ name: .Set("B*") })?
+            let found = ConcProduct.find_in(tx, p.id)?
+            let was_seen: bool = match found {
+                .Some(row) => row.id == p.id && row.name == "B*",
+                .None => false,
+            }
+            ([a.id, b.id, c.id], p.name, was_seen)
+        }?
+        assert ids.len() == 3u64
+        assert patched == "B*"
+        assert seen
+        assert conc_count()? == 3u64
+        let loaded = ConcProduct.find_or_fail(ids[1u64])?
+        assert loaded.sku == "TX-B" && loaded.name == "B*"
+        assert ConcProduct.find_or_fail(ids[2u64])?.name == "C"
+    }
+}
+
+test "concurrency: transaction multi-opérations — rollback sur fail → rien de visible" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let res = try sql.tx() { tx =>
+            let a = ConcProduct.create_in(tx, .{ sku: "RB-A", name: "A" })?
+            let b = ConcProduct.create_in(tx, .{ sku: "RB-B", name: "B" })?
+            let c = ConcProduct.create_in(tx, .{ sku: "RB-C", name: "C" })?
+            let _ = ConcProduct.patch_in(tx, b.id, .{ name: .Set("B*") })?
+            if a.id + b.id + c.id > 0i64 { fail sql.Error.Usage }
+            a.id
+        }
+        assert res is .Err(sql.Error.Usage)
+        assert conc_count()? == 0u64
+        assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("RB-B")).opt()? is .None
+    }
+}
+
+test "concurrency: tx_retry_write — Busy au 1er essai puis commit au 2e" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let tries = 0u64
+        let made_id = sql.tx_retry_write(3u64, |mut tx: sql.Tx| -> Result<i64, sql.Error> {
+            tries += 1u64
+            if tries == 1u64 {
+                Result.Err(sql.Error.Busy)
+            } else {
+                try {
+                    let row = ConcProduct.create_in(tx, .{ sku: "RETRY-1", name: "Retry" })?
+                    row.id
+                }
+            }
+        })?
+        assert tries == 2u64
+        assert conc_count()? == 1u64
+        let loaded = ConcProduct.find_or_fail(made_id)?
+        assert loaded.sku == "RETRY-1" && loaded.name == "Retry"
+    }
+}
+
+test "concurrency: tx_retry_write — épuisement des tentatives rend Busy sans commit partiel" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let tries = 0u64
+        let res = try sql.tx_retry_write(3u64, |mut tx: sql.Tx| -> Result<i64, sql.Error> {
+            tries += 1u64
+            let _ = try ConcProduct.create_in(tx, .{ sku: "EXHAUST-${tries}", name: "E${tries}" })
+            Result.Err(sql.Error.Busy)
+        })
+        assert res.err() == Option.Some(sql.Error.Busy)
+        assert tries == 3u64
+        assert conc_count()? == 0u64
+    }
+}
+
+test "concurrency: version CAS — deux lectures, save puis save/patch_at périmés → Conflict expected/actual" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let created = ConcProduct.create(.{ sku: "CAS-1", name: "v0" })?
+        let read_a = ConcProduct.find_or_fail(created.id)?
+        let read_b = ConcProduct.find_or_fail(created.id)?
+        assert read_a.version == 0i64 && read_b.version == 0i64
+
+        let won = ConcProduct.save(ConcProduct {
+            id: read_a.id,
+            sku: read_a.sku.clone(),
+            name: "v1",
+            created_at: read_a.created_at,
+            updated_at: read_a.updated_at,
+            version: read_a.version,
+            deleted_at: read_a.deleted_at,
+        })?
+        assert won.name == "v1" && won.version == 1i64
+
+        let save_conflict: bool = try {
+            let _ = ConcProduct.save(ConcProduct {
+                id: read_b.id,
+                sku: read_b.sku.clone(),
+                name: "v2-save",
+                created_at: read_b.created_at,
+                updated_at: read_b.updated_at,
+                version: read_b.version,
+                deleted_at: read_b.deleted_at,
+            })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        assert save_conflict
+
+        let patch_conflict: bool = try {
+            let _ = ConcProduct.patch_at(read_b.id, read_b.version, .{ name: .Set("v2-patch") })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        assert patch_conflict
+
+        let after = ConcProduct.find_or_fail(created.id)?
+        assert after.name == "v1" && after.version == 1i64
+    }
+}
+
+test "concurrency: stress — 500 create_in dans une seule tx + count" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let _ = sql.tx() { tx =>
+            for i in 0u64..500u64 {
+                let _ = ConcProduct.create_in(tx, .{ sku: "BULK-${i}", name: "Bulk ${i}" })?
+            }
+            true
+        }?
+        assert conc_count()? == 500u64
+        assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("BULK-499")).opt()? is .Some
+    }
+}
+
+test "concurrency: pagination complète — 200 lignes, pages de 25, ordre déterministe" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let _ = sql.tx() { tx =>
+            for i in 0u64..200u64 {
+                let _ = ConcProduct.create_in(tx, .{ sku: "PAGE-${i}", name: "Page ${i}" })?
+            }
+        }?
+        let ids: Vec<i64> = Vec.with_capacity(200u64)
+        let after: Option<i64> = .None
+        let done: bool = false
+        let pages: u64 = 0u64
+        while !done {
+            let pg = ConcProduct.page(after, 25u64)?
+            assert pg.items.len() == 25u64 || pg.next_after is .None
+            assert pg.next_after is .None || pg.items.len() == 25u64
+            for i in 0u64..pg.items.len() {
+                ids.push(pg.items[i].id)
+            }
+            pages += 1u64
+            match pg.next_after {
+                .Some(a) => { after = .Some(a) }
+                .None => { done = true }
+            }
+        }
+        assert pages == 8u64
+        assert ids.len() == 200u64
+        for i in 1u64..200u64 {
+            assert ids[i] > ids[i - 1u64]
+        }
+    }
+}
+
+priv fn conc_count_fork() -> u64 needs { sql.Db } fails { sql.Error } {
+    ConcProduct.query().all()?.len()
+}
+
+priv fn conc_counts_two()
+    -> (Result<u64, sql.Error>, Result<u64, sql.Error>) needs { sql.Db, std.tasks.Tasks } {
+    scope {
+        let f1 = fork { conc_count_fork()? }
+        let f2 = fork { conc_count_fork()? }
+        (std.tasks.Task.join(move f1), std.tasks.Task.join(move f2))
+    }
+}
+
+test "concurrency: tasks/scope — deux lectures concurrentes sur sqlite Memory" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        for i in 0u64..10u64 {
+            let _ = ConcProduct.create(.{ sku: "TASK-${i}", name: "T${i}" })?
+        }
+        let (r1, r2) = conc_counts_two()
+        assert r1 == Result.Ok(10u64)
+        assert r2 == Result.Ok(10u64)
+    }
+}
