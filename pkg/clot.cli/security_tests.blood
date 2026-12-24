@@ -108,7 +108,7 @@ test "security: migrate refuses unmarked DROP, then marked without flag, then pa
         let with_flag: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations", "--allow-destructive"]
         assert sec_run_args([sec_users_table()], no_flag) == 1u8
         assert sec_run_args([sec_users_table()], with_flag) == 1u8
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("destructif")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("destructive")
         assert !std.sys.Fs.exists("/app.db")?
 
         std.sys.Fs.write("/migrations/0002_drop.sql",
