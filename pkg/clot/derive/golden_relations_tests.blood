@@ -140,13 +140,13 @@ priv fn grl_empty() -> sql.Rows {
     sql.Rows { columns: Vec.new<str>(), items: Vec.new<sql.Record>() }
 }
 
-test "golden SQL relations: ordered has_many (views, id), bound IN" {
+test "golden SQL relations: ordered has_many with window limit (views, id), bound IN + limit" {
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
         let u1 = GsRelUser { id: 1i64, name: "Ada" }
         let u2 = GsRelUser { id: 2i64, name: "Bob" }
         sql.RecorderCtrl.push_rows(grl_empty())
         let _ = GsRelUserPosts.load([u1, u2])?
-        assert grl_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_rel_posts\".\"id\", \"gs_rel_posts\".\"author_id\", \"gs_rel_posts\".\"org_id\", \"gs_rel_posts\".\"title\", \"gs_rel_posts\".\"views\" FROM \"gs_rel_posts\" WHERE \"gs_rel_posts\".\"author_id\" IN (?, ?) ORDER BY \"gs_rel_posts\".\"views\" ASC, \"gs_rel_posts\".\"id\" ASC  ||  int:1, int:2  <<2>>\n"
+        assert grl_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_rel_posts\".\"id\", \"gs_rel_posts\".\"author_id\", \"gs_rel_posts\".\"org_id\", \"gs_rel_posts\".\"title\", \"gs_rel_posts\".\"views\" FROM (SELECT \"gs_rel_posts\".\"id\", \"gs_rel_posts\".\"author_id\", \"gs_rel_posts\".\"org_id\", \"gs_rel_posts\".\"title\", \"gs_rel_posts\".\"views\", ROW_NUMBER() OVER (PARTITION BY \"gs_rel_posts\".\"author_id\" ORDER BY \"gs_rel_posts\".\"views\" ASC, \"gs_rel_posts\".\"id\" ASC) AS \"__clot_rn\" FROM \"gs_rel_posts\" WHERE \"gs_rel_posts\".\"author_id\" IN (?, ?)) AS \"gs_rel_posts\" WHERE \"__clot_rn\" <= ? ORDER BY \"gs_rel_posts\".\"views\" ASC, \"gs_rel_posts\".\"id\" ASC  ||  int:1, int:2, int:2  <<3>>\n"
     }
 }
 

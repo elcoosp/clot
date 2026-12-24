@@ -207,8 +207,8 @@ assert posts[0].rels.tags.len() == 2u64
 ```
 
 Rules: `has_many`/`has_one`/`belongs_to` = 1 query, `many_to_many` = 2; no loading if
-`parents` is empty; chunk of 500 parents per `IN (...)` query; `limit: N` on `has_many` applies
-on the Rust side after the fetch. The sentinel field `_parent: Option<Parent> = .None` is mandatory;
+`parents` is empty; chunk of 500 parents per `IN (...)` query; `limit: N` on `has_many` is applied
+in SQL with a portable `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY ...)` window. The sentinel field `_parent: Option<Parent> = .None` is mandatory;
 `belongs_to`/`many_to_many` targets must derive `clot.Entity`. No lazy loading: whatever
 `R.load` does not load does not exist in the result.
 

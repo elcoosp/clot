@@ -328,14 +328,14 @@ resolve `parent: "M"` into a type). `belongs_to` and `many_to_many` targets must
 
 | kind | Queries | Implementation |
 |---|---|---|
-| `has_many` | 1 (chunked) | `SELECT <cols C> FROM child WHERE fk IN (ids) [ORDER BY order]`; `limit N` applied CRUOR-side after sorting (exact SQL parity = v1.1 via `LATERAL`/windows) |
+| `has_many` | 1 (chunked) | `SELECT <cols C> FROM child WHERE fk IN (ids) [ORDER BY order, pk]`; `limit N` computed in SQL with a portable window: `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order, pk) <= N` (SQLite 3.25+ / PostgreSQL) |
 | `has_one` | 1 | like has_many, takes the first by `order` (default pk) |
 | `belongs_to` | 1 | `SELECT <cols Target> FROM target WHERE pk IN (distinct fk of the parent)` |
 | `many_to_many` | 2 | (1) `SELECT from, to FROM via WHERE from IN (ids)` (2) `SELECT <cols Target> FROM target WHERE pk IN (to_ids)` |
 
 Rules:
 - Chunking: **500 keys per query** (`clot.REL_CHUNK`, private); stable, deterministic order.
-- Combination `order` + `limit N` on `has_many`: CRUOR-side sort, `limit` per parent.
+- Combination `order` + `limit N` on `has_many`: SQL-side per-parent `limit` via a window function (default order = target pk, ties broken by pk); output stays globally ordered by `order`, pk. No limit ⇒ plain ordered `SELECT` (SQL unchanged).
 - Parent keys not found → empty `Vec` / `None`.
 - `With<M, R> { pub model: M, pub rels: R }` aligned 1:1 with `parents`.
 - **Guaranteed cost**: `parents.len() == 0` ⇒ 0 queries; otherwise exactly 1 (or 2 for M2M) per chunk.
@@ -628,7 +628,6 @@ beat the v0.3.0 budgets (see the Bench row in `docs/status.md`).
 | Risk | Mitigation |
 |---|---|
 | Moving spatter API (daily commit) | rev pinned in `pkg/clot/package.blood` + `package.lock`, controlled updates |
-| Per-parent `LIMIT` for `has_many` not portable | CRUOR-side sort/limit in v1.0, `LATERAL`/windows in v1.1 |
 | `bsqlite` does not support every DDL in introspection | catalog via supported `PRAGMA`s; `model_catalog_direct` (DDL parse) bypasses replay |
 | `sql.pg` crypto not audited | v1.0 prod = SQLite, PG dev-only flagged everywhere |
 | `has_many` derive + Blood generic types | no generics in emitted code (spatter verified); fallback: free function |

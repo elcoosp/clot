@@ -80,7 +80,7 @@ R.load(parents: [M]) -> Vec<clot.With<M, R>>    needs { sql.Db } fails { sql.Err
 
 | kind | queries | grouping |
 |---|---|---|
-| `has_many` | 1 (chunked) | by fk, ordered by `order` (default: target pk), `limit` applied CRUOR-side |
+| `has_many` | 1 (chunked) | by fk, ordered by `order` (default: target pk), `limit` applied in SQL via `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order, pk) <= N` |
 | `has_one` | 1 | first by `order` |
 | `belongs_to` | 1 | by target pk, from the parent fk |
 | `many_to_many` | 2 | via (`from`→`to`) then targets by pk |
