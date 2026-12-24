@@ -1,25 +1,25 @@
-# clot — Spécification définitive (v1.0)
+# clot — Definitive specification (v1.0)
 
-> ORM Blood production-grade. Statut : **spécification gelée pour implémentation par swarm d'agents**.
-> Date : 24 décembre 2026. **Révision 2026-12-24 (WP-10.1)** : §1–§7 réalignés sur le code livré (v0.3.0,
-> Blood 0.0.21, SQLite) ; les signatures exactes et la surface publique font foi dans
-> [`docs/contracts.md`](contracts.md). Vérifié contre `anomalyco/blood` @ `20743377` (toolchain **0.0.21**),
-> `rvcas/spatter` @ `b8f8e088` et `pabloprx/bloodborm` @ HEAD. Toute API citée sans mention « ASSUMPTION »
-> est vérifiée dans le code ou compilée en sonde locale (voir Annexe C).
+> Production-grade Blood ORM. Status: **specification frozen for implementation by an agent swarm**.
+> Date: December 24, 2026. **Revision 2026-12-24 (WP-10.1)**: §1–§7 realigned on the shipped code (v0.3.0,
+> Blood 0.0.21, SQLite); exact signatures and the public surface are authoritative in
+> [`docs/contracts.md`](contracts.md). Verified against `anomalyco/blood` @ `20743377` (toolchain **0.0.21**),
+> `rvcas/spatter` @ `b8f8e088` and `pabloprx/bloodborm` @ HEAD. Any API cited without an "ASSUMPTION" note
+> is verified in the code or compiled in a local probe (see Annex C).
 
 ---
 
 ## 0. TL;DR
 
-**clot** est l'étage ORM manquant de Blood. Il ne réécrit ni `sql` ni `spatter` : il les compose en un workflow
-qui a des invariants vérifiés.
+**clot** is the missing ORM layer of Blood. It rewrites neither `sql` nor `spatter`: it composes them into a workflow
+with verified invariants.
 
 ```
-struct Blood ──derive──► spatter (Table/Cols/New/Patch, SQL typé, DDL par dialecte)
+struct Blood ──derive──► spatter (Table/Cols/New/Patch, typed SQL, DDL per dialect)
                           │
-              clot.Entity ──► CRUD, timestamps, version optimiste, soft-delete, pagination, upsert
-              clot.Relations ──► loaders explicites (1 requête par relation, jamais de lazy)
-              clot.migrate  ──► catalog → diff non destructif → fichiers + migrate() embeddé → check/verify
+              clot.Entity ──► CRUD, timestamps, optimistic version, soft-delete, pagination, upsert
+              clot.Relations ──► explicit loaders (1 query per relation, never lazy)
+              clot.migrate  ──► catalog → non-destructive diff → files + embedded migrate() → check/verify
                           │
                           ▼
                    sql (Db, Tx/InTx, savepoints, migrate/checksums, pool, middlewares, Recorder)
@@ -27,100 +27,100 @@ struct Blood ──derive──► spatter (Table/Cols/New/Patch, SQL typé, DDL
                  sql.sqlite / sql.pg
 ```
 
-Trois promesses prod :
-1. **Aucune perte de données par accident** — le diff de migration n'émet jamais `DROP`/`RENAME`/type change sans
-   marqueur explicite `-- clot: destructive` **et** flag CLI `--allow-destructive`.
-2. **Aucune requête cachée** — pas de lazy loading, pas d'identity map, pas de change tracking. Le nombre de
-   requêtes est une propriété testable (`sql.QueryBudget`), et chaque loader est batché (1 requête / relation).
-3. **Aucun état global** — la seule capability est `sql.Db` ; les transactions sont des closures scoped (`sql.Tx` linéaire).
+Three production promises:
+1. **No accidental data loss** — the migration diff never emits `DROP`/`RENAME`/type change without an explicit
+   `-- clot: destructive` marker **and** the CLI `--allow-destructive` flag.
+2. **No hidden queries** — no lazy loading, no identity map, no change tracking. The number of
+   queries is a testable property (`sql.QueryBudget`), and each loader is batched (1 query / relation).
+3. **No global state** — the only capability is `sql.Db`; transactions are scoped closures (linear `sql.Tx`).
 
 ---
 
-## 1. Positionnement & non-goals
+## 1. Positioning & non-goals
 
 | | |
 |---|---|
-| Nom | **clot** (caillot : le sang coagule autour de la lésion ; clot lie les structs aux tables). Package `clot`, CLI `clot`, skill `skills/clot`. |
-| Tagline | *« Le struct est le schéma. La migration ne supprime jamais. La requête est typée. »* |
-| Style | **DataMapper codegen + schéma-as-code**, posé sur `spatter` (qui repose sur `sql`). |
-| Différenciateurs | migrations never-drop + `verify` + snapshot hashé ; relations explicites sans N+1 ; version optimiste par défaut ; effets `needs { sql.Db }` ; linéarité des tx ; property tests + fuzz dans le langage. |
-| Non-goals v1 | ActiveRecord (`user.save()`), lazy loading, dirty checking, identity map, cache 2ème niveau, down-migrations, DSL propriétaire, sync runtime du schéma, filtrage automatique du soft-delete, MySQL garanti (expérimental via spatter). |
+| Name | **clot** (clot: blood coagulates around the lesion; clot binds structs to tables). Package `clot`, CLI `clot`, skill `skills/clot`. |
+| Tagline | *"The struct is the schema. Migrations never drop. The query is typed."* |
+| Style | **DataMapper codegen + schema-as-code**, built on `spatter` (which sits on `sql`). |
+| Differentiators | never-drop migrations + `verify` + hashed snapshot; explicit relations without N+1; optimistic version by default; effects `needs { sql.Db }`; tx linearity; property tests + fuzz in the language. |
+| v1 non-goals | ActiveRecord (`user.save()`), lazy loading, dirty checking, identity map, second-level cache, down-migrations, proprietary DSL, runtime schema sync, automatic soft-delete filtering, guaranteed MySQL (experimental via spatter). |
 
-### Pourquoi sur spatter et pas sur `sql` directement
+### Why on spatter and not directly on `sql`
 
-Spatter fournit déjà — et nous l'avons compilé sur Blood 0.0.21 :
+Spatter already provides — and we compiled it on Blood 0.0.21:
 
-- `@derive(spatter.sqlite.Table | spatter.pg.Table | spatter.mysql.Table)` → `{T}.cols()` (colonnes typées),
-  `{T}.New`, `{T}.Patch` (`spatter.Field<T>` / `NullableField<T>` avec `.Set/.Clear/.Default/.Unchanged`),
+- `@derive(spatter.sqlite.Table | spatter.pg.Table | spatter.mysql.Table)` → `{T}.cols()` (typed columns),
+  `{T}.New`, `{T}.Patch` (`spatter.Field<T>` / `NullableField<T>` with `.Set/.Clear/.Default/.Unchanged`),
   `{T}.table()`, `{T}.create_table_sql()`, `{T}.to_values(row)`, `impl sql.Row`, `impl spatter.TableMeta`,
-  DDL dialecte-spécifique négocié au compile-time (attributs `pk, auto_increment, serial, identity, unique,
+  dialect-specific DDL negotiated at compile time (attributes `pk, auto_increment, serial, identity, unique,
   col_type, default_sql, references, on_delete, on_update, check, strict, without_rowid, schema`).
-- Builder fluent typé : `.filter(u.id.eq(x).and(...))`, `in_array`, opérateurs capability-gated (`ilike`, `jsonb_*`,
-  `regex_*`, `nulls_last`), `LIKE`, agrégats, `GROUP BY/HAVING`, `JOIN` (5 types), CTE, `FOR UPDATE` (gated),
+- Typed fluent builder: `.filter(u.id.eq(x).and(...))`, `in_array`, capability-gated operators (`ilike`, `jsonb_*`,
+  `regex_*`, `nulls_last`), `LIKE`, aggregates, `GROUP BY/HAVING`, `JOIN` (5 types), CTE, `FOR UPDATE` (gated),
   `ON CONFLICT` / `ON DUPLICATE KEY`, `RETURNING`, `.one/.opt/.all/.first/.to_sql()/.to_query()`.
-- `@derive(spatter.Projection)` + `select_from(..., .{ ... })` pour les projections typées.
+- `@derive(spatter.Projection)` + `select_from(..., .{ ... })` for typed projections.
 
-Ce que spatter **n'a pas** (le périmètre exact de clot) : CRUD d'entité ergonomique, timestamps, version
-optimiste, soft delete, relations/loaders, pagination keyset, upsert typé, migrations (diff + files + lock +
-verify), CLI, harnais de test, passerelle d'observabilité, propriétés de sûreté.
+What spatter **does not have** (clot's exact scope): ergonomic entity CRUD, timestamps, optimistic version,
+soft delete, relations/loaders, keyset pagination, typed upsert, migrations (diff + files + lock +
+verify), CLI, test harness, observability bridge, safety properties.
 
-**Règle d'or** : clot ne duplique aucune brique de `spatter` ni de `sql` ; quand une capacité manque dans
-spatter, elle est d'abord proposée en PR upstream (`spatter` est actif : commit le 2026-12-23).
+**Golden rule**: clot duplicates no building block of `spatter` or `sql`; when a capability is missing in
+spatter, it is first proposed as an upstream PR (`spatter` is active: commit on 2026-12-23).
 
 ---
 
-## 2. Architecture des paquets
+## 2. Package architecture
 
 ```
 pkg/clot/                    name "clot", version 0.3.0, caps: [.Clock], deps: [spatter (Clock), sql (Clock)]
-  entity.blood                clot.Entity (trait porteur des attributs) + types publics (Page, With, Error, Table, Plan, …)
-                              + clot.internal.* (helpers runtime des derivers)
-  derive/entity.blood         @derive(clot.Entity) → ClotNew/ClotPatch + CRUD + variantes _in(tx)
-  relations.blood             clot.Relations (trait) + loaders internes (rel_children, rel_group, …)
+  entity.blood                clot.Entity (attribute-bearing trait) + public types (Page, With, Error, Table, Plan, …)
+                              + clot.internal.* (runtime helpers for the derivers)
+  derive/entity.blood         @derive(clot.Entity) → ClotNew/ClotPatch + CRUD + _in(tx) variants
+  relations.blood             clot.Relations (trait) + internal loaders (rel_children, rel_group, …)
   derive/relations.blood      @derive(clot.Relations)
   derive/soft_delete.blood    @derive(clot.SoftDelete)
   stamp.blood                 clot.now_ms() needs { std.sys.Clock }
-  observe.blood               clot.LogQueries (layer sql.Db → std.Log, cible "clot.query")
+  observe.blood               clot.LogQueries (layer sql.Db → std.Log, target "clot.query")
   migrate/
-    catalog.blood             Catalog { tables: [TableCat] } + canonicalisation + hash ;
-                              model_catalog (replay SQLite) et model_catalog_direct (parse DDL)
-    parse_sqlite_ddl.blood    parse des create_sql → Catalog (catalog_from_ddl), sans base
-    introspect_sqlite.blood   introspection d'une base SQLite via sql.Db (pragma/sqlite_master)
-    introspect_pg.blood       introspection information_schema (dev-only, WP-4.1)
+    catalog.blood             Catalog { tables: [TableCat] } + canonicalization + hash ;
+                              model_catalog (SQLite replay) and model_catalog_direct (DDL parse)
+    parse_sqlite_ddl.blood    parse create_sql → Catalog (catalog_from_ddl), no database
+    introspect_sqlite.blood   introspection of a SQLite database via sql.Db (pragma/sqlite_master)
+    introspect_pg.blood       information_schema introspection (dev-only, WP-4.1)
     diff.blood                Catalog × Catalog → Plan { steps, problems, notes } ; plan(tables, dialect)
-    props.blood               propriétés pures (invariants de plan) testées via le paquet verify
-    files.blood               NNNN_name.sql ↔ clot.MigrationFile, marqueur destructif
-    gen.blood                 rendu de migrations.gen.blood (source Blood embeddée)
-    verify.blood              règles de verify (ordre, checksum, marqueur, drift)
-    scaffold.blood            scaffold Blood depuis un Catalog (pour introspect)
-  sqlite.blood?              NON : les dialectes viennent de spatter.*.Table
-pkg/clot.cli/               name "clot.cli", caps: [.Clock, .Fs, .Stdio] (bibliothèque, pas de binaire autonome)
+    props.blood               pure properties (plan invariants) tested via the verify package
+    files.blood               NNNN_name.sql ↔ clot.MigrationFile, destructive marker
+    gen.blood                 rendering of migrations.gen.blood (embedded Blood source)
+    verify.blood              verify rules (order, checksum, marker, drift)
+    scaffold.blood            scaffold Blood from a Catalog (for introspect)
+  sqlite.blood?              NO: dialects come from spatter.*.Table
+pkg/clot.cli/               name "clot.cli", caps: [.Clock, .Fs, .Stdio] (library, no standalone binary)
   main.blood  args.blood  ctx.blood  format.blood
   cmd_plan.blood  cmd_generate.blood  cmd_migrate.blood  cmd_check.blood  cmd_verify.blood  cmd_doctor.blood  cmd_introspect.blood
-pkg/clot.test/              harnais mémoire : clot.test.install / assert_queries / queries_used
-skills/clot/SKILL.md        recettes agent (9 sections)
-docs/contracts.md           signatures gelées (référence pour les agents)
-docs/migrations.md          format et politique
+pkg/clot.test/              in-memory harness: clot.test.install / assert_queries / queries_used
+skills/clot/SKILL.md        agent recipes (9 sections)
+docs/contracts.md           frozen signatures (reference for agents)
+docs/migrations.md          format and policy
 ```
 
-**Pourquoi `clot.cli` est un package séparé** : bloodborm documente qu'un package contenant un `main` + un
-autre `main` utilisant `sql.sqlite` échoue avec `unsupported generics` (« If your app already has a `main` »).
-Le CLI est donc un binaire à part qui importe le package d'entités de l'app.
+**Why `clot.cli` is a separate package**: bloodborm documents that a package containing a `main` plus
+another `main` using `sql.sqlite` fails with `unsupported generics` ("If your app already has a `main`").
+The CLI is therefore a separate binary that imports the app's entity package.
 
 **Capabilities / needs**
 
-| Objet | Déclaration |
+| Object | Declaration |
 |---|---|
-| `clot` (paquet) | `caps: [.Clock]`, deps `spatter` (caps `[.Clock]`), `sql` (caps `[.Clock]`) |
-| entités sans timestamps | `needs { sql.Db } fails { sql.Error }` |
-| entités `timestamps: true` | `needs { sql.Db, std.sys.Clock } fails { sql.Error }` |
-| `save`/`patch_at` avec `version: true` | `fails { sql.Error, clot.Error }` (Conflict) |
+| `clot` (package) | `caps: [.Clock]`, deps `spatter` (caps `[.Clock]`), `sql` (caps `[.Clock]`) |
+| entities without timestamps | `needs { sql.Db } fails { sql.Error }` |
+| entities with `timestamps: true` | `needs { sql.Db, std.sys.Clock } fails { sql.Error }` |
+| `save`/`patch_at` with `version: true` | `fails { sql.Error, clot.Error }` (Conflict) |
 | `clot.cli` | `caps: [.Clock, .Fs, .Stdio]`, `clot.cli.run(tables, argv) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }` |
 | app | `main() -> u8 needs { std.sys.Host }` ; `grants: [Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }]` |
 
 ---
 
-## 3. Le modèle mental (exemple de référence compilable)
+## 3. The mental model (compilable reference example)
 
 ```blood
 namespace blog
@@ -166,10 +166,10 @@ pub struct Post {
 pub struct UserRels {
     @clot.Relations(kind: "has_many", fk: "author_id", order: "id", limit: 5)
     pub posts: Vec<Post>,
-    pub _parent: Option<User> = .None,      // sentinelle obligatoire : résout le type parent
+    pub _parent: Option<User> = .None,      // mandatory sentinel: resolves the parent type
 }
 
-/// Source de vérité des migrations (lue par le CLI).
+/// Source of truth for migrations (read by the CLI).
 pub fn tables() -> Vec<clot.Table> {
     let list: Vec<clot.Table> = [
         clot.Table { name: "users", create_sql: clot.TableDef.create_sql<User>().clone() },
@@ -179,7 +179,7 @@ pub fn tables() -> Vec<clot.Table> {
 }
 ```
 
-Usage :
+Usage:
 
 ```blood
 pub fn signup(email: str, name: str) -> User needs { sql.Db, std.sys.Clock } fails { sql.Error } {
@@ -188,79 +188,79 @@ pub fn signup(email: str, name: str) -> User needs { sql.Db, std.sys.Clock } fai
 
 pub fn rename(id: i64, expected_version: i64, name: str)
     -> User needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error } {
-    User.patch_at(id, expected_version, .{ name: .Set(name.clone()) })?   // bump version, Conflict si stale
+    User.patch_at(id, expected_version, .{ name: .Set(name.clone()) })?   // bump version, Conflict if stale
 }
 
 pub fn feed(limit: u64) -> Vec<clot.With<User, UserRels>> needs { sql.Db } fails { sql.Error } {
     let users = User.query().filter(User.alive()).order(User.cols().id.desc()).limit(limit).all()?
-    UserRels.load(users)?       // 1 SELECT sur posts, WHERE author_id IN (...) ; jamais de N+1
+    UserRels.load(users)?       // 1 SELECT on posts, WHERE author_id IN (...) ; never N+1
 }
 ```
 
 ---
 
-## 4. Surface publique (contrats gelés)
+## 4. Public surface (frozen contracts)
 
-### 4.1 Attributs
+### 4.1 Attributes
 
-**Révision 2026-12-24** — source d'exécution : `pkg/clot/entity.blood` (`EntityAttrs`, `SoftDeleteAttrs`,
-`RelationAttrs`) et `pkg/clot/derive/*`.
+**Revision 2026-12-24** — runtime source: `pkg/clot/entity.blood` (`EntityAttrs`, `SoftDeleteAttrs`,
+`RelationAttrs`) and `pkg/clot/derive/*`.
 
-**`@clot.Entity(...)`** (header) — sur un struct qui dérive déjà d'un `spatter.<dialect>.Table` :
+**`@clot.Entity(...)`** (header) — on a struct that already derives a `spatter.<dialect>.Table`:
 
-| Clé | Type | Défaut | Effet |
+| Key | Type | Default | Effect |
 |---|---|---|---|
-| `dialect` | str | `"sqlite"` | `"sqlite"` ou `"pg"` ; mappe les helpers runtime vers `spatter.sqlite.Sqlite` / `spatter.pg.Pg` (doit être cohérent avec le `@derive(spatter.<dialect>.Table)`) ; valeur inconnue = refus clair |
-| `timestamps` | bool | false | exige les champs `created_at: i64`, `updated_at: i64` ; `create`, `save`, `patch`, `patch_at`, `upsert` les remplissent (`needs std.sys.Clock`) |
-| `version` | bool | false | exige `version: i64` ; `save` et `patch_at` font du compare-and-swap |
-| `conflict` | str | `""` | colonne(s) unique(s) cible d'`upsert` (séparées par `,`), sinon déduites des `unique` |
-| `renamed_from` | str | `""` | accepté mais **inactif** : aucun renommage n'est déduit ; passer par `clot.migrate.Rename` / `--rename` |
-| `find_by: true` | champ | — | **refusé** à la compilation (pas d'accesseur par champ unique généré) |
+| `dialect` | str | `"sqlite"` | `"sqlite"` or `"pg"`; maps the runtime helpers to `spatter.sqlite.Sqlite` / `spatter.pg.Pg` (must match the `@derive(spatter.<dialect>.Table)`) ; unknown value = clear refusal |
+| `timestamps` | bool | false | requires the fields `created_at: i64`, `updated_at: i64`; `create`, `save`, `patch`, `patch_at`, `upsert` fill them (`needs std.sys.Clock`) |
+| `version` | bool | false | requires `version: i64`; `save` and `patch_at` do compare-and-swap |
+| `conflict` | str | `""` | unique column(s) targeted by `upsert` (comma-separated), otherwise inferred from `unique` |
+| `renamed_from` | str | `""` | accepted but **inactive**: no rename is inferred; go through `clot.migrate.Rename` / `--rename` |
+| `find_by: true` | field | — | **refused** at compile time (no generated unique-field accessor) |
 
-`soft_delete: true` sur `@clot.Entity(...)` est **refusé au compile-time** avec un message de migration
-vers `@derive(clot.SoftDelete)`.
+`soft_delete: true` on `@clot.Entity(...)` is **refused at compile time** with a message pointing to
+`@derive(clot.SoftDelete)`.
 
-**`@clot.SoftDelete(...)`** (header) — sur un struct qui dérive aussi de `clot.Entity` :
+**`@clot.SoftDelete(...)`** (header) — on a struct that also derives `clot.Entity`:
 
-| Clé | Type | Défaut | Effet |
+| Key | Type | Default | Effect |
 |---|---|---|---|
-| `dialect` | str | `"sqlite"` | `"sqlite"` ou `"pg"` ; dialecte des helpers `alive`/`soft_delete`/`restore` |
-| — | — | — | exige `deleted_at: Option<i64>` ; émet `alive()`, `soft_delete`, `restore` et leurs variantes `_in(tx, …)` |
+| `dialect` | str | `"sqlite"` | `"sqlite"` or `"pg"`; dialect of the `alive`/`soft_delete`/`restore` helpers |
+| — | — | — | requires `deleted_at: Option<i64>`; emits `alive()`, `soft_delete`, `restore` and their `_in(tx, …)` variants |
 
-**`@clot.Relations(...)`** : header `parent: "User"` et `dialect: "sqlite" | "pg"` (défaut `"sqlite"`,
-identificateur Blood pour `parent`, doublé par le champ sentinelle
-`pub _parent: Option<User> = .None` — le deriver ne résout pas un nom de type depuis une chaîne).
-Champs : `kind` ∈ `has_many | has_one | belongs_to | many_to_many`, `fk` (colonne côté enfant pour
-`has_many/has_one` ; côté parent pour `belongs_to`), `order` (colonne, défaut = pk cible), `limit: N`,
-`via`, `from`, `to` pour `many_to_many`.
-Le **type cible est le type du champ** (`Vec<Post>` / `Option<Org>`) : aucune référence de type dans les attributs
-(`AttrValue` ne porte que `Bool | Int | Str | Fn | Variant` — vérifié dans `std/meta.blood`).
+**`@clot.Relations(...)`**: header `parent: "User"` and `dialect: "sqlite" | "pg"` (default `"sqlite"`,
+Blood identifier for `parent`, doubled by the sentinel field
+`pub _parent: Option<User> = .None` — the deriver does not resolve a type name from a string).
+Fields: `kind` ∈ `has_many | has_one | belongs_to | many_to_many`, `fk` (child-side column for
+`has_many/has_one`; parent-side for `belongs_to`), `order` (column, default = target pk), `limit: N`,
+`via`, `from`, `to` for `many_to_many`.
+The **target type is the field's type** (`Vec<Post>` / `Option<Org>`): no type reference in the attributes
+(`AttrValue` only carries `Bool | Int | Str | Fn | Variant` — verified in `std/meta.blood`).
 
-**Dérivations refusées au compile-time** (`std.meta.Refused { field, reason }`), jamais d'avertissement :
-clé inconnue, `timestamps` sans les champs, `version` sans champ, `soft_delete` sur `clot.Entity`
-(remplacé par `@derive(clot.SoftDelete)`), `find_by: true`, `clot.SoftDelete` sans `deleted_at: Option<i64>`,
-`clot.Relations` sans champ sentinelle `_parent`, `has_many` sur `Option<T>`, `belongs_to` sur `Vec<T>`,
-`many_to_many` sans `via/from/to`, cible non-struct, plus les refus hérités de spatter. Les refus vivent
-dans `refusals/` et sont vérifiés par `sh tools/check_refusals.sh`.
+**Derivations refused at compile time** (`std.meta.Refused { field, reason }`), never warnings:
+unknown key, `timestamps` without the fields, `version` without the field, `soft_delete` on `clot.Entity`
+(replaced by `@derive(clot.SoftDelete)`), `find_by: true`, `clot.SoftDelete` without `deleted_at: Option<i64>`,
+`clot.Relations` without the `_parent` sentinel field, `has_many` on `Option<T>`, `belongs_to` on `Vec<T>`,
+`many_to_many` without `via/from/to`, non-struct target, plus the refusals inherited from spatter. The refusals live
+in `refusals/` and are checked by `sh tools/check_refusals.sh`.
 
-### 4.2 Fonctions générées par `@derive(clot.Entity)` (toutes sur `T`)
+### 4.2 Functions generated by `@derive(clot.Entity)` (all on `T`)
 
-**Révision 2026-12-24** — source : `pkg/clot/derive/entity.blood`, signatures gelées dans
-[`docs/contracts.md`](contracts.md). Contraintes de la toolchain 0.0.21 :
+**Revision 2026-12-24** — source: `pkg/clot/derive/entity.blood`, frozen signatures in
+[`docs/contracts.md`](contracts.md). Toolchain 0.0.21 constraints:
 
-- spatter émet déjà `T.update()` et `T.delete()` (builders) → clot émet **`T.save(row)`** et **`T.destroy(id)`**.
-- `std.meta` ne permet pas de nommer les types `New`/`Patch` de spatter dans le code émis → clot émet ses
-  miroirs **`T.ClotNew`** et **`T.ClotPatch`** (mêmes champs ; `create(.{ … })` et `patch(id, .{ … })` restent
-  inchangés à l'appel).
-- Pas d'accesseur par champ unique généré (`find_by` refusé) : utiliser
+- spatter already emits `T.update()` and `T.delete()` (builders) → clot emits **`T.save(row)`** and **`T.destroy(id)`**.
+- `std.meta` cannot name spatter's `New`/`Patch` types in the emitted code → clot emits its
+  mirrors **`T.ClotNew`** and **`T.ClotPatch`** (same fields; `create(.{ … })` and `patch(id, .{ … })` remain
+  unchanged at the call site).
+- No generated unique-field accessor (`find_by` refused): use
   `T.query().filter(T.cols().email.eq(x)).opt()?`.
-- Le dialecte est déclaré sur les attributs (`dialect: "sqlite" | "pg"`) ; les helpers runtime sont génériques
-  `clot.internal.<op><D, T, …>` et le code émis cible `spatter.sqlite.Sqlite` (défaut) ou `spatter.pg.Pg`.
-  Les signatures générées ne changent pas ; `TableDef.create_sql()` émet le DDL du dialecte choisi
-  (`sqlite_create_table_sql` / `pg_create_table_sql`). **Le moteur PG reste dev-only** (crypto/TLS Blood non
-  audités) : SQLite est le cœur prod v1.0.
+- The dialect is declared on the attributes (`dialect: "sqlite" | "pg"`); the runtime helpers are generic
+  `clot.internal.<op><D, T, …>` and the emitted code targets `spatter.sqlite.Sqlite` (default) or `spatter.pg.Pg`.
+  The generated signatures do not change; `TableDef.create_sql()` emits the DDL of the chosen dialect
+  (`sqlite_create_table_sql` / `pg_create_table_sql`). **The PG engine remains dev-only** (Blood crypto/TLS not
+  audited): SQLite is the v1.0 production core.
 
-Avec `D` le dialecte de `T.table()` (inféré, jamais nommé dans les signatures générées) :
+With `D` the dialect of `T.table()` (inferred, never named in the generated signatures):
 
 ```blood
 pub fn T.query() -> spatter.Select<D, T> from {}
@@ -271,80 +271,80 @@ pub fn T.create(new: T.ClotNew) -> T needs { sql.Db[, std.sys.Clock] } fails { s
 pub fn T.create_many(rows: Vec<T.ClotNew>) -> Vec<T> needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
 pub fn T.save(row: T) -> T needs { sql.Db[, std.sys.Clock] } fails { sql.Error[, clot.Error] }
 pub fn T.patch(id: i64, patch: T.ClotPatch) -> T needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
-pub fn T.patch_at(id: i64, expected_version: i64, patch: T.ClotPatch) -> T   // si version: true
+pub fn T.patch_at(id: i64, expected_version: i64, patch: T.ClotPatch) -> T   // if version: true
       needs { sql.Db[, std.sys.Clock] } fails { sql.Error, clot.Error }
-pub fn T.upsert(new: T.ClotNew) -> T needs { sql.Db[, std.sys.Clock] } fails { sql.Error }   // si cible de conflit
+pub fn T.upsert(new: T.ClotNew) -> T needs { sql.Db[, std.sys.Clock] } fails { sql.Error }   // if conflict target
 pub fn T.destroy(id: i64) -> i64 needs { sql.Db } fails { sql.Error }
 pub fn T.page(after: Option<i64>, limit: u64) -> clot.Page<T> needs { sql.Db } fails { sql.Error }
-// Variantes transactionnelles pour chaque fonction `needs { sql.Db }` ci-dessus :
-pub fn T.<fn>_in(tx: sql.Tx, ...) -> ...   // wrapper : provide { sql.InTx(tx.id()) } { ... }
+// Transactional variants for each `needs { sql.Db }` function above:
+pub fn T.<fn>_in(tx: sql.Tx, ...) -> ...   // wrapper: provide { sql.InTx(tx.id()) } { ... }
 // find_in, find_or_fail_in, exists_in, page_in, create_in, create_many_in, patch_in,
-// save_in, patch_at_in, upsert_in, destroy_in (plus soft_delete_in/restore_in, cf. ci-dessous)
+// save_in, patch_at_in, upsert_in, destroy_in (plus soft_delete_in/restore_in, see below)
 ```
 
-Fonctions générées par `@derive(clot.SoftDelete)` (`@clot.SoftDelete()`, exige `deleted_at: Option<i64>`) :
+Functions generated by `@derive(clot.SoftDelete)` (`@clot.SoftDelete()`, requires `deleted_at: Option<i64>`):
 
 ```blood
 pub fn T.alive() -> spatter.Expr<D, bool> from {}
 pub fn T.soft_delete(id: i64) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error }
 pub fn T.restore(id: i64) -> i64 needs { sql.Db } fails { sql.Error }
-// variantes _in(tx, ...) : soft_delete_in, restore_in
+// _in(tx, ...) variants: soft_delete_in, restore_in
 ```
 
-Sémantique :
+Semantics:
 
-- `create` : `spatter.insert(T.table()).values(new).returning_one()?` ; avec `timestamps`, injecte
-  `created_at = updated_at = clot.now_ms()` dans `ClotNew` ; avec `version`, `version = 0` (défaut SQL) ;
-  avec `clot.SoftDelete`, `deleted_at` reste absent (NULL).
-- `create_many` : `.values_many(rows)` (1 statement multi-lignes tant que `len ≤ max_bind_params` ; spatter chunk).
-- `save(row)` : `spatter.update(T.table()).set_all(T.to_values(row))` filtré par pk ; avec `version`,
-  `WHERE pk = ? AND version = ?` + `SET version = version + 1` (CAS) → 0 ligne ⇒ `fail clot.Error.Conflict`.
-  Retourne la ligne relue par `RETURNING` sinon relecture.
-- `patch(id, patch)` : `spatter.update(T.table()).set(patch).filter(pk.eq(id)).returning_one()`
-  (`ClotPatch` garantit déjà qu'on ne clear pas une colonne non nullable).
-- `patch_at` : comme `patch` + `WHERE version = expected` + bump ; 0 ligne ⇒ `Conflict { expected, actual }`.
-- `upsert` : `ON CONFLICT (<cible>) DO UPDATE SET col = excluded.col` pour chaque colonne non-pk, non-conflit,
-  non-générée (+ `created_at` préservé, `updated_at` rafraîchi si timestamps) ; cible = colonne `unique` ou
-  `conflict:`. Sans cible de conflit déductible, l'appel échoue `sql.Error.Usage`.
-- `destroy(id)` : `DELETE` réel (`spatter.delete`) — à ne pas confondre avec `soft_delete`.
-- `page` : `WHERE pk > after` (si `Some`) `ORDER BY pk LIMIT n+1` ; `next_after = items.pop()` si n+1 > n ;
-  `limit == 0` ⇒ page vide.
-- `soft_delete` (généré par `clot.SoftDelete`) : `UPDATE … SET deleted_at = now_ms() WHERE pk = ? AND deleted_at IS NULL` ;
-  `restore` : `SET deleted_at = NULL WHERE pk = ?`. **Aucune autre fonction ne filtre `deleted_at`**.
-- Toute fonction dérivée de 1ʳᵉ classe retourne `fails { sql.Error }` ou `{ sql.Error, clot.Error }` — jamais
-  d'erreur enveloppée : `NotFound`, `UniqueViolation`, `ForeignKeyViolation`, `Busy`, `Timeout`, `Decode`
-  sont ceux de `sql`.
+- `create`: `spatter.insert(T.table()).values(new).returning_one()?`; with `timestamps`, injects
+  `created_at = updated_at = clot.now_ms()` into `ClotNew`; with `version`, `version = 0` (SQL default);
+  with `clot.SoftDelete`, `deleted_at` stays absent (NULL).
+- `create_many`: `.values_many(rows)` (1 multi-row statement while `len ≤ max_bind_params`; spatter chunk).
+- `save(row)`: `spatter.update(T.table()).set_all(T.to_values(row))` filtered by pk; with `version`,
+  `WHERE pk = ? AND version = ?` + `SET version = version + 1` (CAS) → 0 rows ⇒ `fail clot.Error.Conflict`.
+  Returns the row read back via `RETURNING`, otherwise a re-read.
+- `patch(id, patch)`: `spatter.update(T.table()).set(patch).filter(pk.eq(id)).returning_one()`
+  (`ClotPatch` already guarantees no non-nullable column is cleared).
+- `patch_at`: like `patch` + `WHERE version = expected` + bump; 0 rows ⇒ `Conflict { expected, actual }`.
+- `upsert`: `ON CONFLICT (<target>) DO UPDATE SET col = excluded.col` for every non-pk, non-conflict,
+  non-generated column (+ `created_at` preserved, `updated_at` refreshed if timestamps); target = `unique` column or
+  `conflict:`. Without a deducible conflict target, the call fails with `sql.Error.Usage`.
+- `destroy(id)`: real `DELETE` (`spatter.delete`) — not to be confused with `soft_delete`.
+- `page`: `WHERE pk > after` (if `Some`) `ORDER BY pk LIMIT n+1`; `next_after = items.pop()` if n+1 > n;
+  `limit == 0` ⇒ empty page.
+- `soft_delete` (generated by `clot.SoftDelete`): `UPDATE … SET deleted_at = now_ms() WHERE pk = ? AND deleted_at IS NULL`;
+  `restore`: `SET deleted_at = NULL WHERE pk = ?`. **No other function filters `deleted_at`**.
+- Any first-class derived function returns `fails { sql.Error }` or `{ sql.Error, clot.Error }` — never a
+  wrapped error: `NotFound`, `UniqueViolation`, `ForeignKeyViolation`, `Busy`, `Timeout`, `Decode`
+  are `sql`'s.
 
-### 4.3 `@derive(clot.Relations)` sur `R` (`@clot.Relations(parent: "M")`)
+### 4.3 `@derive(clot.Relations)` on `R` (`@clot.Relations(parent: "M")`)
 
-**Révision 2026-12-24** — source : `pkg/clot/derive/relations.blood`, `pkg/clot/relations.blood`.
+**Revision 2026-12-24** — source: `pkg/clot/derive/relations.blood`, `pkg/clot/relations.blood`.
 
 ```blood
 pub fn R.load(parents: [M]) -> Vec<clot.With<M, R>> needs { sql.Db } fails { sql.Error }
 ```
 
-Le struct `R` déclare `pub _parent: Option<M> = .None` (champ **sentinelle obligatoire** : le deriver ne
-résout pas `parent: "M"` en type). Les cibles de `belongs_to` et `many_to_many` doivent dériver `clot.Entity`.
+The struct `R` declares `pub _parent: Option<M> = .None` (a **mandatory sentinel** field: the deriver does not
+resolve `parent: "M"` into a type). `belongs_to` and `many_to_many` targets must derive `clot.Entity`.
 
-| kind | Requêtes | Implémentation |
+| kind | Queries | Implementation |
 |---|---|---|
-| `has_many` | 1 (chunkée) | `SELECT <cols C> FROM child WHERE fk IN (ids) [ORDER BY order]` ; `limit N` appliqué CRUOR-side après tri (parité SQL exacte = v1.1 via `LATERAL`/fenêtres) |
-| `has_one` | 1 | comme has_many, prend le premier par `order` (défaut pk) |
-| `belongs_to` | 1 | `SELECT <cols Target> FROM target WHERE pk IN (distinct fk du parent)` |
+| `has_many` | 1 (chunked) | `SELECT <cols C> FROM child WHERE fk IN (ids) [ORDER BY order]`; `limit N` applied CRUOR-side after sorting (exact SQL parity = v1.1 via `LATERAL`/windows) |
+| `has_one` | 1 | like has_many, takes the first by `order` (default pk) |
+| `belongs_to` | 1 | `SELECT <cols Target> FROM target WHERE pk IN (distinct fk of the parent)` |
 | `many_to_many` | 2 | (1) `SELECT from, to FROM via WHERE from IN (ids)` (2) `SELECT <cols Target> FROM target WHERE pk IN (to_ids)` |
 
-Règles :
-- Chunking : **500 clés par requête** (`clot.REL_CHUNK`, privé) ; ordre stable et déterministe.
-- Combinaison `order` + `limit N` sur `has_many` : tri CRUOR-side, `limit` par parent.
-- Clés parent non trouvées → `Vec` vide / `None`.
-- `With<M, R> { pub model: M, pub rels: R }` aligné 1:1 avec `parents`.
-- **Coût garanti** : `parents.len() == 0` ⇒ 0 requête ; sinon exactement 1 (ou 2 pour M2M) par chunk.
-- Les clés parent sont supposées fiables (elles sortent de la DB) ; `spatter.select` est utilisé directement,
-  `sql.load_many_with_key` n'est pas utilisé.
+Rules:
+- Chunking: **500 keys per query** (`clot.REL_CHUNK`, private); stable, deterministic order.
+- Combination `order` + `limit N` on `has_many`: CRUOR-side sort, `limit` per parent.
+- Parent keys not found → empty `Vec` / `None`.
+- `With<M, R> { pub model: M, pub rels: R }` aligned 1:1 with `parents`.
+- **Guaranteed cost**: `parents.len() == 0` ⇒ 0 queries; otherwise exactly 1 (or 2 for M2M) per chunk.
+- Parent keys are assumed trustworthy (they come from the DB); `spatter.select` is used directly,
+  `sql.load_many_with_key` is not used.
 
-### 4.4 Types & erreurs
+### 4.4 Types & errors
 
-**Révision WP-7.3** — source : `pkg/clot/entity.blood`, liste exhaustive dans [`docs/contracts.md`](contracts.md).
+**Revision WP-7.3** — source: `pkg/clot/entity.blood`, exhaustive list in [`docs/contracts.md`](contracts.md).
 
 ```blood
 pub enum clot.Error { Conflict { expected: i64, actual: i64 }, Usage }
@@ -358,27 +358,27 @@ pub enum clot.ProblemKind { MissingInDb, MissingInModel, TypeChanged, Nullabilit
                              UniqueChanged, ForeignKeyChanged, PrimaryKeyChanged, NeedsRewrite }
 ```
 
-`clot.Error` ne porte que `Conflict` (CAS `save`/`patch_at`) et `Usage` (fichiers de migration, entrée
-invalide). `NotFound` reste `sql.Error.NotFound` (jamais enveloppé). `Blocked`, `Destructive`, `Drift`
-n'existent plus : le CLI exprime ces états par `Plan.notes`/`problems` et son code de sortie.
+`clot.Error` carries only `Conflict` (CAS `save`/`patch_at`) and `Usage` (migration files, invalid
+input). `NotFound` stays `sql.Error.NotFound` (never wrapped). `Blocked`, `Destructive`, `Drift`
+no longer exist: the CLI expresses these states via `Plan.notes`/`problems` and its exit code.
 
-`clot.TableDef` (trait implémenté par le derive) : `fn table_name() -> str from {}`, `fn create_sql() -> str from {}`.
+`clot.TableDef` (trait implemented by the derive): `fn table_name() -> str from {}`, `fn create_sql() -> str from {}`.
 
 ### 4.5 Modules (CLI + runtime)
 
-**Révision 2026-12-24** — sources : `pkg/clot/migrate/*.blood`, `pkg/clot/observe.blood`, `pkg/clot.cli/`.
-Signatures complètes dans [`docs/contracts.md`](contracts.md).
+**Revision 2026-12-24** — sources: `pkg/clot/migrate/*.blood`, `pkg/clot/observe.blood`, `pkg/clot.cli/`.
+Full signatures in [`docs/contracts.md`](contracts.md).
 
 ```blood
-// migrations (pkg/clot/migrate) — catalogue
+// migrations (pkg/clot/migrate) — catalog
 pub fn clot.migrate.model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { sql.Error }
-pub fn clot.migrate.model_catalog_direct(tables: [clot.Table]) -> Catalog from {}   // parse DDL, sans base
+pub fn clot.migrate.model_catalog_direct(tables: [clot.Table]) -> Catalog from {}   // parse DDL, no database
 pub fn clot.migrate.catalog_from_ddl(tables: [clot.Table]) -> Catalog from {}       // parse_sqlite_ddl.blood
 pub fn clot.migrate.live_catalog() -> Catalog needs { sql.Db } fails { sql.Error }
 pub fn clot.migrate.canonical(cat: Catalog) -> str from {}
-pub fn clot.migrate.hash(cat: Catalog) -> str from {}                               // sha256 canonique
+pub fn clot.migrate.hash(cat: Catalog) -> str from {}                               // canonical sha256
 
-// migrations — diff / plan / fichiers
+// migrations — diff / plan / files
 pub fn clot.migrate.diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Rename]) -> clot.Plan from {}
 pub fn clot.migrate.plan(tables: [clot.Table], dialect: sql.Dialect) -> clot.Plan
       needs { sql.Db } fails { sql.Error }            // target = live_catalog() ; model = model_catalog_direct
@@ -388,30 +388,30 @@ pub fn clot.migrate.verify_files(files: [clot.MigrationFile]) -> Vec<clot.Proble
 pub fn clot.migrate.scaffold_sqlite(cat: Catalog) -> str from {}                    // introspect
 pub fn clot.migrate.render_gen(module: str, files: [clot.MigrationFile]) -> str from {}
 
-// observabilité (pkg/clot/observe.blood)
-pub layer clot.LogQueries: sql.Db needs { sql.Db, std.Log }   // cible "clot.query" : kind, table, param_count
+// observability (pkg/clot/observe.blood)
+pub layer clot.LogQueries: sql.Db needs { sql.Db, std.Log }   // target "clot.query": kind, table, param_count
 ```
 
-L'application des migrations n'est pas exposée par `clot.migrate` : le CLI appelle `sql.migrate` (ledger).
-`introspect_sqlite` est appelé par `live_catalog` ; le CLI passe par `live_catalog`.
+Applying migrations is not exposed by `clot.migrate`: the CLI calls `sql.migrate` (ledger).
+`introspect_sqlite` is called by `live_catalog`; the CLI goes through `live_catalog`.
 
 ---
 
-## 5. Migrations — modèle complet
+## 5. Migrations — full model
 
-**Révision 2026-12-24** — sources : `pkg/clot/migrate/*.blood`, `pkg/clot.cli/*.blood`.
+**Revision 2026-12-24** — sources: `pkg/clot/migrate/*.blood`, `pkg/clot.cli/*.blood`.
 
-### 5.1 Source de vérité
+### 5.1 Source of truth
 
-Le **catalogue modèle** est construit à partir des `T.create_sql()` (chaînes générées au compile-time). Deux
-chemins produisent le même **`Catalog` canonique** (trié, sans espaces significatifs) :
+The **model catalog** is built from the `T.create_sql()` strings (generated at compile time). Two
+paths produce the same **canonical `Catalog`** (sorted, no significant whitespace):
 
-1. **`model_catalog_direct(tables)` / `catalog_from_ddl(tables)`** — parse des DDL spatter
-   (`pkg/clot/migrate/parse_sqlite_ddl.blood`), **sans base ni SQL exécuté**. C'est le **chemin par défaut** de
-   `clot.migrate.plan` et du CLI (`plan`, `generate`, `check`, `snapshot`).
-2. **`model_catalog(tables)`** — rejoue les `create_sql` dans une base SQLite `Memory`, puis introspecte
-   (`live_catalog`). C'est la **référence d'équivalence** des tests `parse_sqlite_ddl_tests` (parse ↔ replay,
-   64 schémas) ; utilisé aussi en benchmark (catalogue direct ≈ 170× plus rapide).
+1. **`model_catalog_direct(tables)` / `catalog_from_ddl(tables)`** — parses spatter DDL
+   (`pkg/clot/migrate/parse_sqlite_ddl.blood`), **with no database and no SQL executed**. This is the **default path** of
+   `clot.migrate.plan` and the CLI (`plan`, `generate`, `check`, `snapshot`).
+2. **`model_catalog(tables)`** — replays the `create_sql` in an in-memory SQLite `Memory` database, then introspects
+   (`live_catalog`). This is the **equivalence reference** of the `parse_sqlite_ddl_tests` tests (parse ↔ replay,
+   64 schemas); also used in benchmarks (direct catalog ≈ 170× faster).
 
 ```
 Catalog { tables: Vec<TableCat { name, columns: Vec<ColCat { name, sql_type, not_null, default_expr, pk, unique }>,
@@ -419,225 +419,225 @@ Catalog { tables: Vec<TableCat { name, columns: Vec<ColCat { name, sql_type, not
                                 indexes: Vec<IdxCat { name, unique, columns }> }> }
 ```
 
-`hash(catalog)` = SHA-256 du rendu canonique (`std.crypto.sha256`, déjà utilisé par `sql.migrate`).
-Le rendu est **stable entre architectures** : pas de HashMap dans le JSON, pas de flottants. Les types SQLite
-(`TEXT`, `INTEGER`…) sont canonisés (casse, `VARCHAR(n)` etc.).
+`hash(catalog)` = SHA-256 of the canonical rendering (`std.crypto.sha256`, already used by `sql.migrate`).
+The rendering is **stable across architectures**: no HashMap in the JSON, no floats. SQLite types
+(`TEXT`, `INTEGER`…) are canonicalized (case, `VARCHAR(n)` etc.).
 
-### 5.2 Catalogue cible (live)
+### 5.2 Target (live) catalog
 
-- **SQLite** : `live_catalog()` appelle `introspect_sqlite()` (`PRAGMA table_info`, `foreign_key_list`,
+- **SQLite**: `live_catalog()` calls `introspect_sqlite()` (`PRAGMA table_info`, `foreign_key_list`,
   `index_list`, `sqlite_master`).
-- **Rejeu** : pour `plan`/`generate`/`check` sans base vivante, les `migrations/*.sql` sont rejouées dans une base
-  SQLite `Memory` puis introspectées (`pkg/clot.cli/ctx.blood` : `replay_catalog`).
-- **PostgreSQL** : `live_catalog_pg()` (`information_schema`, `pg_indexes`, `current_schema()`), **dev-only**,
-  gated `PG_URL`, non audité ; pas de schéma shadow PG, pas de replay PG.
+- **Replay**: for `plan`/`generate`/`check` without a live database, the `migrations/*.sql` files are replayed in an
+  in-memory SQLite `Memory` database and then introspected (`pkg/clot.cli/ctx.blood`: `replay_catalog`).
+- **PostgreSQL**: `live_catalog_pg()` (`information_schema`, `pg_indexes`, `current_schema()`), **dev-only**,
+  gated by `PG_URL`, unaudited; no PG shadow schema, no PG replay.
 
-### 5.3 Diff (table vérité ci-dessus)
+### 5.3 Diff (truth table above)
 
-| État | Action |
+| State | Action |
 |---|---|
-| Table dans le modèle, absente du catalogue cible | `Step.destructive = false`, `CREATE TABLE` (DDL du modèle, dans l'ordre des dépendances FK) |
-| Colonne dans le modèle, absente | `ADD COLUMN` (nulable ou avec DEFAULT constant) → step non destructif ; sinon `Problem.NeedsRewrite` |
-| Colonne absente du modèle | **`Problem.MissingInDb`** (bloquant, jamais de DROP) |
-| Type / nullabilité / default / unique / FK / PK différent | **`Problem.<Kind>`** bloquant |
-| Index déclaré et absent | `CREATE [UNIQUE] INDEX` |
-| `clot.migrate.Rename { table, from, to }` explicite et `from` existe, `to` absent | `ALTER TABLE … RENAME COLUMN` marqué `destructive = true` (autorisé avec `--allow-destructive`) — l'attribut `renamed_from` n'est **pas** câblé |
-| Aucune différence | `Plan` vide |
+| Table in the model, absent from the target catalog | `Step.destructive = false`, `CREATE TABLE` (model DDL, in FK dependency order) |
+| Column in the model, absent | `ADD COLUMN` (nullable or with a constant DEFAULT) → non-destructive step; otherwise `Problem.NeedsRewrite` |
+| Column absent from the model | **`Problem.MissingInDb`** (blocking, never a DROP) |
+| Type / nullability / default / unique / FK / PK different | **`Problem.<Kind>`** blocking |
+| Index declared and absent | `CREATE [UNIQUE] INDEX` |
+| Explicit `clot.migrate.Rename { table, from, to }` and `from` exists, `to` absent | `ALTER TABLE … RENAME COLUMN` marked `destructive = true` (allowed with `--allow-destructive`) — the `renamed_from` attribute is **not** wired |
+| No difference | Empty `Plan` |
 
-Un seul `Problem` ⇒ `generate` n'écrit rien, exit 1 (les agents lisent le JSON). `plan` affiche les steps et les problèmes.
-Pas de `DROP`, pas de `ALTER COLUMN`, pas de reconstruction de table automatique (SQLite). La procédure documentée pour
-un changement destructif : écrire `migrations/NNNN_<name>.sql` à la main avec le bloc
-`-- clot: destructive (raison)` en tête, puis `clot migrate --allow-destructive`.
+A single `Problem` ⇒ `generate` writes nothing, exit 1 (agents read the JSON). `plan` displays the steps and the problems.
+No `DROP`, no `ALTER COLUMN`, no automatic table rebuild (SQLite). The documented procedure for
+a destructive change: write `migrations/NNNN_<name>.sql` by hand with the
+`-- clot: destructive (reason)` block at the top, then `clot migrate --allow-destructive`.
 
-### 5.4 Fichiers
+### 5.4 Files
 
-- `migrations/NNNN_name.sql` : `NNNN` zéro-paddé sur 4 chiffres, `name` `[a-z0-9_]+` ; jamais écrasé ;
-  version strictement croissante ; un fichier = un `clot.MigrationFile { version, name, up, destructive }`.
-- `migrations.gen.blood` (régénéré par `generate` et `migrate` après succès) :
+- `migrations/NNNN_name.sql`: `NNNN` zero-padded to 4 digits, `name` `[a-z0-9_]+`; never overwritten;
+  strictly increasing version; one file = one `clot.MigrationFile { version, name, up, destructive }`.
+- `migrations.gen.blood` (regenerated by `generate` and `migrate` after success):
   ```blood
   namespace app.migrations_gen
-  /// Généré par clot — ne pas éditer.
+  /// Generated by clot — do not edit.
   pub fn list() -> Vec<sql.Migration> {
       [sql.Migration { version: 1, name: "init", up: "CREATE TABLE …" }, …]
   }
   ```
-  Le runtime applique `sql.migrate(app.migrations_gen.list())?` sans accès disque (`caps: []`).
-- `schema.lock.json` (optionnel, écrit par `snapshot`) : `{ "dialect": "sqlite", "tables": [ … ], "hash": "…" }`
-  — diffable en PR et lisible par un agent sans DB.
+  The runtime applies `sql.migrate(app.migrations_gen.list())?` without disk access (`caps: []`).
+- `schema.lock.json` (optional, written by `snapshot`): `{ "dialect": "sqlite", "tables": [ … ], "hash": "…" }`
+  — diffable in a PR and readable by an agent without a DB.
 
 ### 5.5 Apply
 
-`sql.migrate([sql.Migration])` : ledger `schema_migrations(version, name, checksum)` SHA-256, une `tx_write` par
-migration, forward-only, `MigrationMismatch` sur édition. clot **ne réinvente pas le ledger** ; il ajoute :
-1. refus si un fichier contient un mot-clé destructif (`DROP`, `ALTER … RENAME`, `DELETE`, `TRUNCATE`) sans
-   `-- clot: destructive` en première ligne non vide ;
-2. refus s'il existe un `-- clot: destructive` sans `--allow-destructive` ;
-3. `migrate --dry-run` imprime `[sql.Migration]` en JSON et sort sans rien appliquer.
+`sql.migrate([sql.Migration])`: `schema_migrations(version, name, checksum)` SHA-256 ledger, one `tx_write` per
+migration, forward-only, `MigrationMismatch` on edit. clot **does not reinvent the ledger**; it adds:
+1. refusal if a file contains a destructive keyword (`DROP`, `ALTER … RENAME`, `DELETE`, `TRUNCATE`) without
+   `-- clot: destructive` on the first non-empty line;
+2. refusal if a `-- clot: destructive` exists without `--allow-destructive`;
+3. `migrate --dry-run` prints `[sql.Migration]` as JSON and exits without applying anything.
 
-### 5.6 CLI — contrat
+### 5.6 CLI — contract
 
-Le CLI est une **bibliothèque** (`pkg/clot.cli`, pas de binaire autonome) : `clot.cli.run(tables, argv) -> u8`
-appelée depuis le `main` de l'app. Usage (code de sortie : **0** ok, **1** bloqué/drift/problème, **2** usage/CLI) :
+The CLI is a **library** (`pkg/clot.cli`, no standalone binary): `clot.cli.run(tables, argv) -> u8`
+called from the app's `main`. Usage (exit code: **0** ok, **1** blocked/drift/problem, **2** usage/CLI):
 
-| Commande | Entrée | Sortie |
+| Command | Input | Output |
 |---|---|---|
-| `clot plan [--json] [--dir DIR] [--rename SPEC]...` | tables + replay migrations | SQL proposé ; `problems`; exit 1 si problèmes |
-| `clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...` | idem | `migrations/NNNN_NAME.sql` + `migrations.gen.blood`; jamais de fichier si problems |
-| `clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]` | `--db` défaut `app.db` SQLite | applique via `sql.migrate` |
-| `clot check [--db PATH] [--dir DIR] [--json]` | live vs replay vs modèle | exit 1 si drift ou migration en attente |
-| `clot verify [--dir DIR] [--json]` | fichiers uniquement | ordre, checksums, marqueurs ; exit 1 si violation |
-| `clot snapshot [--dir DIR]` | modèle + dialecte | `schema.lock.json` (canonique) |
-| `clot introspect --db PATH [--out FILE]` | base SQLite existante | scaffold Blood (`scaffold_sqlite`), stdout ou fichier |
-| `clot doctor` | env | toolchain, dialecte, chemins, état |
+| `clot plan [--json] [--dir DIR] [--rename SPEC]...` | tables + migration replay | Proposed SQL; `problems`; exit 1 if problems |
+| `clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...` | same | `migrations/NNNN_NAME.sql` + `migrations.gen.blood`; never a file if problems |
+| `clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]` | `--db` defaults to SQLite `app.db` | applies via `sql.migrate` |
+| `clot check [--db PATH] [--dir DIR] [--json]` | live vs replay vs model | exit 1 if drift or pending migration |
+| `clot verify [--dir DIR] [--json]` | files only | order, checksums, markers; exit 1 on violation |
+| `clot snapshot [--dir DIR]` | model + dialect | `schema.lock.json` (canonical) |
+| `clot introspect --db PATH [--out FILE]` | existing SQLite database | Blood scaffold (`scaffold_sqlite`), stdout or file |
+| `clot doctor` | env | toolchain, dialect, paths, state |
 
-`SPEC = <table>.<from>:<to>` (répétable) : `Rename` explicite → step destructif, accepté par `plan` et `generate`.
-Le CLI est **stateless** (pas de serveur, pas de cache), sortie JSON déterministe (`--json`) pour les agents.
+`SPEC = <table>.<from>:<to>` (repeatable): explicit `Rename` → destructive step, accepted by `plan` and `generate`.
+The CLI is **stateless** (no server, no cache), with deterministic JSON output (`--json`) for agents.
 
 ---
 
-## 6. Sûreté, concurrence, opérations
+## 6. Safety, concurrency, operations
 
-- **Transactions** : jamais de handle stocké. `sql.tx_write(|mut tx: sql.Tx| -> R { … })?` ; on compose avec les
-  variantes `*_in(tx, …)` qui encapsulent `provide { sql.InTx(tx.id()) }`. Nidification = savepoints `sql` ;
-  rollback automatique à la sortie d'erreur ; `sql.tx_retry_write(3, …)` pour `Busy`/`Timeout`.
-- **Concurrence optimiste** : `version: true` → CAS sur `save(row)` et `patch_at(id, expected, patch)`.
-  Un `patch` sans version reste possible et documenté comme « last-write-wins ».
-- **Timeouts / annulation** : `std.tasks.with_timeout` autour d'une closure tx ; aucune boucle interne, aucun
-  worker caché. Le pool PG a `PoolConfig` (acquire timeout, statement cache).
-- **Identifiants & injection** : spatter valide et quote chaque identifiant ; toutes les valeurs sont liées ;
-  aucun `sql.frag` sur entrée utilisateur. Doc de sécurité dans `docs/security.md`.
-- **Observabilité** : zéro dépendance dure — les requêtes clot sont des `spatter.*`/`sql.Query`, donc
-  `sql.SlowLog`, `sql.QueryBudget`, `sql.Recorder`, `sql.ReadOnly` s'appliquent. `clot.LogQueries`
-  (`pkg/clot/observe.blood`) est un layer `sql.Db` sans état qui émet un événement `clot.query`
-  (`kind`, `table`, `param_count` — jamais les valeurs). Les commandes CLI respectent `std.Log` et `--json`.
-- **Compatibilité** : pré-1.0 → tiers d'API (`stable`: entités, loaders, format migration, codes de sortie ;
-  `experimental`: `--json`, `doctor`, `snapshot`, `introspect`). Toute rupture = bump mineur + "migration
-  guide" + `clot verify` qui détecte le décalage de lock. Les attributs inconnus = erreur de compilation.
-- **Postgres** : entités/relations dialecte `"pg"` + introspection, **dev-only** jusqu'à l'audit crypto/TLS de
-  Blood (`sql.pg` hérite de la crypto non auditée). Le cœur prod v1.0 = SQLite.
+- **Transactions**: never a stored handle. `sql.tx_write(|mut tx: sql.Tx| -> R { … })?`; compose with the
+  `*_in(tx, …)` variants that wrap `provide { sql.InTx(tx.id()) }`. Nesting = `sql` savepoints;
+  automatic rollback on error exit; `sql.tx_retry_write(3, …)` for `Busy`/`Timeout`.
+- **Optimistic concurrency**: `version: true` → CAS on `save(row)` and `patch_at(id, expected, patch)`.
+  A `patch` without version remains possible and is documented as "last-write-wins".
+- **Timeouts / cancellation**: `std.tasks.with_timeout` around a tx closure; no internal loop, no
+  hidden worker. The PG pool has `PoolConfig` (acquire timeout, statement cache).
+- **Identifiers & injection**: spatter validates and quotes every identifier; all values are bound;
+  no `sql.frag` on user input. Security doc in `docs/security.md`.
+- **Observability**: zero hard dependency — clot queries are `spatter.*`/`sql.Query`, so
+  `sql.SlowLog`, `sql.QueryBudget`, `sql.Recorder`, `sql.ReadOnly` apply. `clot.LogQueries`
+  (`pkg/clot/observe.blood`) is a stateless `sql.Db` layer that emits a `clot.query` event
+  (`kind`, `table`, `param_count` — never the values). CLI commands honor `std.Log` and `--json`.
+- **Compatibility**: pre-1.0 → API tiers (`stable`: entities, loaders, migration format, exit codes;
+  `experimental`: `--json`, `doctor`, `snapshot`, `introspect`). Any breaking change = minor bump + "migration
+  guide" + `clot verify` detecting the lock mismatch. Unknown attributes = compilation error.
+- **Postgres**: `"pg"` dialect entities/relations + introspection, **dev-only** until the Blood crypto/TLS
+  audit (`sql.pg` inherits the unaudited crypto). The v1.0 production core = SQLite.
 
 ---
 
-## 7. Tests, propriétés, gates
+## 7. Tests, properties, gates
 
-Conventions Blood : `*_tests.blood` sibling ; `provide { std.sys.Clock.Fixed, sql.sqlite.Memory, … }`.
-État au 2026-12-24 : **167 tests** listés (`pkg/clot` 98, `pkg/clot.cli` 35, `pkg/clot.test` 5,
-`examples/blog` 7, `examples/inventory` 2, `bench` 1) ; la CI en exécute 165 (hors `examples/inventory`).
+Blood conventions: sibling `*_tests.blood`; `provide { std.sys.Clock.Fixed, sql.sqlite.Memory, … }`.
+Status as of 2026-12-24: **167 tests** listed (`pkg/clot` 98, `pkg/clot.cli` 35, `pkg/clot.test` 5,
+`examples/blog` 7, `examples/inventory` 2, `bench` 1); CI runs 165 of them (excluding `examples/inventory`).
 
-| Niveau | Contenu | Outil |
+| Level | Content | Tool |
 |---|---|---|
-| Unit | `clot.now_ms`, catalog hash, props du diff, parse DDL | `blood test -k` |
-| Équivalence catalogue | `parse_sqlite_ddl_tests` : `model_catalog_direct` ↔ `model_catalog` (replay) sur 64 schémas | `blood test` |
-| Intégration SQLite | CRUD + timestamps + version + soft-delete + pagination + upsert + loaders + `_in(tx)` | `sql.sqlite.Memory` |
-| Compte de requêtes | `provide { …, sql.QueryBudget(N) }` dans chaque test de loader/crud, `clot.test.assert_queries` | natif |
+| Unit | `clot.now_ms`, catalog hash, diff props, DDL parse | `blood test -k` |
+| Catalog equivalence | `parse_sqlite_ddl_tests`: `model_catalog_direct` ↔ `model_catalog` (replay) over 64 schemas | `blood test` |
+| SQLite integration | CRUD + timestamps + version + soft-delete + pagination + upsert + loaders + `_in(tx)` | `sql.sqlite.Memory` |
+| Query count | `provide { …, sql.QueryBudget(N) }` in every loader/crud test, `clot.test.assert_queries` | native |
 | Property (`verify`) | `P-diff`, `P-safety`, `P-create`, `P-catalog` (`migrate/pbt_tests`), `P-pagination`, `P-loader` (`pbt_tests`) | `verify.property(seed:, trials:)` |
-| Fuzz de convergence | `convergence_tests` : 24 seeds LCG, `diff → apply → canonical` ; pas de différentiel `sqlite3` (limite) | `blood test -k convergence` |
-| Refus compile-fail | `refusals/*` : 9 cas + 1 témoin positif | `sh tools/check_refusals.sh` |
-| Stress | 500 `create_in` en une tx, pagination 200/25, CAS, retry Busy | `concurrency_tests` |
-| Bench | CRUD, relations, catalogue, diff, `LogQueries` | `./bench/run.sh` → `docs/benchmarks.md` |
+| Convergence fuzz | `convergence_tests`: 24 LCG seeds, `diff → apply → canonical`; no `sqlite3` differential (limitation) | `blood test -k convergence` |
+| Compile-fail refusals | `refusals/*`: 9 cases + 1 positive control | `sh tools/check_refusals.sh` |
+| Stress | 500 `create_in` in one tx, 200/25 pagination, CAS, Busy retry | `concurrency_tests` |
+| Bench | CRUD, relations, catalog, diff, `LogQueries` | `./bench/run.sh` → `docs/benchmarks.md` |
 
-**Gates réels (source : `docs/contributing.md` §3)** :
+**Real gates (source: `docs/contributing.md` §3)**:
 
-- `G1` `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test` zéro finding — bloquant (CI job `blood`).
-- `G2` `blood test pkg/clot pkg/clot.cli pkg/clot.test` (+ `examples/blog bench`) vert — bloquant (CI).
-- `G3` goldens de migration (≥ 40 scénarios) byte-à-byte — **écart connu** : `fixtures/` ne contient que son
-  README ; la couverture passe par `migrate/diff_tests`, `files_tests`.
-- `G4` aucun `DROP`/`RENAME`/`TRUNCATE`/`DELETE` dans le SQL généré hors marqueur — bloquant (`diff_tests`,
+- `G1` `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test` zero findings — blocking (CI job `blood`).
+- `G2` `blood test pkg/clot pkg/clot.cli pkg/clot.test` (+ `examples/blog bench`) green — blocking (CI).
+- `G3` migration goldens (≥ 40 scenarios) byte-for-byte — **known gap**: `fixtures/` only contains its
+  README; coverage comes from `migrate/diff_tests`, `files_tests`.
+- `G4` no `DROP`/`RENAME`/`TRUNCATE`/`DELETE` in generated SQL outside a marker — blocking (`diff_tests`,
   `props_tests`, `cli_tests`, `verify`).
-- `G5` `rg "sql\.internal\." pkg/clot` = 0 — bloquant (revue / CI).
-- `G6` test `QueryBudget` par loader (1 req/relation, 2 pour M2M, 0 si `parents` vide) — bloquant.
-- `G7` propriétés `verify.property` vertes — job CI `pbt-fuzz`, **non bloquant** (`continue-on-error: true`).
-- `G8` exemples du README compilés en tests — `examples/blog`, `examples/inventory`, `bench`.
-- `G9` bench : diff 3 tables ≤ 10 ms ; 100 tables ≤ 40 ms — `./bench/run.sh` (hors CI).
-- `G10` toolchain `0.0.21` pinné dans `workspace.blood` — bloquant.
-- `docs` `sh tools/check_docs.sh` : motifs d'API périmés + chemins cités — vérification locale (WP-10.1).
+- `G5` `rg "sql\.internal\." pkg/clot` = 0 — blocking (review / CI).
+- `G6` `QueryBudget` test per loader (1 req/relation, 2 for M2M, 0 if `parents` empty) — blocking.
+- `G7` `verify.property` properties green — CI job `pbt-fuzz`, **non-blocking** (`continue-on-error: true`).
+- `G8` README examples compiled as tests — `examples/blog`, `examples/inventory`, `bench`.
+- `G9` bench: diff 3 tables ≤ 10 ms; 100 tables ≤ 40 ms — `./bench/run.sh` (outside CI).
+- `G10` toolchain `0.0.21` pinned in `workspace.blood` — blocking.
+- `docs` `sh tools/check_docs.sh`: stale API patterns + cited paths — local check (WP-10.1).
 
-**CI réelle** (`.github/workflows/ci.yml`) : job `blood` (`check`, `lint`, `test`), job `refusals`
-(`tools/check_refusals.sh`), job `pbt-fuzz` optionnel (`-k P-` puis `-k convergence`) ; `.github/workflows/clot.yml`
-exécute l'exemple `examples/ci` (`generate`, `verify`, `migrate`, `check`). Pas de PG live (test gated `PG_URL`,
-no-op sans serveur), pas de bench release.
-
----
-
-## 8. Benchmarks & budget de performance
-
-Mesures réelles, p50/p95, baselines et limites : [`docs/benchmarks.md`](benchmarks.md) (`./bench/run.sh`,
-SQLite Memory, Mac mini M4). Budgets cibles : `diff` 3 tables ≤ 10 ms, 100 tables ≤ 40 ms (release) ;
-`R.load(1000)` = 1 requête par relation (chunk 500) ; `catalogue direct` ≪ replay. Les nombres mesurés
-dépassent les budgets de la v0.3.0 (voir `docs/status.md` pour la ligne Bench).
+**Actual CI** (`.github/workflows/ci.yml`): job `blood` (`check`, `lint`, `test`), job `refusals`
+(`tools/check_refusals.sh`), optional `pbt-fuzz` job (`-k P-` then `-k convergence`); `.github/workflows/clot.yml`
+runs the `examples/ci` example (`generate`, `verify`, `migrate`, `check`). No live PG (test gated by `PG_URL`,
+no-op without a server), no release bench.
 
 ---
 
-## 9. DX agent
+## 8. Benchmarks & performance budget
 
-- `skills/clot/SKILL.md` : 9 sections copiables (entité, CRUD, migrations CLI, relations, transaction, test,
-  erreurs, changement destructif, concurrence CAS).
-- `docs/contracts.md` : toutes les signatures de la section 4 (source de vérité pour les agents).
-- Tous les messages d'erreur du deriver = `{ field, reason }` (format `std.meta.Refused`).
-- CLI `--json` : `{ "ok": bool, "steps": [...], "problems": [...], "exit": int }`.
-- Exemples : `examples/blog` (CRUD + relations + migrations + test), `examples/inventory` (version +
-  soft-delete + pagination), `examples/ci` (workflow GitHub Actions).
-- Déterminisme : `clot.now_ms` sous `Clock.Fixed` = 0 ; les goldens n'ont pas de timestamp.
+Real measurements, p50/p95, baselines and limits: [`docs/benchmarks.md`](benchmarks.md) (`./bench/run.sh`,
+SQLite Memory, Mac mini M4). Target budgets: `diff` 3 tables ≤ 10 ms, 100 tables ≤ 40 ms (release);
+`R.load(1000)` = 1 query per relation (chunk 500); direct catalog ≪ replay. The measured numbers
+beat the v0.3.0 budgets (see the Bench row in `docs/status.md`).
 
 ---
 
-## 10. Écosystème & coopération
+## 9. Agent DX
 
-- **spatter** : dépendance directe, version pinnée par tag, API utilisée = `TableMeta`, `Column`, `Expr`,
-  `Select`, `Insert`, `Update`, `Delete`, `Projection`, `Dialect`. Un PR upstream est ouvert pour toute
-  capacité manquante (ex. `Cols` typé pour `IN` list, curseur). Pas de fork.
-- **bloodborm** : ses idées sont reprises (diff par moteur, never-drop, codes de sortie, fuzz) ; en v1.1,
-  `clot migrate` peut accepter en entrée des tables `bloodborm.TableSpec` si son API se stabilise.
-- **sql ** : aucune modification requise ; toute brique utilisée est publique.
+- `skills/clot/SKILL.md`: 9 copy-paste sections (entity, CRUD, CLI migrations, relations, transaction, test,
+  errors, destructive change, CAS concurrency).
+- `docs/contracts.md`: all signatures from section 4 (source of truth for agents).
+- Every deriver error message = `{ field, reason }` (`std.meta.Refused` format).
+- CLI `--json`: `{ "ok": bool, "steps": [...], "problems": [...], "exit": int }`.
+- Examples: `examples/blog` (CRUD + relations + migrations + test), `examples/inventory` (version +
+  soft-delete + pagination), `examples/ci` (GitHub Actions workflow).
+- Determinism: `clot.now_ms` under `Clock.Fixed` = 0; goldens have no timestamp.
 
 ---
 
-## Annexe A — Décisions d'architecture (ADR)
+## 10. Ecosystem & cooperation
 
-1. **ADR-01 — Base = spatter (pas réimplémenté).** Un builder concurrent de spatter serait un doublon : spatter
-   compile sur 0.0.21, couvre 3 dialectes, gating compile-time. Coût du couplage : son API peut bouger →
-   rev pinnée dans `pkg/clot/package.blood` (et `package.lock`).
-2. **ADR-02 — Pas d'ActiveRecord.** Pas d'état mutable attaché aux structs, pas de `row.save()`. Les opérations
-   sont des fonctions sur `T` (`T.save(row)`, `T.patch(...)`) qui prennent des valeurs Blood.
-3. **ADR-03 — Relations en type compagnon (`@derive(clot.Relations)`).** Aucun champ virtuel dans le struct
-   d'entité (qui doit rester un `sql.Row` exact), aucun lazy. Le type cible vient du type du champ (et du champ
-   sentinelle `_parent`) ; `parent` est une chaîne résolue par le compiler (pas de lookup schéma).
-4. **ADR-04 — Migrations par parsing DDL + introspections croisées.** Révision 2026-12-24 : le catalogue modèle
-   est parsé depuis `create_sql` (`model_catalog_direct`, chemin par défaut, sans base), avec le replay SQLite
-   (`model_catalog`) comme référence d'équivalence ; catalogue cible = introspection (`live_catalog`) ou rejeu
-   des fichiers dans SQLite `Memory`. Pas de snapshot obligatoire ; `schema.lock.json` optionnel pour les revues
-   humaines CI.
-5. **ADR-05 — Ledger = `sql.migrate`.** Pas un ledger à nous : checksum SHA-256, ordre, `MigrationMismatch` déjà là.
-6. **ADR-06 — Pas de `DROP`/`RENAME` générés.** Un changement destructif est un `Problem` ; le développeur écrit
-   la migration, et le marqueur + flag rendent l'action explicite.
-7. **ADR-07 — `fails { sql.Error }` direct.** Aucun wrapper lossy : l'utilisateur garde `NotFound`,
-   `UniqueViolation`, `ForeignKeyViolation`, `Busy`, `Timeout`, `Decode`. `clot.Error` se limite à
-   `Conflict` (CAS) et `Usage` (fichiers/entrées invalides).
-8. **ADR-08 — Timestamps/version/soft-delete sont des opt-ins de derive** qui exigent des champs explicites dans
-   le struct (donc visibles dans le schéma, pas magiques). `soft_delete` est le derive séparé
-   `@derive(clot.SoftDelete)` pour que `alive/soft_delete/restore` n'existent pas sur les modèles sans soft delete.
-   `soft_delete` ne filtre jamais automatiquement.
-9. **ADR-09 — CLI = package séparé.** Contrainte bloodborm (deux `main` + sql.sqlite dans un package = bug generics).
-10. **ADR-10 — Pas de capability `clot.Db`.** L'effet est `sql.Db` (plus `std.sys.Clock` si timestamps), déjà
-    fourni par les adaptateurs. Un bundle `clot.Db = { sql.Db, std.sys.Clock }` dans le paquet est possible
-    (**ASSUMPTION** : l'export d'un `layer`/bundle n'est pas vérifié hors workspace) — fallback : documenter
+- **spatter**: direct dependency, version pinned by tag, API used = `TableMeta`, `Column`, `Expr`,
+  `Select`, `Insert`, `Update`, `Delete`, `Projection`, `Dialect`. An upstream PR is opened for any
+  missing capability (e.g. typed `Cols` for `IN` lists, cursor). No fork.
+- **bloodborm**: its ideas are adopted (engine diff, never-drop, exit codes, fuzz); in v1.1,
+  `clot migrate` may accept `bloodborm.TableSpec` tables as input if its API stabilizes.
+- **sql **: no modification required; every building block used is public.
+
+---
+
+## Annex A — Architecture decisions (ADRs)
+
+1. **ADR-01 — Foundation = spatter (not reimplemented).** A competing builder to spatter would be a duplicate: spatter
+   compiles on 0.0.21, covers 3 dialects, compile-time gating. Cost of coupling: its API may move →
+   rev pinned in `pkg/clot/package.blood` (and `package.lock`).
+2. **ADR-02 — No ActiveRecord.** No mutable state attached to structs, no `row.save()`. Operations
+   are functions on `T` (`T.save(row)`, `T.patch(...)`) that take Blood values.
+3. **ADR-03 — Relations as a companion type (`@derive(clot.Relations)`).** No virtual field in the entity
+   struct (which must stay an exact `sql.Row`), no lazy. The target type comes from the field's type (and the
+   `_parent` sentinel field); `parent` is a string resolved by the compiler (no schema lookup).
+4. **ADR-04 — Migrations via DDL parsing + cross-introspection.** Revision 2026-12-24: the model catalog
+   is parsed from `create_sql` (`model_catalog_direct`, default path, no database), with SQLite replay
+   (`model_catalog`) as the equivalence reference; target catalog = introspection (`live_catalog`) or replay
+   of the files in SQLite `Memory`. No mandatory snapshot; `schema.lock.json` optional for human/CI
+   reviews.
+5. **ADR-05 — Ledger = `sql.migrate`.** Not a ledger of our own: SHA-256 checksum, order, `MigrationMismatch` are already there.
+6. **ADR-06 — No generated `DROP`/`RENAME`.** A destructive change is a `Problem`; the developer writes
+   the migration, and the marker + flag make the action explicit.
+7. **ADR-07 — Direct `fails { sql.Error }`.** No lossy wrapper: the user keeps `NotFound`,
+   `UniqueViolation`, `ForeignKeyViolation`, `Busy`, `Timeout`, `Decode`. `clot.Error` is limited to
+   `Conflict` (CAS) and `Usage` (invalid files/inputs).
+8. **ADR-08 — Timestamps/version/soft-delete are derive opt-ins** that require explicit fields in
+   the struct (visible in the schema, not magic). `soft_delete` is the separate derive
+   `@derive(clot.SoftDelete)` so that `alive/soft_delete/restore` do not exist on models without soft delete.
+   `soft_delete` never filters automatically.
+9. **ADR-09 — CLI = separate package.** bloodborm constraint (two `main` + sql.sqlite in one package = generics bug).
+10. **ADR-10 — No `clot.Db` capability.** The effect is `sql.Db` (plus `std.sys.Clock` if timestamps), already
+    provided by the adapters. A `clot.Db = { sql.Db, std.sys.Clock }` bundle in the package is possible
+    (**ASSUMPTION**: exporting a `layer`/bundle has not been verified outside the workspace) — fallback: document
     `provide { std.sys.Clock.Live, sql.sqlite.Open("app.db") }`.
 
-## Annexe B — Risques ouverts
+## Annex B — Open risks
 
-| Risque | Mitigation |
+| Risk | Mitigation |
 |---|---|
-| API spatter mouvante (commit quotidien) | rev pinnée dans `pkg/clot/package.blood` + `package.lock`, mise à jour contrôlée |
-| `LIMIT` par parent non portable pour `has_many` | tri/limit CRUOR-side v1.0, `LATERAL`/fenêtres v1.1 |
-| `bsqlite` ne gère pas tous les DDL en introspection | catalog via `PRAGMA` supporté ; `model_catalog_direct` (parse DDL) contourne le replay |
-| `sql.pg` crypto non auditée | v1.0 prod = SQLite, PG dev-only flaggé partout |
-| dérive `has_many` + types génériques Blood | aucun générique dans le code émis (vérifié spatter) ; fallback fonction libre |
-| Refined types dans les colonnes | `sql.Row` les refuse (`meta_reject_refined`) → **NEEDS PKG CHANGE** ; v1 : newtype + `FromVal/ToVal` |
-| Payloads d'écriture `New`/`Patch` de spatter non nommables dans le code émis | résolu par les miroirs `T.ClotNew`/`T.ClotPatch` (WP-1.1) ; l'appel `.{ … }` reste inchangé |
+| Moving spatter API (daily commit) | rev pinned in `pkg/clot/package.blood` + `package.lock`, controlled updates |
+| Per-parent `LIMIT` for `has_many` not portable | CRUOR-side sort/limit in v1.0, `LATERAL`/windows in v1.1 |
+| `bsqlite` does not support every DDL in introspection | catalog via supported `PRAGMA`s; `model_catalog_direct` (DDL parse) bypasses replay |
+| `sql.pg` crypto not audited | v1.0 prod = SQLite, PG dev-only flagged everywhere |
+| `has_many` derive + Blood generic types | no generics in emitted code (spatter verified); fallback: free function |
+| Refined types in columns | `sql.Row` refuses them (`meta_reject_refined`) → **NEEDS PKG CHANGE**; v1: newtype + `FromVal/ToVal` |
+| spatter `New`/`Patch` write payloads not nameable in emitted code | solved by the `T.ClotNew`/`T.ClotPatch` mirrors (WP-1.1); the `.{ … }` call stays unchanged |
 
-## Annexe C — Sondes compilées (Blood 0.0.21, 24/12/2026)
+## Annex C — Compiled probes (Blood 0.0.21, 24/12/2026)
 
-`ws/app/main.blood` (compilé et exécuté avec succès : `ok: check`, `feed 1`) :
+`ws/app/main.blood` (compiled and executed successfully: `ok: check`, `feed 1`):
 
 ```blood
 @derive(spatter.sqlite.Table, Eq, Show)
@@ -648,7 +648,7 @@ pub struct User {
     pub name: str,
     @spatter.sqlite.Table(default_sql: "0") pub active: bool,
 }
-// INSERT typé + RETURNING, filtres typés, tx_write + provide { sql.InTx(tx.id()) }
+// Typed INSERT + RETURNING, typed filters, tx_write + provide { sql.InTx(tx.id()) }
 let u = spatter.insert(User.table()).values(.{ email: email.clone(), name: name.clone() }).returning_one()?
 sql.tx_write(|mut tx: sql.Tx| -> Post {
     let _ = tx.exec(sql"UPDATE posts SET title = ${"published"} WHERE id = ${post_id}")?
@@ -658,19 +658,19 @@ sql.tx_write(|mut tx: sql.Tx| -> Post {
 })?
 ```
 
-Faits confirmés par le compilateur :
-- `@derive(spatter.sqlite.Table)` + attributs `@spatter.sqlite.Table(name:, strict:, pk:, auto_increment:, unique:, default_sql:, references:, on_delete:)` ;
-- les attributs Blood résolvent un item (`@clot.Entity(...)` doit pointer sur un trait/item déclaré ;
-  les `AttrValue` = `Bool | Int | Str | Fn | Variant` → les noms de types se portent par le **type du champ**) ;
-- `provide { sql.InTx(tx.id()) } { … ? }` fonctionne à l'intérieur d'une closure `sql.tx_write` (propagation de `?`) ;
-- DDL exécuté via `sql.exec(User.create_table_sql(), [])` ; `Clock.Fixed` + `sql.sqlite.Memory` OK.
+Facts confirmed by the compiler:
+- `@derive(spatter.sqlite.Table)` + attributes `@spatter.sqlite.Table(name:, strict:, pk:, auto_increment:, unique:, default_sql:, references:, on_delete:)`;
+- Blood attributes resolve an item (`@clot.Entity(...)` must point to a declared trait/item;
+  `AttrValue` = `Bool | Int | Str | Fn | Variant` → type names are carried by the **field's type**);
+- `provide { sql.InTx(tx.id()) } { … ? }` works inside a `sql.tx_write` closure (`?` propagation);
+- DDL executed via `sql.exec(User.create_table_sql(), [])`; `Clock.Fixed` + `sql.sqlite.Memory` OK.
 
-## Annexe D — Repos & état de l'écosystème (24/12/2026)
+## Annex D — Repos & ecosystem status (24/12/2026)
 
-- `anomalyco/blood` @ `20743377` (0.0.21) : paquet `sql` (33 500 l.), docs, skills, paquet `verify`.
-- `rvcas/spatter` @ `b8f8e088` (3 ★, poussé le 23/12/2026) : 9 376 l. dans `src/`, compile sur 0.0.21 après `blood pkg update`.
-- `pabloprx/bloodborm` @ HEAD (2 ★) : 21 ms / 100 tables, 3 000 fuzz, `plan/generate/migrate/check`.
-- `neiii/awesome-blood` : aucun autre ORM/query builder Blood.
-- Concurrents : Diesel, SQLx, SeaORM, Rbatis, Prisma 7/8, Drizzle, Kysely, TypeORM, Ent, sqlc, GORM, Ecto,
-  Django ORM, Hibernate/JPA, EF Core (matrix et fiches détaillées dans `REPORT.md`).
-- Cleanup : clones supprimés après extraction ; gitignored hors `/tmp/blood-orm-research-20261224-v2`.
+- `anomalyco/blood` @ `20743377` (0.0.21): `sql` package (33,500 lines), docs, skills, `verify` package.
+- `rvcas/spatter` @ `b8f8e088` (3 ★, pushed 23/12/2026): 9,376 lines in `src/`, compiles on 0.0.21 after `blood pkg update`.
+- `pabloprx/bloodborm` @ HEAD (2 ★): 21 ms / 100 tables, 3,000 fuzz cases, `plan/generate/migrate/check`.
+- `neiii/awesome-blood`: no other Blood ORM/query builder.
+- Competitors: Diesel, SQLx, SeaORM, Rbatis, Prisma 7/8, Drizzle, Kysely, TypeORM, Ent, sqlc, GORM, Ecto,
+  Django ORM, Hibernate/JPA, EF Core (matrix and detailed notes in `REPORT.md`).
+- Cleanup: clones deleted after extraction; gitignored outside `/tmp/blood-orm-research-20261224-v2`.
