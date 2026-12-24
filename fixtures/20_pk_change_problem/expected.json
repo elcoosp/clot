@@ -1,0 +1,1 @@
+{"ok":false,"exit":1,"steps":[],"problems":[{"table":"t","column":"id","kind":"PrimaryKeyChanged","message":"different primary key"}]}

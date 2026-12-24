@@ -1,0 +1,2 @@
+steps: 1, problems: 0
+  step [safe] users: CREATE UNIQUE INDEX "uidx_users_name" ON "users" ("name")

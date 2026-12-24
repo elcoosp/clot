@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE)","destructive":false,"table":"users"}],"problems":[]}

@@ -1,0 +1,1 @@
+{"ok":false,"exit":1,"steps":[{"sql":"ALTER TABLE \"users\" ADD COLUMN \"full_name\" TEXT","destructive":false,"table":"users"}],"problems":[{"table":"users","column":"name","kind":"MissingInDb","message":"column absent from the model (never a DROP)"}]}

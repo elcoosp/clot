@@ -1,0 +1,2 @@
+steps: 1, problems: 0
+  step [safe] logs: CREATE TABLE logs (id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL)

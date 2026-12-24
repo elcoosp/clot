@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"ALTER TABLE \"users\" RENAME COLUMN \"name\" TO \"full_name\"","destructive":true,"table":"users"}],"problems":[]}

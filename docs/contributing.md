@@ -66,7 +66,7 @@ blood test pkg/clot -k "<pattern>"        # targeted iteration on a test name
 |---|---|---|
 | G1 | `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` zero findings | CI job `check` |
 | G2 | `blood test` green on `pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (+ `bench`) | CI jobs `test` and `bench` |
-| G3 | Migration goldens (≥ 40 scenarios) byte-for-byte identical | `fixtures/` (currently README only) + `migrate/diff_tests`, `files_tests` — known gap: byte-for-byte goldens are not yet materialized in `fixtures/` |
+| G3 | Migration goldens (≥ 40 scenarios) byte-for-byte identical | `fixtures/` (50 scenarios) + `pkg/clot.cli/fixtures_tests.blood` (`sh fixtures/regen.sh` regenerates) + `migrate/diff_tests`, `files_tests` |
 | G4 | No `DROP`/`RENAME`/`TRUNCATE`/`DELETE` in generated SQL outside the marker | `migrate/diff_tests`, `props_tests`, `cli_tests`, `verify` |
 | G5 | `rg "sql\.internal\." pkg/clot` = 0 | review / CI |
 | G6 | One `QueryBudget` test per loader (1 req/relation, 2 for M2M, 0 if `parents` empty) | `derive/relations_tests`, `pbt_tests` |

@@ -1,0 +1,5 @@
+steps: 0, problems: 2
+  problem users.code NeedsRewrite: NOT NULL column without DEFAULT: manual rewrite required
+  problem users.legacy MissingInDb: column absent from the model (never a DROP)
+  note: rename users.name -> full_name (destructive)
+  note: blocking problems: destructive steps are withheld

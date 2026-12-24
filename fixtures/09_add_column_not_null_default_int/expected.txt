@@ -1,0 +1,2 @@
+steps: 1, problems: 0
+  step [safe] metrics: ALTER TABLE "metrics" ADD COLUMN "hits" INTEGER NOT NULL DEFAULT 0

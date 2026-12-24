@@ -1,0 +1,2 @@
+users|idx_a|0|name
+users|idx_b|0|name

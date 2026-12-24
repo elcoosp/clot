@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"ALTER TABLE \"metrics\" ADD COLUMN \"hits\" INTEGER NOT NULL DEFAULT 0","destructive":false,"table":"metrics"}],"problems":[]}

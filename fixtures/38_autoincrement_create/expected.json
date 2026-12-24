@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"CREATE TABLE logs (id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL)","destructive":false,"table":"logs"}],"problems":[]}

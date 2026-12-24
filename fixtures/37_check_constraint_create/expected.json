@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"CREATE TABLE products (id INTEGER PRIMARY KEY, price INTEGER NOT NULL CHECK (price >= 0), qty INTEGER NOT NULL CHECK (qty >= 0))","destructive":false,"table":"products"}],"problems":[]}

@@ -1,0 +1,2 @@
+steps: 1, problems: 0
+  step [safe] memberships: CREATE TABLE memberships (user_id INTEGER NOT NULL, org_id INTEGER NOT NULL, PRIMARY KEY (user_id, org_id))

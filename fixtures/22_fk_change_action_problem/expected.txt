@@ -1,0 +1,4 @@
+steps: 0, problems: 2
+  problem posts.author_id ForeignKeyChanged: foreign key absent from the target database
+  problem posts.author_id ForeignKeyChanged: foreign key absent from the model
+  note: blocking problems: destructive steps are withheld

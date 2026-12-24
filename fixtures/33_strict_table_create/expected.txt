@@ -1,0 +1,2 @@
+steps: 1, problems: 0
+  step [safe] kv: CREATE TABLE kv (k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (k)) STRICT

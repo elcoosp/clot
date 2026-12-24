@@ -540,8 +540,9 @@ Status as of 2026-12-24: **167 tests** listed (`pkg/clot` 98, `pkg/clot.cli` 35,
 
 - `G1` `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test` zero findings — blocking (CI job `blood`).
 - `G2` `blood test pkg/clot pkg/clot.cli pkg/clot.test` (+ `examples/blog bench`) green — blocking (CI).
-- `G3` migration goldens (≥ 40 scenarios) byte-for-byte — **known gap**: `fixtures/` only contains its
-  README; coverage comes from `migrate/diff_tests`, `files_tests`.
+- `G3` migration goldens (≥ 40 scenarios) byte-for-byte — `fixtures/*` (50 scenarios, exact
+  `text_plan`/`json_report` goldens) asserted by `pkg/clot.cli/fixtures_tests.blood`
+  (`sh fixtures/regen.sh` regenerates); plus `migrate/diff_tests`, `files_tests`.
 - `G4` no `DROP`/`RENAME`/`TRUNCATE`/`DELETE` in generated SQL outside a marker — blocking (`diff_tests`,
   `props_tests`, `cli_tests`, `verify`).
 - `G5` `rg "sql\.internal\." pkg/clot` = 0 — blocking (review / CI).

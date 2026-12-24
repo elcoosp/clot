@@ -1,0 +1,2 @@
+steps: 1, problems: 0
+  step [safe] tags: CREATE TABLE tags (id INTEGER PRIMARY KEY, label TEXT NOT NULL)

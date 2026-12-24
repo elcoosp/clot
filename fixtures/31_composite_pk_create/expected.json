@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"CREATE TABLE memberships (user_id INTEGER NOT NULL, org_id INTEGER NOT NULL, PRIMARY KEY (user_id, org_id))","destructive":false,"table":"memberships"}],"problems":[]}

@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"CREATE TABLE orgs (id INTEGER PRIMARY KEY, name TEXT NOT NULL)","destructive":false,"table":"orgs"},{"sql":"CREATE TABLE users (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id))","destructive":false,"table":"users"}],"problems":[]}

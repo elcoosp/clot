@@ -1,0 +1,6 @@
+steps: 3, problems: 1
+  step [safe] orgs: CREATE TABLE orgs (id INTEGER PRIMARY KEY, title TEXT NOT NULL)
+  step [safe] users: ALTER TABLE "users" ADD COLUMN "nick" TEXT
+  step [safe] users: CREATE INDEX "idx_users_nick" ON "users" ("nick")
+  problem users.legacy MissingInDb: column absent from the model (never a DROP)
+  note: blocking problems: destructive steps are withheld

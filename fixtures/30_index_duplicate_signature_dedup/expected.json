@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"CREATE INDEX \"idx_a\" ON \"users\" (\"name\")","destructive":false,"table":"users"}],"problems":[]}

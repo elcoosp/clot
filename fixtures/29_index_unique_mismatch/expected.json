@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"CREATE UNIQUE INDEX \"uidx_users_name\" ON \"users\" (\"name\")","destructive":false,"table":"users"}],"problems":[]}

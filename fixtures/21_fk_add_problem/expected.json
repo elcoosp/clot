@@ -1,0 +1,1 @@
+{"ok":false,"exit":1,"steps":[],"problems":[{"table":"posts","column":"author_id","kind":"ForeignKeyChanged","message":"foreign key absent from the target database"}]}

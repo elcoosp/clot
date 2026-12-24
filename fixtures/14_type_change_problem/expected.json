@@ -1,0 +1,1 @@
+{"ok":false,"exit":1,"steps":[],"problems":[{"table":"users","column":"age","kind":"TypeChanged","message":"different type: model TEXT, target INTEGER"}]}

@@ -1,0 +1,4 @@
+steps: 3, problems: 0
+  step [safe] c: CREATE TABLE c (id INTEGER PRIMARY KEY)
+  step [safe] b: CREATE TABLE b (id INTEGER PRIMARY KEY, c_id INTEGER REFERENCES c(id))
+  step [safe] a: CREATE TABLE a (id INTEGER PRIMARY KEY, b_id INTEGER REFERENCES b(id))

@@ -1,0 +1,1 @@
+CREATE TABLE products (id INTEGER PRIMARY KEY, price INTEGER NOT NULL CHECK (price >= 0), qty INTEGER NOT NULL CHECK (qty >= 0))

@@ -1,0 +1,1 @@
+users|idx_users_nick|0|nick

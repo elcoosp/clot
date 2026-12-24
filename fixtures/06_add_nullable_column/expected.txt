@@ -1,0 +1,2 @@
+steps: 1, problems: 0
+  step [safe] users: ALTER TABLE "users" ADD COLUMN "nickname" TEXT

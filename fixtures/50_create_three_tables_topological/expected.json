@@ -1,0 +1,1 @@
+{"ok":true,"exit":0,"steps":[{"sql":"CREATE TABLE c (id INTEGER PRIMARY KEY)","destructive":false,"table":"c"},{"sql":"CREATE TABLE b (id INTEGER PRIMARY KEY, c_id INTEGER REFERENCES c(id))","destructive":false,"table":"b"},{"sql":"CREATE TABLE a (id INTEGER PRIMARY KEY, b_id INTEGER REFERENCES b(id))","destructive":false,"table":"a"}],"problems":[]}

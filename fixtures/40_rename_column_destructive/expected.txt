@@ -1,0 +1,3 @@
+steps: 1, problems: 0
+  step [destructive] users: ALTER TABLE "users" RENAME COLUMN "name" TO "full_name"
+  note: rename users.name -> full_name (destructive)

@@ -1,0 +1,4 @@
+steps: 1, problems: 1
+  step [safe] users: ALTER TABLE "users" ADD COLUMN "full_name" TEXT
+  problem users.name MissingInDb: column absent from the model (never a DROP)
+  note: blocking problems: destructive steps are withheld

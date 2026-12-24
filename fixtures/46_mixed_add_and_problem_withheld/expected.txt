@@ -1,0 +1,5 @@
+steps: 1, problems: 2
+  step [safe] users: ALTER TABLE "users" ADD COLUMN "nick" TEXT
+  problem users.code NeedsRewrite: NOT NULL column without DEFAULT: manual rewrite required
+  problem users.legacy MissingInDb: column absent from the model (never a DROP)
+  note: blocking problems: destructive steps are withheld
