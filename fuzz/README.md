@@ -16,17 +16,32 @@ Options : `--cases N` (défaut 200), `--seed S` (défaut 1). Sortie 1 si un éch
 
 Pour chaque cas, un schéma SQLite aléatoire (1 à 4 tables `t0..tN`) avec :
 
-- clés primaires : `INTEGER PRIMARY KEY`, `AUTOINCREMENT`, `TEXT PRIMARY KEY`, ou composite
-  `PRIMARY KEY (a, b)` ;
-- colonnes `INTEGER` / `TEXT` / `REAL` / `BLOB` avec `NOT NULL`, `DEFAULT` littéral
-  (`0`, `-5`, `'x'`, `'a b'`, `''`, `'it''s'`, `1.5`, `-2.25`, `x'00'`, `x'abcd'`), `UNIQUE` ;
-- clés étrangères vers une table précédente (`REFERENCES t(id)` avec ou sans colonne cible,
+- clés primaires : `INTEGER PRIMARY KEY`, `INTEGER PRIMARY KEY AUTOINCREMENT`,
+  `TEXT PRIMARY KEY`, ou composite `PRIMARY KEY (a, b)` ;
+- colonnes `INTEGER` / `TEXT` / `REAL` / `BLOB` / `NUMERIC` (ce dernier et `TRUE`/`FALSE`
+  pour les défauts boolean, représentés par `INTEGER` comme chez spatter) avec `NOT NULL`,
+  `UNIQUE`, la combinaison `NOT NULL UNIQUE`, et `DEFAULT` littéral (`0`, `1`, `-5`,
+  `TRUE`, `FALSE`, `NULL`, `'x'`, `'a b'`, `''`, `'it''s'`, `'NULL'`, `1.5`, `-2.25`,
+  `x'00'`, `x'abcd'`) ;
+- `STRICT` (25 % des tables, types limités à `INTEGER`/`TEXT`/`REAL`/`BLOB`) et
+  `WITHOUT ROWID` (20 %, clé primaire obligatoire, jamais avec `AUTOINCREMENT`), seuls ou
+  combinés (`WITHOUT ROWID, STRICT`) ;
+- `CHECK` de colonne et de table, avec ou sans nom `CONSTRAINT` ;
+- clés étrangères vers une table précédente (`REFERENCES t (id)` avec colonne cible explicite,
   `ON DELETE` / `ON UPDATE` parmi `NO ACTION`, `CASCADE`, `SET NULL`, `RESTRICT`) ;
-- contraintes de table `UNIQUE(c0)` / `UNIQUE(c0, c1)` (parfois).
+- contraintes de table `UNIQUE(c0)` / `UNIQUE(c0, c1)`, avec ou sans nom `CONSTRAINT`.
+
+Les DDL suivent exactement les formes que `spatter.sqlite.create_table_sql` sait émettre :
+`CREATE TABLE IF NOT EXISTS`, identifiants quotés, ordre des contraintes de colonne
+(`PRIMARY KEY`, `NOT NULL`, `UNIQUE`, `DEFAULT`, `REFERENCES`, `CHECK`), puis
+`PRIMARY KEY`/`UNIQUE`/`CHECK` de table et suffixe `WITHOUT ROWID, STRICT`. Ne sont donc pas
+générés : `GENERATED`, `REFERENCES` sans colonne cible, `FOREIGN KEY` de table,`COLLATE`,
+ni `NUMERIC` dans une table `STRICT` (refusé par SQLite).
 
 Puis 1 à 3 évolutions aléatoires (cible = vivant + évolutions) :
 
-- ajout de colonne (`nullable`, `DEFAULT`, ou `NOT NULL DEFAULT`) ;
+- ajout de colonne (`nullable`, `DEFAULT`, ou `NOT NULL DEFAULT`, types compatibles
+  `STRICT`) ;
 - ajout de table ;
 - suppression de colonne ;
 - changement de type ;
@@ -61,28 +76,48 @@ table/column/kind/message).
 
 ### Résultats observés
 
-Mac mini, macOS arm64, Blood 0.0.21, Python 3.9.6 / SQLite 3.51.0 (2026-12-24) :
+Mac mini, macOS arm64, Blood 0.0.21, Python 3.9.6 / SQLite 3.51.0 (2026-12-24, WP-11.3) :
 
 ```text
-$ python3 fuzz/differential.py --cases 1000 --seed 1
-cas: 1000 (seed 1) en 6.81s
+$ python3 fuzz/differential.py --cases 500 --seed 1
+cas: 500 (seed 1) en 2.81s
 catalog_from_ddl(cible) != sqlite3: 0
 introspect_sqlite(vivant) != sqlite3: 0
-plans sans problem: 347 (appliqués), bloquants: 653, steps: 837
+plans sans problem: 148 (appliqués), bloquants: 352, steps: 391
+échecs: 0
+ok
+
+$ python3 fuzz/differential.py --cases 2000 --seed 1
+cas: 2000 (seed 1) en 5.08s
+catalog_from_ddl(cible) != sqlite3: 0
+introspect_sqlite(vivant) != sqlite3: 0
+plans sans problem: 574 (appliqués), bloquants: 1426, steps: 1587
 échecs: 0
 ok
 ```
 
-Autres passes : seeds 2 et 3 (1 000 cas chacune) → 0 échec ; seed 42, 5 000 cas →
-1 553 plans appliqués, 3 447 bloquants, 0 échec (~24 s).
+Autres passes : seeds 2 et 3 (2 000 cas chacune) → 0 échec ; seed 42, 5 000 cas →
+1 532 plans appliqués, 3 468 bloquants, 3 983 steps, 0 échec (~15 s).
+
+La première passe étendue (500 cas, seed 1) a révélé une divergence réelle : pour une table
+`WITHOUT ROWID` dont la clé primaire est une seule colonne `INTEGER`, SQLite numérote
+l'index de la clé primaire après les index `UNIQUE` (`sqlite_autoindex_t_2` quand un
+`UNIQUE` existe, `_3` avec deux `UNIQUE`), sauf si un `UNIQUE` porte sur la même colonne
+(il est alors dédoublonné). `catalog_from_ddl` attribuait `_1` à la clé primaire. Corrigé
+dans `ddl_finish_table` et couvert par le test Blood
+`parse_ddl: WITHOUT ROWID cle INTEGER PK numerote son index apres les UNIQUE`.
 
 ### Limites
 
 - Les évolutions sont un sous-ensemble volontairement restreint (pas de `RENAME`, pas de
   changement de FK, pas de table supprimée, pas de données) ; le fuzz cible le chemin
   `diff → apply → catalogue`, pas les migrations de données.
-- Aucun `WITHOUT ROWID` / `STRICT` / `CHECK` / `GENERATED` / défaut entre parenthèses dans les
-  schémas générés.
+- Pas de `GENERATED` (non productible par spatter), ni `REFERENCES` sans colonne cible,
+  `FOREIGN KEY` de table ou `COLLATE` dans les schémas générés (alignés sur spatter).
+- `CHECK` n'apparaît pas dans le `Catalog` : le fuzz vérifie que son parsing ne perturbe pas
+  le reste du DDL, pas une équivalence sémantique de la contrainte. `STRICT`/`WITHOUT ROWID`
+  ne sont comparés qu'à travers leurs effets d'introspection (`not_null` implicite, index
+  `pk`), pas comme attributs de table.
 - Quand clot bloque, le harnais vérifie la réalité de chaque problème mais n'exécute pas de
   réécriture manuelle.
 - Dépend de la toolchain Blood (test compilé à la première invocation, ~25 s à froid).

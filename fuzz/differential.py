@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Fuzz différentiel clot (catalog_from_ddl + diff) contre sqlite3 (module stdlib).
 
-Génère des schémas SQLite aléatoires (types, NOT NULL, DEFAULT, PK, UNIQUE, FK) et des
-évolutions (ajout de colonne, ajout de table, suppression de colonne, changement de type,
-ajout d'UNIQUE), fait calculer par une sonde Blood (`pkg/clot/migrate/differential_probe_tests.blood`)
-le catalogue direct et le plan `diff`, puis compare à la vérité de sqlite3.
+Génère des schémas SQLite aléatoires (types variés, STRICT, WITHOUT ROWID, CHECK,
+NOT NULL/UNIQUE combinés, DEFAULT numériques/textes/boolean/NULL, PK simples ou composites,
+AUTOINCREMENT, FK) et des évolutions (ajout de colonne, ajout de table, suppression de colonne,
+changement de type, ajout d'UNIQUE), fait calculer par une sonde Blood
+(`pkg/clot/migrate/differential_probe_tests.blood`) le catalogue direct et le plan `diff`,
+puis compare à la vérité de sqlite3. Les DDL générés suivent les formes que
+`spatter.sqlite.create_table_sql` sait émettre (pas de GENERATED, pas de REFERENCES sans
+colonne cible, pas de FOREIGN KEY de table).
 
 Usage : python3 fuzz/differential.py [--cases N] [--seed S]
 """
@@ -22,19 +26,29 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-TYPES = ["INTEGER", "TEXT", "REAL", "BLOB"]
+TYPES = ["INTEGER", "TEXT", "REAL", "BLOB", "NUMERIC"]
+# STRICT n'accepte que INT/INTEGER/REAL/TEXT/BLOB/ANY (spatter n'expose pas ANY).
+STRICT_TYPES = ["INTEGER", "TEXT", "REAL", "BLOB"]
 DEFAULTS = {
-    "INTEGER": ["0", "1", "-5"],
-    "TEXT": ["'x'", "'a b'", "''", "'it''s'"],
-    "REAL": ["0", "1.5", "-2.25"],
-    "BLOB": ["x'00'", "x'abcd'"],
+    "INTEGER": ["0", "1", "-5", "NULL", "TRUE", "FALSE"],
+    "TEXT": ["'x'", "'a b'", "''", "'it''s'", "NULL", "'NULL'"],
+    "REAL": ["0", "1.5", "-2.25", "NULL"],
+    "BLOB": ["x'00'", "x'abcd'", "NULL"],
+    "NUMERIC": ["0", "1.5", "-5", "NULL"],
+}
+CHECK_EXPR = {
+    "INTEGER": '"{col}" >= 0',
+    "TEXT": '"{col}" <> \'\'',
+    "REAL": '"{col}" >= 0',
+    "BLOB": '"{col}" IS NOT NULL',
+    "NUMERIC": '"{col}" >= 0',
 }
 ACTIONS = ["NO ACTION", "CASCADE", "SET NULL", "RESTRICT"]
 
 
 class Col:
     def __init__(self, name, typ, pk=False, autoinc=False, not_null=False,
-                 default=None, unique=False, fk=None):
+                 default=None, unique=False, fk=None, check=None):
         self.name = name
         self.type = typ
         self.pk = pk
@@ -43,14 +57,19 @@ class Col:
         self.default = default
         self.unique = unique
         self.fk = fk  # dict or None
+        self.check = check  # expression SQL or None
 
 
 class Tbl:
-    def __init__(self, name, cols, composite_pk=False, uniques=None):
+    def __init__(self, name, cols, composite_pk=False, uniques=None, strict=False,
+                 without_rowid=False, checks=None):
         self.name = name
         self.cols = cols
         self.composite_pk = composite_pk
-        self.uniques = uniques or []  # table-level UNIQUE(tuple of col names)
+        self.uniques = uniques or []  # (nom ou None, tuple de colonnes)
+        self.strict = strict
+        self.without_rowid = without_rowid
+        self.checks = checks or []  # (nom ou None, expression SQL)
 
 
 class Schema:
@@ -63,8 +82,9 @@ class Schema:
             cols = []
             for c in t.cols:
                 cols.append(Col(c.name, c.type, c.pk, c.autoinc, c.not_null, c.default,
-                                c.unique, dict(c.fk) if c.fk else None))
-            out.append(Tbl(t.name, cols, t.composite_pk, list(t.uniques)))
+                                c.unique, dict(c.fk) if c.fk else None, c.check))
+            out.append(Tbl(t.name, cols, t.composite_pk, list(t.uniques), t.strict,
+                           t.without_rowid, list(t.checks)))
         return Schema(out)
 
     def find(self, name):
@@ -86,35 +106,46 @@ def quote_ident(s):
 
 
 def ddl_table(t):
+    # Ordre et formes alignés sur spatter.sqlite.create_table_sql.
     parts = []
     for c in t.cols:
         seg = f"{quote_ident(c.name)} {c.type}"
-        if c.not_null:
-            seg += " NOT NULL"
-        if c.default is not None:
-            seg += f" DEFAULT {c.default}"
         if c.pk and not t.composite_pk:
             seg += " PRIMARY KEY"
             if c.autoinc:
                 seg += " AUTOINCREMENT"
+        if c.not_null and not (c.pk and not t.composite_pk):
+            seg += " NOT NULL"
         if c.unique:
             seg += " UNIQUE"
+        if c.default is not None:
+            seg += f" DEFAULT {c.default}"
         if c.fk:
-            if c.fk["to_col"] is None:
-                seg += f" REFERENCES {quote_ident(c.fk['to_table'])}"
-            else:
-                seg += f" REFERENCES {quote_ident(c.fk['to_table'])} ({quote_ident(c.fk['to_col'])})"
+            seg += f" REFERENCES {quote_ident(c.fk['to_table'])} ({quote_ident(c.fk['to_col'])})"
             if c.fk["on_delete"] != "NO ACTION":
                 seg += f" ON DELETE {c.fk['on_delete']}"
             if c.fk["on_update"] != "NO ACTION":
                 seg += f" ON UPDATE {c.fk['on_update']}"
+        if c.check is not None:
+            seg += f" CHECK ({c.check})"
         parts.append(seg)
     if t.composite_pk:
         pks = [c.name for c in t.cols if c.pk]
         parts.append("PRIMARY KEY (" + ", ".join(quote_ident(n) for n in pks) + ")")
-    for u in t.uniques:
-        parts.append("UNIQUE (" + ", ".join(quote_ident(n) for n in u) + ")")
-    return f"CREATE TABLE {quote_ident(t.name)} ({', '.join(parts)})"
+    for name, cols in t.uniques:
+        prefix = f"CONSTRAINT {quote_ident(name)} " if name else ""
+        parts.append(prefix + "UNIQUE (" + ", ".join(quote_ident(n) for n in cols) + ")")
+    for name, expr in t.checks:
+        prefix = f"CONSTRAINT {quote_ident(name)} " if name else ""
+        parts.append(prefix + f"CHECK ({expr})")
+    out = f"CREATE TABLE IF NOT EXISTS {quote_ident(t.name)} ({', '.join(parts)})"
+    if t.without_rowid and t.strict:
+        out += " WITHOUT ROWID, STRICT"
+    elif t.without_rowid:
+        out += " WITHOUT ROWID"
+    elif t.strict:
+        out += " STRICT"
+    return out
 
 
 def ddl_schema(schema):
@@ -126,11 +157,9 @@ def pick_fk(rng, schema, parent_names, self_nullable):
         return None
     parent = rng.choice(parent_names)
     pcol = schema.pk_col(parent)
-    pt = schema.find(parent)
-    omit = (not pt.composite_pk) and rng.random() < 0.2
     return {
         "to_table": parent,
-        "to_col": None if omit else pcol.name,
+        "to_col": pcol.name,
         "on_delete": rng.choice(ACTIONS),
         "on_update": rng.choice(ACTIONS),
         "_ref_type": pcol.type,
@@ -139,6 +168,10 @@ def pick_fk(rng, schema, parent_names, self_nullable):
 
 def make_table(rng, name, schema, parent_names, n_extra=None):
     mode = rng.choice(["int", "int", "int", "auto", "text", "composite"])
+    strict = rng.random() < 0.25
+    without_rowid = rng.random() < 0.20
+    if mode == "auto" and without_rowid:
+        without_rowid = False
     cols = []
     composite = False
     if mode == "int":
@@ -155,9 +188,9 @@ def make_table(rng, name, schema, parent_names, n_extra=None):
         n_extra = rng.randint(0, 3)
     for i in range(n_extra):
         cname = f"c{i}"
-        typ = rng.choice(TYPES)
+        typ = rng.choice(STRICT_TYPES if strict else TYPES)
         c = Col(cname, typ)
-        kind = rng.randint(0, 7)
+        kind = rng.randint(0, 10)
         if kind == 1:
             c.not_null = True
         elif kind == 2:
@@ -178,6 +211,15 @@ def make_table(rng, name, schema, parent_names, n_extra=None):
                 c.fk = fk
                 if kind == 7:
                     c.not_null = True
+        elif kind == 8:
+            c.check = CHECK_EXPR[typ].format(col=cname)
+        elif kind == 9:
+            c.not_null = True
+            c.unique = True
+            c.default = rng.choice(DEFAULTS[typ])
+        elif kind == 10:
+            c.unique = True
+            c.default = rng.choice(DEFAULTS[typ])
         cols.append(c)
     uniques = []
     non_pk = [c for c in cols if not c.pk]
@@ -187,8 +229,14 @@ def make_table(rng, name, schema, parent_names, n_extra=None):
         sel = tuple(sorted(rng.sample(names, k)))
         # pas de doublon avec un UNIQUE mono-colonne déjà présent
         if not (len(sel) == 1 and any(c.unique and c.name == sel[0] for c in cols)):
-            uniques.append(sel)
-    return Tbl(name, cols, composite, uniques)
+            uname = f"uq_{name}" if rng.random() < 0.3 else None
+            uniques.append((uname, sel))
+    checks = []
+    if len(non_pk) >= 2 and rng.random() < 0.20:
+        pair = rng.sample([c.name for c in non_pk], 2)
+        cname = f"ck_{name}" if rng.random() < 0.3 else None
+        checks.append((cname, f'"{pair[0]}" <> "{pair[1]}"'))
+    return Tbl(name, cols, composite, uniques, strict, without_rowid, checks)
 
 
 def gen_schema(rng):
@@ -211,7 +259,7 @@ def new_col_name(tbl, prefix="n"):
 
 def ev_add_column(rng, schema):
     t = rng.choice(schema.tables)
-    typ = rng.choice(TYPES)
+    typ = rng.choice(STRICT_TYPES if t.strict else TYPES)
     c = Col(new_col_name(t), typ)
     kind = rng.randint(0, 2)
     if kind == 1:
@@ -240,7 +288,9 @@ def ev_drop_column(rng, schema):
         return False
     t, c = rng.choice(cands)
     t.cols = [x for x in t.cols if x.name != c.name]
-    t.uniques = [u for u in t.uniques if c.name not in u]
+    t.uniques = [u for u in t.uniques if c.name not in u[1]]
+    ref = f'"{c.name}"'
+    t.checks = [ck for ck in t.checks if ref not in ck[1]]
     return True
 
 
@@ -249,7 +299,10 @@ def ev_change_type(rng, schema):
     if not cands:
         return False
     t, c = rng.choice(cands)
-    others = [x for x in TYPES if x != c.type]
+    pool = STRICT_TYPES if t.strict else TYPES
+    others = [x for x in pool if x != c.type]
+    if not others:
+        return False
     c.type = rng.choice(others)
     return True
 
@@ -260,7 +313,7 @@ def ev_add_unique(rng, schema):
         for c in t.cols:
             if c.pk or c.unique:
                 continue
-            if any(len(u) == 1 and u[0] == c.name for u in t.uniques):
+            if any(len(u[1]) == 1 and u[1][0] == c.name for u in t.uniques):
                 continue
             cands.append((t, c))
     if not cands:

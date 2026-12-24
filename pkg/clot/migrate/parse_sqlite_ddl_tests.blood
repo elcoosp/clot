@@ -287,6 +287,33 @@ test "parse_ddl: equivalence sur 64 schemas generes (types, defauts, FK, STRICT,
     assert good == 64u64
 }
 
+test "parse_ddl: WITHOUT ROWID cle INTEGER PK numerote son index apres les UNIQUE" {
+    let tables: Vec<clot.Table> = [
+        pt_table("wr", "CREATE TABLE IF NOT EXISTS \"wr\" (\"id\" INTEGER PRIMARY KEY, \"c0\" TEXT UNIQUE, \"c1\" TEXT UNIQUE) WITHOUT ROWID"),
+        pt_table("wrs", "CREATE TABLE IF NOT EXISTS \"wrs\" (\"id\" INTEGER PRIMARY KEY, \"c0\" TEXT UNIQUE) WITHOUT ROWID, STRICT"),
+        pt_table("wru", "CREATE TABLE IF NOT EXISTS \"wru\" (\"id\" INTEGER PRIMARY KEY UNIQUE, \"c0\" TEXT UNIQUE) WITHOUT ROWID"),
+        pt_table("wrt", "CREATE TABLE IF NOT EXISTS \"wrt\" (\"id\" INTEGER, \"c0\" TEXT UNIQUE, PRIMARY KEY (\"id\")) WITHOUT ROWID"),
+        pt_table("wrn", "CREATE TABLE IF NOT EXISTS \"wrn\" (\"id\" INTEGER PRIMARY KEY, \"c0\" TEXT, UNIQUE (\"c0\"), UNIQUE (\"id\")) WITHOUT ROWID"),
+        pt_table("wrk", "CREATE TABLE IF NOT EXISTS \"wrk\" (\"k\" TEXT PRIMARY KEY, \"c0\" TEXT UNIQUE) WITHOUT ROWID"),
+    ]
+    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        pt_equiv(tables.clone())?
+    }
+    assert ok
+    let cat: Catalog = model_catalog_direct(tables)
+    let text: str = canonical(cat)
+    // SQLite nomme l'index PK d'une table WITHOUT ROWID a cle INTEGER seul en dernier.
+    assert text.contains("idx sqlite_autoindex_wr_1|uq=1|cols=c0")
+    assert text.contains("idx sqlite_autoindex_wr_2|uq=1|cols=c1")
+    assert text.contains("idx sqlite_autoindex_wr_3|uq=1|cols=id")
+    assert text.contains("idx sqlite_autoindex_wrs_1|uq=1|cols=c0")
+    assert text.contains("idx sqlite_autoindex_wrs_2|uq=1|cols=id")
+    assert text.contains("idx sqlite_autoindex_wru_1|uq=1|cols=id")
+    assert text.contains("idx sqlite_autoindex_wru_2|uq=1|cols=c0")
+    assert text.contains("idx sqlite_autoindex_wrk_1|uq=1|cols=k")
+    assert text.contains("idx sqlite_autoindex_wrk_2|uq=1|cols=c0")
+}
+
 test "parse_ddl: direct est pur et ne demande pas de base" {
     let tables: Vec<clot.Table> = [
         pt_table("t", "CREATE TABLE \"t\" (\"id\" INTEGER PRIMARY KEY, \"s\" TEXT) STRICT"),
