@@ -1,0 +1,169 @@
+namespace clot.migrate
+
+priv fn orgs_table() -> clot.Table {
+    clot.Table {
+        name: "orgs",
+        create_sql: "CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+    }
+}
+
+priv fn users_table() -> clot.Table {
+    clot.Table {
+        name: "users",
+        create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT, age INTEGER DEFAULT 0, org_id INTEGER REFERENCES orgs(id) ON DELETE CASCADE ON UPDATE SET NULL)",
+    }
+}
+
+priv fn expected_catalog() -> Catalog {
+    let id_org = ColCat {
+        name: "id",
+        sql_type: "INTEGER",
+        not_null: false,
+        default_expr: Option<str>.None,
+        pk: true,
+        unique: false,
+    }
+    let org_name = ColCat {
+        name: "name",
+        sql_type: "TEXT",
+        not_null: true,
+        default_expr: Option<str>.None,
+        pk: false,
+        unique: false,
+    }
+    let orgs = TableCat { name: "orgs", columns: [id_org, org_name], fks: [], indexes: [] }
+
+    let u_id = ColCat {
+        name: "id",
+        sql_type: "INTEGER",
+        not_null: false,
+        default_expr: Option<str>.None,
+        pk: true,
+        unique: false,
+    }
+    let u_email = ColCat {
+        name: "email",
+        sql_type: "TEXT",
+        not_null: true,
+        default_expr: Option<str>.None,
+        pk: false,
+        unique: true,
+    }
+    let u_name = ColCat {
+        name: "name",
+        sql_type: "TEXT",
+        not_null: false,
+        default_expr: Option<str>.None,
+        pk: false,
+        unique: false,
+    }
+    let u_age = ColCat {
+        name: "age",
+        sql_type: "INTEGER",
+        not_null: false,
+        default_expr: Option.Some("0"),
+        pk: false,
+        unique: false,
+    }
+    let u_org = ColCat {
+        name: "org_id",
+        sql_type: "INTEGER",
+        not_null: false,
+        default_expr: Option<str>.None,
+        pk: false,
+        unique: false,
+    }
+    let fk = FkCat {
+        from: "org_id",
+        to_table: "orgs",
+        to_col: "id",
+        on_delete: "CASCADE",
+        on_update: "SET NULL",
+    }
+    let idx = IdxCat {
+        name: "sqlite_autoindex_users_1",
+        unique: true,
+        columns: ["email"],
+    }
+    let users = TableCat {
+        name: "users",
+        columns: [u_id, u_email, u_name, u_age, u_org],
+        fks: [fk],
+        indexes: [idx],
+    }
+    Catalog { tables: [orgs, users] }
+}
+
+test "catalog: model DDL -> expected catalog, canonical text and stable hash" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let cat = model_catalog([orgs_table(), users_table()])?
+        assert cat == expected_catalog()
+        let txt = canonical(cat)
+        let want = "catalog v1\ntable orgs\ncol id|INTEGER|nn=0|pk=1|uq=0|def=-\ncol name|TEXT|nn=1|pk=0|uq=0|def=-\ntable users\ncol id|INTEGER|nn=0|pk=1|uq=0|def=-\ncol email|TEXT|nn=1|pk=0|uq=1|def=-\ncol name|TEXT|nn=0|pk=0|uq=0|def=-\ncol age|INTEGER|nn=0|pk=0|uq=0|def==0\ncol org_id|INTEGER|nn=0|pk=0|uq=0|def=-\nfk org_id|orgs|id|del=CASCADE|upd=SET NULL\nidx sqlite_autoindex_users_1|uq=1|cols=email\n"
+        assert txt == want
+        assert hash(cat) == "db626955153c62400361623b69da9972bd7f5882213d7559f2d389dca6baffbc"
+        assert hash(cat).len() == 64u64
+        assert hash(cat) == hash(expected_catalog())
+    }
+}
+
+test "catalog: two identical databases hash identically" {
+    let h1 = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let cat = model_catalog([orgs_table(), users_table()])?
+        hash(cat)
+    }
+    let c2 = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let cat = model_catalog([orgs_table(), users_table()])?
+        canonical(cat)
+    }
+    let h2 = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let cat = model_catalog([orgs_table(), users_table()])?
+        hash(cat)
+    }
+    assert h1 == h2
+    assert c2.len() > 0u64
+}
+
+test "catalog: extra column changes the hash" {
+    let h_base = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let cat = model_catalog([orgs_table()])?
+        hash(cat)
+    }
+    let h_extra = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let cat = model_catalog([clot.Table {
+            name: "orgs",
+            create_sql: "CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL, extra TEXT)",
+        }])?
+        hash(cat)
+    }
+    assert h_base != h_extra
+}
+
+test "catalog: canonical is independent of creation order" {
+    let a = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let cat = model_catalog([orgs_table(), users_table()])?
+        canonical(cat)
+    }
+    let b = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let cat = model_catalog([users_table(), orgs_table()])?
+        canonical(cat)
+    }
+    assert a == b
+}
+
+test "catalog: default normalization distinguishes default 0 from absent" {
+    let cat = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        model_catalog([clot.Table {
+            name: "t",
+            create_sql: "CREATE TABLE t(id INTEGER PRIMARY KEY, zero INTEGER DEFAULT 0, nildef TEXT DEFAULT NULL, opt TEXT)",
+        }])?
+    }
+    let cols = cat.tables[0u64].columns
+    assert cols.len() == 4u64
+    assert cols[1u64].default_expr == Option.Some("0")
+    assert cols[2u64].default_expr == Option<str>.None
+    assert cols[3u64].default_expr == Option<str>.None
+    assert canon_type(" text ") == "TEXT"
+    assert norm_default(Option.Some(" NULL ")) == Option<str>.None
+    assert norm_default(Option.Some(" 0 ")) == Option.Some("0")
+}
