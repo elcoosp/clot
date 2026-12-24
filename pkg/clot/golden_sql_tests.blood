@@ -1,0 +1,273 @@
+/// Golden SQL (WP-11.2) : verrouille le texte SQL exact, l'ordre des colonnes, les clauses
+/// WHERE/ORDER BY/LIMIT/OFFSET les placeholders `?`, le nombre et le type des binds.
+/// Chaque golden tient sur une ligne par statement au format :
+///   `<kind> <sql>  ||  <binds>  <<<n>>>`
+/// Le SQL capturé ne doit jamais contenir les valeurs (elles sont toujours liées).
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "gs_users", strict: true)
+@clot.Entity()
+pub struct GsUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub email: str,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "gs_articles", strict: true)
+@clot.Entity(version: true)
+pub struct GsArticle {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub title: str,
+    pub version: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "gs_accounts", strict: true)
+@clot.Entity(conflict: "email")
+pub struct GsAccount {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub email: str,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
+@spatter.sqlite.Table(name: "gs_notes", strict: true)
+@clot.Entity()
+@clot.SoftDelete()
+pub struct GsNote {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub body: str,
+    pub deleted_at: Option<i64>,
+}
+
+priv fn gs_val(v: sql.Val) -> str {
+    match v {
+        sql.Val.Null => "null",
+        sql.Val.Bool(b) => if b { "bool:true" } else { "bool:false" },
+        sql.Val.Int(i) => "int:$i",
+        sql.Val.Real(r) => "real:$r",
+        sql.Val.Text(s) => "text:".concat(s),
+        _ => "other",
+    }
+}
+
+priv fn gs_params(params: [sql.Val]) -> str {
+    let out: str = ""
+    for i in 0..params.len() {
+        if i > 0u64 { out = out.concat(", ") }
+        out = out.concat(gs_val(params[i].clone()))
+    }
+    out
+}
+
+priv fn gs_line(kind: str, text: str, params: [sql.Val]) -> str {
+    kind.concat(" ").concat(text)
+        .concat("  ||  ").concat(gs_params(params))
+        .concat("  <<").concat(std.text.show(params.len())).concat(">>\n")
+}
+
+/// Rendu lisible et déterministe des seuls statements SQL capturés (les appels `Dialect` sont ignorés).
+priv fn gs_render(calls: Vec<sql.RecordedCall>) -> str {
+    let out: str = ""
+    for i in 0..calls.len() {
+        match calls[i].clone() {
+            sql.RecordedCall.Dialect => {},
+            sql.RecordedCall.Query { sql, params } => out = out.concat(gs_line("Q", sql, params)),
+            sql.RecordedCall.Exec { sql, params } => out = out.concat(gs_line("E", sql, params)),
+            sql.RecordedCall.Returning { sql, params } => out = out.concat(gs_line("R", sql, params)),
+            sql.RecordedCall.ExecScript { sql } => out = out.concat(gs_line("S", sql, [])),
+            sql.RecordedCall.Begin { .. } => out = out.concat("B\n"),
+            sql.RecordedCall.Commit { .. } => out = out.concat("C\n"),
+            sql.RecordedCall.Rollback { .. } => out = out.concat("X\n"),
+            sql.RecordedCall.TxQuery { sql, params, .. } => out = out.concat(gs_line("TQ", sql, params)),
+            sql.RecordedCall.TxExec { sql, params, .. } => out = out.concat(gs_line("TE", sql, params)),
+            sql.RecordedCall.TxReturning { sql, params, .. } => out = out.concat(gs_line("TR", sql, params)),
+        }
+    }
+    out
+}
+
+/// Tous les textes SQL capturés, concaténés (pour les assertions « jamais interpolé »).
+priv fn gs_sql_text(calls: Vec<sql.RecordedCall>) -> str {
+    let out: str = ""
+    for i in 0..calls.len() {
+        match calls[i].clone() {
+            sql.RecordedCall.Query { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.Exec { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.Returning { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.TxQuery { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.TxExec { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.TxReturning { sql, .. } => out = out.concat(sql).concat("\n"),
+            _ => {},
+        }
+    }
+    out
+}
+
+/// Tous les binds capturés (pour vérifier qu'une valeur hostile y est bien).
+priv fn gs_has_text_bind(calls: Vec<sql.RecordedCall>, needle: str) -> bool {
+    for i in 0..calls.len() {
+        match calls[i].clone() {
+            sql.RecordedCall.Query { params, .. }
+            | sql.RecordedCall.Exec { params, .. }
+            | sql.RecordedCall.Returning { params, .. }
+            | sql.RecordedCall.TxQuery { params, .. }
+            | sql.RecordedCall.TxExec { params, .. }
+            | sql.RecordedCall.TxReturning { params, .. } => {
+                for j in 0..params.len() {
+                    match params[j].clone() {
+                        sql.Val.Text(s) => if s == needle { return true },
+                        _ => {},
+                    }
+                }
+            },
+            _ => {},
+        }
+    }
+    false
+}
+
+priv fn gs_row(cols: [str], vals: [sql.Val]) -> sql.Rows {
+    let columns: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0u64..cols.len() { columns.push(cols[i].clone()) }
+    let items: Vec<sql.Record> = Vec.with_capacity<sql.Record>(1u64)
+    let v: Vec<sql.Val> = Vec.with_capacity<sql.Val>(vals.len())
+    for i in 0u64..vals.len() { v.push(vals[i].clone()) }
+    items.push(sql.Record { vals: v })
+    sql.Rows { columns, items }
+}
+
+priv fn gs_empty() -> sql.Rows {
+    sql.Rows { columns: Vec.new<str>(), items: Vec.new<sql.Record>() }
+}
+
+test "golden SQL: create" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text("Ada")]))
+        let _ = GsUser.create(.{ email: "ada@acme.dev", name: "Ada" })?
+        assert gs_render(sql.RecorderCtrl.calls()) == "R INSERT INTO \"gs_users\" (\"email\", \"name\") VALUES (?, ?) RETURNING \"id\", \"email\", \"name\"  ||  text:ada@acme.dev, text:Ada  <<2>>\n"
+    }
+}
+
+test "golden SQL: find" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text("Ada")]))
+        let _ = GsUser.find(7i64)?
+        assert gs_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_users\".\"id\", \"gs_users\".\"email\", \"gs_users\".\"name\" FROM \"gs_users\" WHERE \"gs_users\".\"id\" = ?  ||  int:7  <<1>>\n"
+    }
+}
+
+test "golden SQL: find_or_fail" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text("Ada")]))
+        let _ = GsUser.find_or_fail(7i64)?
+        assert gs_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_users\".\"id\", \"gs_users\".\"email\", \"gs_users\".\"name\" FROM \"gs_users\" WHERE \"gs_users\".\"id\" = ?  ||  int:7  <<1>>\n"
+    }
+}
+
+test "golden SQL: exists" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text("Ada")]))
+        let _ = GsUser.exists(7i64)?
+        assert gs_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_users\".\"id\", \"gs_users\".\"email\", \"gs_users\".\"name\" FROM \"gs_users\" WHERE \"gs_users\".\"id\" = ?  ||  int:7  <<1>>\n"
+    }
+}
+
+test "golden SQL: patch" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text("Ada L.")]))
+        let _ = GsUser.patch(7i64, .{ name: .Set("Ada L.") })?
+        assert gs_render(sql.RecorderCtrl.calls()) == "R UPDATE \"gs_users\" SET \"name\" = ? WHERE \"gs_users\".\"id\" = ? RETURNING \"id\", \"email\", \"name\"  ||  text:Ada L., int:7  <<2>>\n"
+    }
+}
+
+test "golden SQL: save avec version (CAS)" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "title", "version"], [sql.int(7i64), sql.text("T2"), sql.int(4i64)]))
+        let _ = GsArticle.save(GsArticle { id: 7i64, title: "T2", version: 3i64 })?
+        assert gs_render(sql.RecorderCtrl.calls()) == "R UPDATE \"gs_articles\" SET \"id\" = ?, \"title\" = ?, \"version\" = (\"gs_articles\".\"version\" + ?) WHERE (\"gs_articles\".\"id\" = ?) AND (\"gs_articles\".\"version\" = ?) RETURNING \"id\", \"title\", \"version\"  ||  int:7, text:T2, int:1, int:7, int:3  <<5>>\n"
+    }
+}
+
+test "golden SQL: patch_at (CAS)" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "title", "version"], [sql.int(7i64), sql.text("T2"), sql.int(4i64)]))
+        let _ = GsArticle.patch_at(7i64, 3i64, .{ title: .Set("T2") })?
+        assert gs_render(sql.RecorderCtrl.calls()) == "R UPDATE \"gs_articles\" SET \"title\" = ?, \"version\" = (\"gs_articles\".\"version\" + ?) WHERE (\"gs_articles\".\"id\" = ?) AND (\"gs_articles\".\"version\" = ?) RETURNING \"id\", \"title\", \"version\"  ||  text:T2, int:1, int:7, int:3  <<4>>\n"
+    }
+}
+
+test "golden SQL: destroy" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_exec(1i64)
+        let _ = GsUser.destroy(7i64)?
+        assert gs_render(sql.RecorderCtrl.calls()) == "E DELETE FROM \"gs_users\" WHERE \"gs_users\".\"id\" = ?  ||  int:7  <<1>>\n"
+    }
+}
+
+test "golden SQL: page (sans curseur et avec curseur)" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_empty())
+        let _ = GsUser.page(.None, 25u64)?
+        assert gs_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_users\".\"id\", \"gs_users\".\"email\", \"gs_users\".\"name\" FROM \"gs_users\" ORDER BY \"gs_users\".\"id\" ASC LIMIT 26  ||    <<0>>\n"
+        sql.RecorderCtrl.clear_calls()
+        sql.RecorderCtrl.push_rows(gs_empty())
+        let _ = GsUser.page(.Some(4i64), 25u64)?
+        assert gs_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_users\".\"id\", \"gs_users\".\"email\", \"gs_users\".\"name\" FROM \"gs_users\" WHERE \"gs_users\".\"id\" > ? ORDER BY \"gs_users\".\"id\" ASC LIMIT 26  ||  int:4  <<1>>\n"
+    }
+}
+
+test "golden SQL: upsert avec cible de conflit" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text("Ada")]))
+        let _ = GsAccount.upsert(.{ email: "ada@acme.dev", name: "Ada" })?
+        assert gs_render(sql.RecorderCtrl.calls()) == "R INSERT INTO \"gs_accounts\" (\"email\", \"name\") VALUES (?, ?) ON CONFLICT (\"email\") DO UPDATE SET \"name\" = EXCLUDED.\"name\" RETURNING \"id\", \"email\", \"name\"  ||  text:ada@acme.dev, text:Ada  <<2>>\n"
+    }
+}
+
+test "golden SQL: soft_delete" {
+    provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_exec(1i64)
+        let _ = GsNote.soft_delete(7i64)?
+        assert gs_render(sql.RecorderCtrl.calls()) == "E UPDATE \"gs_notes\" SET \"deleted_at\" = ? WHERE (\"gs_notes\".\"id\" = ?) AND (\"gs_notes\".\"deleted_at\" IS NULL)  ||  int:0, int:7  <<2>>\n"
+    }
+}
+
+test "golden SQL: restore" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_exec(1i64)
+        let _ = GsNote.restore(7i64)?
+        assert gs_render(sql.RecorderCtrl.calls()) == "E UPDATE \"gs_notes\" SET \"deleted_at\" = NULL WHERE \"gs_notes\".\"id\" = ?  ||  int:7  <<1>>\n"
+    }
+}
+
+test "golden SQL: valeur hostile liée, jamais interpolée dans le texte SQL" {
+    let hostile: str = "'); DROP TABLE gs_users; --"
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text(hostile), sql.text("x")]))
+        let _ = GsUser.create(.{ email: hostile.clone(), name: "x" })?
+
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text(hostile)]))
+        let _ = GsUser.patch(7i64, .{ name: .Set(hostile.clone()) })?
+
+        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text(hostile), sql.text("x")]))
+        let _ = GsAccount.upsert(.{ email: hostile.clone(), name: "x" })?
+
+        let calls = sql.RecorderCtrl.calls()
+        let text: str = gs_sql_text(calls)
+        assert !text.contains("DROP")
+        assert !text.contains("';")
+        assert !text.contains("--")
+        assert text.contains("INSERT INTO \"gs_users\" (\"email\", \"name\") VALUES (?, ?)")
+        assert text.contains("UPDATE \"gs_users\" SET \"name\" = ? WHERE \"gs_users\".\"id\" = ?")
+        assert text.contains("INSERT INTO \"gs_accounts\" (\"email\", \"name\") VALUES (?, ?) ON CONFLICT (\"email\")")
+        assert gs_has_text_bind(calls, hostile)
+    }
+}

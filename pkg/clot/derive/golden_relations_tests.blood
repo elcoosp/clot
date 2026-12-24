@@ -1,0 +1,170 @@
+/// Golden SQL (WP-11.2) : requêtes émises par `@derive(clot.Relations)` — has_many (ordre + binds),
+/// belongs_to, many_to_many (2 requêtes), avec le texte exact des `IN (…)`, `ORDER BY`, alias et binds.
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "gs_rel_users", strict: true)
+@clot.Entity()
+pub struct GsRelUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "gs_rel_orgs", strict: true)
+@clot.Entity()
+pub struct GsRelOrg {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "gs_rel_posts", strict: true)
+@clot.Entity()
+pub struct GsRelPost {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub org_id: Option<i64>,
+    pub title: str,
+    pub views: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "gs_rel_profiles", strict: true)
+@clot.Entity()
+pub struct GsRelProfile {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub user_id: i64,
+    pub bio: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "gs_rel_tags", strict: true)
+@clot.Entity()
+pub struct GsRelTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, Eq, Show, Copy)
+@spatter.sqlite.Table(name: "gs_rel_post_tags", strict: true)
+pub struct GsRelPostTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub post_id: i64,
+    pub tag_id: i64,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "GsRelUser")
+pub struct GsRelUserPosts {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "views", limit: 2)
+    pub posts: Vec<GsRelPost>,
+    pub _parent: Option<GsRelUser> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "GsRelPost")
+pub struct GsRelPostOrg {
+    @clot.Relations(kind: "belongs_to", fk: "org_id")
+    pub org: Option<GsRelOrg>,
+    pub _parent: Option<GsRelPost> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "GsRelPost")
+pub struct GsRelPostTags {
+    @clot.Relations(kind: "many_to_many", via: "gs_rel_post_tags", from: "post_id", to: "tag_id")
+    pub tags: Vec<GsRelTag>,
+    pub _parent: Option<GsRelPost> = .None,
+}
+
+priv fn grl_val(v: sql.Val) -> str {
+    match v {
+        sql.Val.Null => "null",
+        sql.Val.Bool(b) => if b { "bool:true" } else { "bool:false" },
+        sql.Val.Int(i) => "int:$i",
+        sql.Val.Real(r) => "real:$r",
+        sql.Val.Text(s) => "text:".concat(s),
+        _ => "other",
+    }
+}
+
+priv fn grl_params(params: [sql.Val]) -> str {
+    let out: str = ""
+    for i in 0..params.len() {
+        if i > 0u64 { out = out.concat(", ") }
+        out = out.concat(grl_val(params[i].clone()))
+    }
+    out
+}
+
+priv fn grl_line(kind: str, text: str, params: [sql.Val]) -> str {
+    kind.concat(" ").concat(text)
+        .concat("  ||  ").concat(grl_params(params))
+        .concat("  <<").concat(std.text.show(params.len())).concat(">>\n")
+}
+
+priv fn grl_render(calls: Vec<sql.RecordedCall>) -> str {
+    let out: str = ""
+    for i in 0..calls.len() {
+        match calls[i].clone() {
+            sql.RecordedCall.Dialect => {},
+            sql.RecordedCall.Query { sql, params } => out = out.concat(grl_line("Q", sql, params)),
+            sql.RecordedCall.Exec { sql, params } => out = out.concat(grl_line("E", sql, params)),
+            sql.RecordedCall.Returning { sql, params } => out = out.concat(grl_line("R", sql, params)),
+            _ => out = out.concat("OTHER\n"),
+        }
+    }
+    out
+}
+
+priv fn grl_rows(cols: [str], rows: [[sql.Val]]) -> sql.Rows {
+    let columns: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0u64..cols.len() { columns.push(cols[i].clone()) }
+    let items: Vec<sql.Record> = Vec.with_capacity<sql.Record>(rows.len())
+    for i in 0u64..rows.len() {
+        let v: Vec<sql.Val> = Vec.with_capacity<sql.Val>(rows[i].len())
+        for j in 0u64..rows[i].len() { v.push(rows[i][j].clone()) }
+        items.push(sql.Record { vals: v })
+    }
+    sql.Rows { columns, items }
+}
+
+priv fn grl_empty() -> sql.Rows {
+    sql.Rows { columns: Vec.new<str>(), items: Vec.new<sql.Record>() }
+}
+
+test "golden SQL relations: has_many ordonné (views, id), IN lié" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        let u1 = GsRelUser { id: 1i64, name: "Ada" }
+        let u2 = GsRelUser { id: 2i64, name: "Bob" }
+        sql.RecorderCtrl.push_rows(grl_empty())
+        let _ = GsRelUserPosts.load([u1, u2])?
+        assert grl_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_rel_posts\".\"id\", \"gs_rel_posts\".\"author_id\", \"gs_rel_posts\".\"org_id\", \"gs_rel_posts\".\"title\", \"gs_rel_posts\".\"views\" FROM \"gs_rel_posts\" WHERE \"gs_rel_posts\".\"author_id\" IN (?, ?) ORDER BY \"gs_rel_posts\".\"views\" ASC, \"gs_rel_posts\".\"id\" ASC  ||  int:1, int:2  <<2>>\n"
+    }
+}
+
+test "golden SQL relations: belongs_to par PK cible (IN + ORDER BY)" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        let p = GsRelPost { id: 5i64, author_id: 1i64, org_id: .Some(3i64), title: "a", views: 0i64 }
+        sql.RecorderCtrl.push_rows(grl_rows(["id", "name"], [[sql.int(3i64), sql.text("Acme")]]))
+        let _ = GsRelPostOrg.load([p])?
+        assert grl_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_rel_orgs\".\"id\", \"gs_rel_orgs\".\"name\" FROM \"gs_rel_orgs\" WHERE \"gs_rel_orgs\".\"id\" IN (?) ORDER BY \"gs_rel_orgs\".\"id\" ASC  ||  int:3  <<1>>\n"
+    }
+}
+
+test "golden SQL relations: many_to_many en 2 requêtes (via puis cibles)" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        let p = GsRelPost { id: 5i64, author_id: 1i64, org_id: .None, title: "a", views: 0i64 }
+        sql.RecorderCtrl.push_rows(grl_rows(["from_id", "to_id"], [[sql.int(5i64), sql.int(9i64)]]))
+        sql.RecorderCtrl.push_rows(grl_rows(["id", "name"], [[sql.int(9i64), sql.text("rust")]]))
+        let _ = GsRelPostTags.load([p])?
+        assert grl_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_rel_post_tags\".\"post_id\" AS \"from_id\", \"gs_rel_post_tags\".\"tag_id\" AS \"to_id\" FROM \"gs_rel_post_tags\" WHERE \"gs_rel_post_tags\".\"post_id\" IN (?) ORDER BY \"gs_rel_post_tags\".\"post_id\" ASC, \"gs_rel_post_tags\".\"tag_id\" ASC  ||  int:5  <<1>>\nQ SELECT \"gs_rel_tags\".\"id\", \"gs_rel_tags\".\"name\" FROM \"gs_rel_tags\" WHERE \"gs_rel_tags\".\"id\" IN (?) ORDER BY \"gs_rel_tags\".\"id\" ASC  ||  int:9  <<1>>\n"
+    }
+}
