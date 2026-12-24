@@ -12,6 +12,8 @@ Le test `bench/src/bench_tests.blood` mesure à l'horloge monotone `std.sys.Cloc
 
 - `catalog_3_tables_ns` / `catalog_100_tables_ns` : `model_catalog` + `canonical` + `hash`
   (crée les tables dans une base SQLite mémoire puis introspecte) ;
+- `catalog_direct_3_tables_ns` / `catalog_direct_100_tables_ns` : `model_catalog_direct` + `canonical` + `hash`
+  (parse les DDL en mémoire, aucune base ouverte) ;
 - `diff_3_tables_ns` / `diff_100_tables_ns` : `diff(cat, cat)` sur un catalogue déjà construit
   (doit renvoyer un plan vide) ;
 - `crud_create_find_ns` : un `create` + `find` de `BenchUser` (`@derive(clot.Entity)`).
@@ -32,6 +34,31 @@ Mode release (`blood test bench --release`) :
 
 Les chiffres « Après » sont la médiane de 3 runs release sur la même machine ; la variance
 observée selon la charge de la machine est de ±20 % (35–43 ms pour catalog 100 tables).
+
+### WP-7.1 — catalogue sans replay DDL (`model_catalog_direct`)
+
+`model_catalog_direct(tables: [clot.Table]) -> Catalog` construit le même catalogue que
+`model_catalog` en parsant les DDL émis par `spatter.sqlite.create_table_sql`
+(`pkg/clot/migrate/parse_sqlite_ddl.blood`) : nom de table, colonnes (type canonique,
+`not_null`, `default_expr`, `pk`, `unique`), clés étrangères, index auto-générés SQLite
+(`sqlite_autoindex_*`), suffixes `STRICT` / `WITHOUT ROWID`. Aucune base n'est ouverte.
+
+| Mesure (release, médiane) | Replay SQLite (WP-5.2) | Parse direct (WP-7.1) |
+| --- | ---: | ---: |
+| catalog 3 tables (model + canonical + hash) | 166 000 ns (0,17 ms) | 6 708 ns (0,0067 ms) |
+| catalog 100 tables (model + canonical + hash) | 35 610 000 ns (35,61 ms) | 224 500 ns (0,22 ms) |
+
+Mesures du 2026-12-24 sur la même machine : le replay 100 tables varie avec la charge
+(35–65 ms selon le run), le parse direct reste sous 0,3 ms. L'équivalence
+`canonical(model_catalog_direct(tables)) == canonical(model_catalog(tables))` est prouvée par
+`pkg/clot/migrate/parse_sqlite_ddl_tests.blood` sur les DDL des exemples (blog, inventory), des
+cas limites (défauts avec espaces/quotes, `STRICT`, `WITHOUT ROWID`, PK/UNIQUE composites,
+`AUTOINCREMENT`, FK CASCADE/SET NULL/SET DEFAULT/RESTRICT) et 64 schémas pseudo-aléatoires.
+
+Limites explicites du parseur : `CREATE TABLE` seulement (les index explicites `CREATE INDEX`
+ne font pas partie de `clot.Table.create_sql`) ; formes SQLite hors sortie spatter (tables sans
+parenthèses, `SELECT ... AS`, index partiels) ignorées. `model_catalog` (replay) reste le chemin
+de référence ; `model_catalog_direct` n'est pas encore branché dans `diff`/`plan`.
 
 Mode dev (`blood test bench --dev`) :
 
@@ -54,8 +81,8 @@ regroupement des PRAGMA n'est donc pas possible via l'API publique `sql`. WP-5.2
 DDL en un seul script (`sql.exec_script`) et allège la passe d'assemblage de l'introspection.
 
 Un garde-fou de non-régression est intégré au test `bench` (plafonds larges, release et dev) :
-catalog 3 tables < 200 ms, catalog 100 tables < 1,5 s, diff 3 tables < 10 ms, diff 100 tables
-< 40 ms, CRUD < 5 ms.
+catalog 3 tables < 200 ms, catalog 100 tables < 1,5 s, catalog direct 3 tables < 50 ms,
+catalog direct 100 tables < 100 ms, diff 3 tables < 10 ms, diff 100 tables < 40 ms, CRUD < 5 ms.
 
 ## Écart connu
 

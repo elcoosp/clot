@@ -68,6 +68,12 @@ pub fn model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { s
     live_catalog()?
 }
 
+/// Construit le catalogue modèle sans base : parse les DDL émis par spatter (voir
+/// `parse_sqlite_ddl.blood`) au lieu de les rejouer dans SQLite puis d'introspecter.
+pub fn model_catalog_direct(tables: [clot.Table]) -> Catalog from {} {
+    catalog_from_ddl(tables)
+}
+
 /// Introspecte la base courante (SQLite) en catalogue canonique.
 pub fn live_catalog() -> Catalog needs { sql.Db } fails { sql.Error } {
     introspect_sqlite()?
