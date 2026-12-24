@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Fuzz différentiel clot (catalog_from_ddl + diff) contre sqlite3 (module stdlib).
+"""Differential fuzz of clot (catalog_from_ddl + diff) against sqlite3 (stdlib module).
 
-Génère des schémas SQLite aléatoires (types variés, STRICT, WITHOUT ROWID, CHECK,
-NOT NULL/UNIQUE combinés, DEFAULT numériques/textes/boolean/NULL, PK simples ou composites,
-AUTOINCREMENT, FK) et des évolutions (ajout de colonne, ajout de table, suppression de colonne,
-changement de type, ajout d'UNIQUE), fait calculer par une sonde Blood
-(`pkg/clot/migrate/differential_probe_tests.blood`) le catalogue direct et le plan `diff`,
-puis compare à la vérité de sqlite3. Les DDL générés suivent les formes que
-`spatter.sqlite.create_table_sql` sait émettre (pas de GENERATED, pas de REFERENCES sans
-colonne cible, pas de FOREIGN KEY de table).
+Generates random SQLite schemas (varied types, STRICT, WITHOUT ROWID, CHECK,
+combined NOT NULL/UNIQUE, numeric/text/boolean/NULL DEFAULTs, simple or composite PKs,
+AUTOINCREMENT, FK) and evolutions (add column, add table, drop column,
+change type, add UNIQUE), has a Blood probe
+(`pkg/clot/migrate/differential_probe_tests.blood`) compute the direct catalog and the `diff` plan,
+then compares to the sqlite3 truth. Generated DDLs follow the forms that
+`spatter.sqlite.create_table_sql` knows how to emit (no GENERATED, no REFERENCES without
+target column, no table FOREIGN KEY).
 
-Usage : python3 fuzz/differential.py [--cases N] [--seed S]
+Usage: python3 fuzz/differential.py [--cases N] [--seed S]
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 TYPES = ["INTEGER", "TEXT", "REAL", "BLOB", "NUMERIC"]
-# STRICT n'accepte que INT/INTEGER/REAL/TEXT/BLOB/ANY (spatter n'expose pas ANY).
+# STRICT only accepts INT/INTEGER/REAL/TEXT/BLOB/ANY (spatter does not expose ANY).
 STRICT_TYPES = ["INTEGER", "TEXT", "REAL", "BLOB"]
 DEFAULTS = {
     "INTEGER": ["0", "1", "-5", "NULL", "TRUE", "FALSE"],
@@ -66,10 +66,10 @@ class Tbl:
         self.name = name
         self.cols = cols
         self.composite_pk = composite_pk
-        self.uniques = uniques or []  # (nom ou None, tuple de colonnes)
+        self.uniques = uniques or []  # (name or None, tuple of columns)
         self.strict = strict
         self.without_rowid = without_rowid
-        self.checks = checks or []  # (nom ou None, expression SQL)
+        self.checks = checks or []  # (name or None, SQL expression)
 
 
 class Schema:
@@ -106,7 +106,7 @@ def quote_ident(s):
 
 
 def ddl_table(t):
-    # Ordre et formes alignés sur spatter.sqlite.create_table_sql.
+    # Order and forms aligned with spatter.sqlite.create_table_sql.
     parts = []
     for c in t.cols:
         seg = f"{quote_ident(c.name)} {c.type}"
@@ -227,7 +227,7 @@ def make_table(rng, name, schema, parent_names, n_extra=None):
         names = [c.name for c in non_pk]
         k = 2 if rng.random() < 0.5 else 1
         sel = tuple(sorted(rng.sample(names, k)))
-        # pas de doublon avec un UNIQUE mono-colonne déjà présent
+        # no duplicate with an already-present single-column UNIQUE
         if not (len(sel) == 1 and any(c.unique and c.name == sel[0] for c in cols)):
             uname = f"uq_{name}" if rng.random() < 0.3 else None
             uniques.append((uname, sel))
@@ -326,7 +326,7 @@ def ev_add_unique(rng, schema):
 EVOLUTIONS = [ev_add_column, ev_add_table, ev_drop_column, ev_change_type, ev_add_unique]
 
 
-# --- introspection sqlite3 + rendu canonique identique à clot.migrate.canonical ---
+# --- sqlite3 introspection + canonical rendering identical to clot.migrate.canonical ---
 
 def norm_default(v):
     if v is None:
@@ -437,7 +437,7 @@ def canonical(tables):
 
 
 def problem_is_real(p, target_tables, live_tables):
-    """Vrai si le problème signalé par diff correspond à une différence réelle sqlite3."""
+    """True if the problem reported by diff corresponds to a real sqlite3 difference."""
     mt = next((t for t in target_tables if t["name"] == p["table"]), None)
     lt = next((t for t in live_tables if t["name"] == p["table"]), None)
     if mt is None:
@@ -502,7 +502,7 @@ def apply_steps_and_canonical(live_ddls, steps):
 
 
 def run_probe(cases):
-    """Écrit le lot pour la sonde Blood et renvoie {id: résultat}."""
+    """Writes the batch for the Blood probe and returns {id: result}."""
     with tempfile.TemporaryDirectory(prefix="clot-fuzzdiff-") as td:
         in_path = os.path.join(td, "cases.txt")
         out_path = os.path.join(td, "out.jsonl")
@@ -525,10 +525,10 @@ def run_probe(cases):
         )
         if proc.returncode != 0:
             sys.stderr.write(proc.stdout[-4000:] + "\n" + proc.stderr[-4000:] + "\n")
-            raise RuntimeError("échec de la sonde Blood (blood test)")
+            raise RuntimeError("Blood probe failed (blood test)")
         if not os.path.exists(out_path):
             sys.stderr.write(proc.stdout[-4000:] + "\n" + proc.stderr[-4000:] + "\n")
-            raise RuntimeError("la sonde Blood n'a pas écrit de sortie")
+            raise RuntimeError("the Blood probe wrote no output")
         results = {}
         for line in Path(out_path).read_text().splitlines():
             if not line.strip():
@@ -574,30 +574,30 @@ def main():
     for cid, target_ddls, live_ddls in cases:
         res = results.get(cid)
         if res is None:
-            failures.append((cid, "sonde: aucun résultat"))
+            failures.append((cid, "probe: no result"))
             continue
         try:
             py_target, target_tables = build_canonical_tables(target_ddls)
         except sqlite3.Error as e:
-            failures.append((cid, f"sqlite3 cible: {e}"))
+            failures.append((cid, f"sqlite3 target: {e}"))
             continue
         try:
             py_live, live_tables = build_canonical_tables(live_ddls)
         except sqlite3.Error as e:
-            failures.append((cid, f"sqlite3 vivant: {e}"))
+            failures.append((cid, f"sqlite3 live: {e}"))
             continue
 
-        # (a) équivalence du catalogue direct avec l'introspection sqlite3
+        # (a) direct catalog equivalence with sqlite3 introspection
         if res["model"] != py_target:
             n_model_bad += 1
             if len(failures) < 10:
-                failures.append((cid, "catalog_from_ddl(cible) != sqlite3\n  clot:   "
+                failures.append((cid, "catalog_from_ddl(target) != sqlite3\n  clot:   "
                                   + res["model"][:400] + "\n  sqlite: " + py_target[:400]))
             continue
         if res["live"] != py_live:
             n_live_bad += 1
             if len(failures) < 10:
-                failures.append((cid, "introspect_sqlite(vivant) != sqlite3\n  clot:   "
+                failures.append((cid, "introspect_sqlite(live) != sqlite3\n  clot:   "
                                   + res["live"][:400] + "\n  sqlite: " + py_live[:400]))
             continue
 
@@ -607,41 +607,41 @@ def main():
         if problems:
             n_blocked += 1
             if any(s["destructive"] for s in steps):
-                failures.append((cid, "plan bloquant avec un step destructif"))
+                failures.append((cid, "blocking plan with a destructive step"))
                 continue
             if py_live == py_target:
-                failures.append((cid, "blocage à tort: catalogues sqlite3 identiques"))
+                failures.append((cid, "wrong block: identical sqlite3 catalogs"))
                 continue
             unreal = [p for p in problems if not problem_is_real(p, target_tables, live_tables)]
             if unreal and len(failures) < 10:
-                failures.append((cid, "problem(s) sans différence réelle: "
+                failures.append((cid, "problem(s) without a real difference: "
                                   + str([(p["table"], p["column"], p["kind"]) for p in unreal])))
             continue
 
         n_apply += 1
         if any(s["destructive"] for s in steps):
-            failures.append((cid, "0 problem mais step destructif"))
+            failures.append((cid, "0 problem but destructive step"))
             continue
         try:
             got = apply_steps_and_canonical(live_ddls, steps)
         except sqlite3.Error as e:
-            failures.append((cid, f"application des steps: {e}"))
+            failures.append((cid, f"applying steps: {e}"))
             continue
         if got != py_target:
             if len(failures) < 10:
-                failures.append((cid, "0 problem mais apply(steps) != cible\n  steps: "
+                failures.append((cid, "0 problem but apply(steps) != target\n  steps: "
                                   + str([s["sql"] for s in steps])[:400]
                                   + "\n  got:    " + got[:400]
-                                  + "\n  attendu:" + py_target[:400]))
+                                  + "\n  expected:" + py_target[:400]))
 
     elapsed = time.time() - t0
     for cid, msg in failures[:10]:
-        print(f"ECHEC cas {cid}: {msg}")
-    print(f"cas: {args.cases} (seed {args.seed}) en {elapsed:.2f}s")
-    print(f"catalog_from_ddl(cible) != sqlite3: {n_model_bad}")
-    print(f"introspect_sqlite(vivant) != sqlite3: {n_live_bad}")
-    print(f"plans sans problem: {n_apply} (appliqués), bloquants: {n_blocked}, steps: {n_steps}")
-    print(f"échecs: {len(failures)}")
+        print(f"FAIL case {cid}: {msg}")
+    print(f"cases: {args.cases} (seed {args.seed}) in {elapsed:.2f}s")
+    print(f"catalog_from_ddl(target) != sqlite3: {n_model_bad}")
+    print(f"introspect_sqlite(live) != sqlite3: {n_live_bad}")
+    print(f"plans without problem: {n_apply} (applied), blocking: {n_blocked}, steps: {n_steps}")
+    print(f"failures: {len(failures)}")
     if failures:
         sys.exit(1)
     print("ok")

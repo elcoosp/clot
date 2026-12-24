@@ -1,8 +1,8 @@
 #!/bin/sh
-# Lance le bench en release (défaut) ou en dev.
-# Options : --release (défaut), --dev, --quick (20 itérations, ~1 s).
-# Variables : CLOT_BENCH_ITERS=N (défaut 200), CLOT_BENCH_CPU (défaut auto).
-# Écrit bench/results.json et imprime le tableau (stdout).
+# Runs the bench in release (default) or dev mode.
+# Options: --release (default), --dev, --quick (20 iterations, ~1 s).
+# Variables: CLOT_BENCH_ITERS=N (default 200), CLOT_BENCH_CPU (default auto).
+# Writes bench/results.json and prints the table (stdout).
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"

@@ -1,4 +1,4 @@
-/// CI : schéma minimal + point d'entrée CLI utilisé par `.github/workflows/clot.yml`.
+/// CI: minimal schema + CLI entry point used by `.github/workflows/clot.yml`.
 namespace ci
 
 @derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
@@ -16,7 +16,7 @@ pub struct Build {
     pub updated_at: i64,
 }
 
-/// Source de vérité des migrations : lue par `clot plan/generate/check/snapshot`.
+/// Source of truth for migrations: read by `clot plan/generate/check/snapshot`.
 pub fn tables() -> Vec<clot.Table> {
     let list: Vec<clot.Table> = [
         clot.Table { name: "builds", create_sql: clot.TableDef.create_sql<Build>().clone() },
@@ -24,7 +24,7 @@ pub fn tables() -> Vec<clot.Table> {
     list
 }
 
-/// Point d'entrée : `blood run ci.main -- <plan|generate|migrate|check|verify>`.
+/// Entry point: `blood run ci.main -- <plan|generate|migrate|check|verify>`.
 pub fn main() -> u8 needs { std.sys.Host } {
     clot.cli.run(tables().view_of(), std.os.args())
 }
