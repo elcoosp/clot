@@ -1,0 +1,99 @@
+/// Tests du harnais `clot.test` : installation, insertion/lecture spatter, budget de requêtes.
+namespace clot.test_tests
+
+@derive(spatter.sqlite.Table, Eq, Show)
+@spatter.sqlite.Table(name: "widgets", strict: true)
+pub struct Widget {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub slug: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub qty: i64,
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct TableRow {
+    pub name: str,
+}
+
+test "install creates the tables and spatter inserts and selects" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = clot.test.install([
+            clot.Table { name: Widget.table_name(), create_sql: Widget.create_table_sql() },
+        ])?
+
+        let found = sql.query_as<TableRow>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            [sql.text("widgets")],
+        )?
+        assert found.len() == 1u64
+        assert found[0].name == "widgets"
+
+        let w = spatter.insert(Widget.table())
+            .values(.{ slug: "sprocket", qty: .Some(3) })
+            .returning_one()?
+        assert w == Widget { id: 1, slug: "sprocket", qty: 3 }
+
+        let rows = spatter.select(Widget.table()).order(Widget.cols().id.asc()).all()?
+        assert rows.len() == 1u64
+        assert rows[0] == w
+    }
+}
+
+test "install is a no-op on an empty table list" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = clot.test.install([])?
+    }
+}
+
+test "QueryBudget: insert and select stay within budget" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = clot.test.install([
+            clot.Table { name: Widget.table_name(), create_sql: Widget.create_table_sql() },
+        ])?
+
+        provide { sql.QueryBudget(2u64) } {
+            let w = spatter.insert(Widget.table())
+                .values(.{ slug: "gear", qty: .Some(1) })
+                .returning_one()?
+            let rows = spatter.select(Widget.table()).all()?
+            assert rows.len() == 1u64
+            assert rows[0] == w
+            assert clot.test.queries_used() == 2u64
+            clot.test.assert_queries(2u64)?
+        }
+    }
+}
+
+test "QueryBudget: an over-budget select fails Usage" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = clot.test.install([
+            clot.Table { name: Widget.table_name(), create_sql: Widget.create_table_sql() },
+        ])?
+
+        provide { sql.QueryBudget(0u64) } {
+            let failed = try {
+                let _ = spatter.select(Widget.table()).all()?
+                false
+            } catch {
+                e => e is sql.Error.Usage
+            }
+            assert failed
+            assert clot.test.queries_used() == 0u64
+        }
+    }
+}
+
+test "assert_queries rejects a count mismatch with Usage" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = clot.test.install([
+            clot.Table { name: Widget.table_name(), create_sql: Widget.create_table_sql() },
+        ])?
+
+        provide { sql.QueryBudget(1u64) } {
+            let outcome = try clot.test.assert_queries(1u64)
+            assert outcome.err() == Option.Some(sql.Error.Usage)
+        }
+    }
+}
