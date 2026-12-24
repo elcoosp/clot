@@ -118,3 +118,21 @@ DROP TABLE legacy;
 ```
 Puis `blood run app.main -- verify` et `... migrate --allow-destructive`.
 Renommage de colonne : `@clot.Entity(renamed_from: "ancien")` sur le champ.
+
+## 9. Concurrence : CAS, Conflict, retries
+```blood
+// Lecture-modification-écriture optimiste dans une tx (version: true) :
+let res = sql.tx_retry_write(3u64, |mut tx: sql.Tx| -> Result<i64, sql.Error> {
+    try {
+        let p = Product.find_or_fail_in(tx, id)?
+        let _ = Product.patch_at_in(tx, id, p.version, .{ stock: .Set(p.stock + 1i64) })?
+        p.id
+    }
+})?   // retente Busy/Timeout (Immediate) ; Conflict n'est PAS retenté
+// Sur clot.Error.Conflict { expected, actual } : relire la ligne et réappliquer la logique,
+// ou remonter le conflit à l'appelant ; ne jamais réutiliser un payload périmé.
+// save/patch_at = CAS et incrément de version ; patch/patch_in = écriture aveugle.
+// SQLite = un seul writer : tx_write/tx_retry_write (Immediate), tx courtes,
+// tout l'accès dans la tx via _in(tx, …) ou provide { sql.InTx(tx.id()) } { … }.
+// Tests de référence : pkg/clot/concurrency_tests.blood, docs/concurrency.md.
+```
