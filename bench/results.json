@@ -1,7 +1,7 @@
 {
-  "catalog_3_tables_ns": 170958,
-  "catalog_100_tables_ns": 42492542,
-  "diff_3_tables_ns": 1792,
-  "diff_100_tables_ns": 108125,
-  "crud_create_find_ns": 17958
+  "catalog_3_tables_ns": 169833,
+  "catalog_100_tables_ns": 38519291,
+  "diff_3_tables_ns": 1791,
+  "diff_100_tables_ns": 105209,
+  "crud_create_find_ns": 17250
 }
