@@ -4,6 +4,9 @@ Base : `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/READ
 Vérifié le 2026-12-24 : `blood check` ok ; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`
 → 124 tests passés, 0 échec.
 
+Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes 0/1/2, `--rename`,
+`--allow-destructive`, `introspect`) · 12 recettes vérifiées [`docs/cookbook.md`](cookbook.md).
+
 | Composant | État | Tests | Limites / écarts |
 | --- | --- | --- | --- |
 | `@derive(clot.Entity)` — CRUD, timestamps, version CAS, upsert, pagination, `_in(tx)` | Livré (WP-1.1, WP-1.1b) | `entity_tests`, `entity_save_tests`, `entity_version_tests`, `entity_upsert_tests`, `entity_tx_tests` | `alive`/`soft_delete`/`restore` toujours émis, même sans `soft_delete: true` (WP-1.1c) ; helpers ciblent SQLite ; pas de `find_by_<champ>` ; payloads `T.ClotNew`/`T.ClotPatch` |
