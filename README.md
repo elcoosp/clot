@@ -14,7 +14,8 @@ La référence exécutable est [`examples/blog`](examples/blog) (entités, relat
 > Spécification : [`docs/spec.md`](docs/spec.md) · contrats : [`docs/contracts.md`](docs/contracts.md) ·
 > roadmap : [`docs/roadmap.md`](docs/roadmap.md) · état par composant : [`docs/status.md`](docs/status.md) ·
 > journal : [`CHANGELOG.md`](CHANGELOG.md) · recettes agent : [`skills/clot/SKILL.md`](skills/clot/SKILL.md) ·
-> guide pas-à-pas : [`docs/usage.md`](docs/usage.md) · cookbook (12 recettes vérifiées) : [`docs/cookbook.md`](docs/cookbook.md).
+> guide pas-à-pas : [`docs/usage.md`](docs/usage.md) · cookbook (12 recettes vérifiées) : [`docs/cookbook.md`](docs/cookbook.md) ·
+> architecture : [`docs/architecture.md`](docs/architecture.md) · contribuer : [`docs/contributing.md`](docs/contributing.md).
 
 ## Ce que clot apporte
 

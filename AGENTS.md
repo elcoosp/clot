@@ -1,5 +1,23 @@
 # AGENTS.md — clot
 
+## Carte rapide
+
+- [`docs/architecture.md`](docs/architecture.md) — couches, invariants, carte des modules, ADR, points d'extension.
+- [`docs/contributing.md`](docs/contributing.md) — boucle de dev, 10 gates, ownership, PR contract, ajout de derive, pièges toolchain.
+- [`docs/spec.md`](docs/spec.md) · [`docs/contracts.md`](docs/contracts.md) · [`docs/roadmap.md`](docs/roadmap.md) · [`docs/status.md`](docs/status.md).
+- [`docs/usage.md`](docs/usage.md) · [`docs/cookbook.md`](docs/cookbook.md) · [`skills/clot/SKILL.md`](skills/clot/SKILL.md).
+
+Les 5 commandes utiles :
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood check                                                      # type + ownership, tout le workspace
+blood lint pkg/clot pkg/clot.cli pkg/clot.test                   # 0 finding
+blood test pkg/clot -k "<motif>"                                 # tests ciblés
+blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench   # suite complète
+sh tools/check_refusals.sh                                       # refus de derive (compile-fail)
+```
+
 ## Commandes
 
 ```sh
