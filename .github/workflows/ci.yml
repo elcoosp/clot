@@ -22,6 +22,18 @@ jobs:
       - name: Test
         run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench
 
+  refusals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Refusals
+        run: sh tools/check_refusals.sh
+
   pbt-fuzz:
     runs-on: ubuntu-latest
     continue-on-error: true

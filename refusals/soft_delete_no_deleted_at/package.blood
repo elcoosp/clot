@@ -1,0 +1,4 @@
+Package {
+    name: "refusal_soft_delete_no_deleted_at"
+    deps: [Dep { name: "clot", caps: [.Clock] }]
+}

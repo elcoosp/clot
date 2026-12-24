@@ -1,0 +1,12 @@
+/// expect: unknown attribute key bogus
+namespace unknown_entity_attr
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "users", strict: true)
+@clot.Entity()
+pub struct User {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @clot.Entity(bogus: true)
+    pub name: str,
+}

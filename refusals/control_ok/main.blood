@@ -1,0 +1,35 @@
+/// expect-ok: positive control, must compile
+namespace control_ok
+
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete)
+@spatter.sqlite.Table(name: "users", strict: true)
+@clot.Entity(timestamps: true, version: true, conflict: "email")
+@clot.SoftDelete()
+pub struct User {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub email: str,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "posts", strict: true)
+@clot.Entity()
+pub struct Post {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub title: str,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "User")
+pub struct UserRels {
+    @clot.Relations(kind: "has_many", fk: "author_id")
+    pub posts: Vec<Post>,
+    pub _parent: Option<User> = .None,
+}

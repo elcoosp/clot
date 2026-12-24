@@ -1,0 +1,19 @@
+/// expect: parent type `NoSuchParent` not found
+namespace relations_missing_parent
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "rel_posts", strict: true)
+@clot.Entity()
+pub struct RelPost {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub title: str,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "NoSuchParent")
+pub struct RelUserRels {
+    @clot.Relations(kind: "has_many", fk: "author_id")
+    pub posts: Vec<RelPost>,
+}

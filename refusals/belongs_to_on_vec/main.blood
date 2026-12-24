@@ -1,0 +1,29 @@
+/// expect: `belongs_to` requires an Option<T> field
+namespace belongs_to_on_vec
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "rel_users", strict: true)
+@clot.Entity()
+pub struct RelUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "rel_posts", strict: true)
+@clot.Entity()
+pub struct RelPost {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub title: str,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "RelUser")
+pub struct RelUserRels {
+    @clot.Relations(kind: "belongs_to", fk: "author_id")
+    pub posts: Vec<RelPost>,
+    pub _parent: Option<RelUser> = .None,
+}

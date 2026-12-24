@@ -1,0 +1,11 @@
+/// expect: version requires a `version: i64` field
+namespace version_missing_i64
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "docs", strict: true)
+@clot.Entity(version: true)
+pub struct Doc {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub title: str,
+}

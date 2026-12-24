@@ -1,0 +1,12 @@
+/// expect: clot.SoftDelete requires a `deleted_at: Option<i64>` field
+namespace soft_delete_no_deleted_at
+
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete)
+@spatter.sqlite.Table(name: "users", strict: true)
+@clot.Entity()
+@clot.SoftDelete()
+pub struct User {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}

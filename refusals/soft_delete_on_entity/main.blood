@@ -1,0 +1,11 @@
+/// expect: clot.Entity no longer emits soft-delete helpers; use @derive(clot.SoftDelete) with @clot.SoftDelete()
+namespace soft_delete_on_entity
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "users", strict: true)
+@clot.Entity(soft_delete: true)
+pub struct User {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
