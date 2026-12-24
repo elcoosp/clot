@@ -4,6 +4,27 @@ Toutes les évolutions notables de clot sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnage
 [Semantic Versioning](https://semver.org/lang/fr/) (0.x : API expérimentale).
 
+## [0.5.0] — 2026-12-24
+
+### Added
+
+- Entités dialecte-génériques : `@derive(clot.Entity, ...)` accepte `dialect: "sqlite"` (défaut) ou
+  `dialect: "pg"` sur `EntityAttrs`, `SoftDeleteAttrs`, `RelationAttrs` ; runtime
+  `clot.internal.<op><D, T, …>` paramétré par `D: spatter.Dialect` (SQL `$N`, `RETURNING`, `ON CONFLICT`).
+  DDL `pg_create_table_sql`, tests `sql.Recorder(Postgres)` et test d'intégration réel gate `PG_URL`
+  (`pkg/clot/derive/entity_pg_tests.blood`). PG reste dev-only (crypto/TLS Blood non audités).
+- Tests golden SQL : 16 tests (`pkg/clot/golden_sql_tests.blood`, `pkg/clot/derive/golden_relations_tests.blood`)
+  verrouillant texte SQL exact, binds typés/ordonnés et neutralisation d'une valeur hostile
+  `'); DROP TABLE gs_users; --`.
+- Fuzz DDL étendu (`fuzz/differential.py`) : `STRICT`, `WITHOUT ROWID`, `CHECK`, PK composites,
+  `AUTOINCREMENT`, `NOT NULL UNIQUE`, défauts variés, `NUMERIC` hors STRICT, `IF NOT EXISTS`.
+
+### Fixed
+
+- `catalog_from_ddl` : pour une table `WITHOUT ROWID` à clé primaire `INTEGER`, SQLite numérote l'index PK
+  après les index `UNIQUE` (`_2`, `_3`) ; le catalogue attribuait `_1` et le diff driftait à tort
+  (régression testée dans `parse_sqlite_ddl_tests.blood`).
+
 ## [0.4.0] — 2026-12-24
 
 ### Added

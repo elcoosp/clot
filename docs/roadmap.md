@@ -49,6 +49,12 @@
   WP-10.2 CI 7 jobs bloquants (dont PG 16 et bench quick) ; WP-10.3 fuzz différentiel sqlite3
   (`fuzz/differential.py`, 1000 cas × 3 seeds + 5000 cas, 0 divergence) ; WP-10.4 concurrence `PoolTasks`
   (4 writers × 25, CAS, Busy). Release **v0.4.0**.
+- **Vague 11** (24/12) : WP-11.1 entités dialecte-génériques (runtime `clot.internal.<op><D, T, …>`,
+  attribut `dialect: "sqlite" | "pg"`, derivers entity/soft_delete/relations, tests PG `Recorder` +
+  intégration réelle `PG_URL` ; PG reste dev-only) ; WP-11.2 golden SQL (16 tests : 13 entités + 3 relations,
+  texte exact + binds typés + valeur hostile) ; WP-11.3 fuzz DDL étendu (STRICT, WITHOUT ROWID, CHECK, PK
+  composites, AUTOINCREMENT, 0 échec sur 5000 cas) et fix réel du nommage d'index PK `WITHOUT ROWID`
+  INTEGER dans `catalog_from_ddl`. Release **v0.5.0**.
 - Suite : micro-optimisations bsqlite (ou chemin DDL direct), `clot.Observer` (v1.1), `clot introspect` (v1.1),
   remote GitHub + PRs.
 
