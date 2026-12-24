@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  blood:
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood
@@ -18,12 +19,39 @@ jobs:
       - name: Check
         run: blood check
       - name: Lint
-        run: blood lint pkg/clot pkg/clot.cli pkg/clot.test
+        run: blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Test
-        run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench
+        run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory
+
+  pbt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Property tests (pbt)
+        run: blood test pkg/clot -k "P-"
+      - name: Fuzz convergence
+        run: blood test pkg/clot -k convergence
 
   refusals:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood
@@ -34,9 +62,23 @@ jobs:
       - name: Refusals
         run: sh tools/check_refusals.sh
 
-  pbt-fuzz:
+  pg:
     runs-on: ubuntu-latest
-    continue-on-error: true
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PG_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood
@@ -44,7 +86,18 @@ jobs:
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
           sh install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Property tests (pbt)
-        run: blood test pkg/clot -k P-
-      - name: Fuzz convergence
-        run: blood test pkg/clot -k convergence
+      - name: PostgreSQL integration
+        run: blood test pkg/clot -k "pg integration"
+
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Bench (quick)
+        run: ./bench/run.sh --quick
