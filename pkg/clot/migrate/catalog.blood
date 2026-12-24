@@ -81,8 +81,7 @@ pub fn live_catalog() -> Catalog needs { sql.Db } fails { sql.Error } {
     introspect_sqlite()?
 }
 
-priv fn escape(s: str) -> str {
-    let out: str = std.text.with_capacity(s.len())
+priv fn push_escaped(mut out: str, s: str) {
     let start: u64 = 0u64
     let i: u64 = 0u64
     while i < s.len() {
@@ -98,7 +97,6 @@ priv fn escape(s: str) -> str {
         i += 1u64
     }
     if s.len() > start { std.text.push(mut out, s[start..s.len()]) }
-    out
 }
 
 priv fn flag(b: bool) -> str {
@@ -120,65 +118,81 @@ priv fn idx_cmp(a: IdxCat, b: IdxCat) -> std.Ordering {
 
 /// Stable canonical rendering: tables sorted by name, columns in ordinal order, fks/indexes sorted.
 pub fn canonical(cat: Catalog) -> str from {} {
-    let tables: Vec<TableCat> = cat.tables.clone()
-    tables.sort_by(|a: TableCat, b: TableCat| -> std.Ordering { std.text.cmp(a.name, b.name) })
-    let out: str = std.text.with_capacity(256u64)
+    let nt: u64 = cat.tables.len()
+    let order: Vec<u64> = Vec.with_capacity<u64>(nt)
+    for i in 0u64..nt { order.push(i) }
+    let k: u64 = 1u64
+    while k < nt {
+        let key: u64 = order[k]
+        let j: u64 = k
+        let moving: bool = true
+        while moving && j > 0u64 {
+            if std.text.cmp(cat.tables[order[j - 1u64]].name, cat.tables[key].name) is std.Ordering.Greater {
+                order[j] = order[j - 1u64]
+                j -= 1u64
+            } else {
+                moving = false
+            }
+        }
+        order[j] = key
+        k += 1u64
+    }
+    let out: str = std.text.with_capacity(256u64 + nt * 192u64)
     std.text.push(mut out, "catalog v1\n")
-    for ti in 0u64..tables.len() {
-        let t: TableCat = tables[ti].clone()
+    for oi in 0u64..nt {
+        let ti: u64 = order[oi]
         std.text.push(mut out, "table ")
-        std.text.push(mut out, escape(t.name))
+        push_escaped(mut out, cat.tables[ti].name)
         std.text.push(mut out, "\n")
-        for ci in 0u64..t.columns.len() {
-            let c: ColCat = t.columns[ci].clone()
+        for ci in 0u64..cat.tables[ti].columns.len() {
             std.text.push(mut out, "col ")
-            std.text.push(mut out, escape(c.name))
+            push_escaped(mut out, cat.tables[ti].columns[ci].name)
             std.text.push(mut out, "|")
-            std.text.push(mut out, escape(c.sql_type))
+            push_escaped(mut out, cat.tables[ti].columns[ci].sql_type)
             std.text.push(mut out, "|nn=")
-            std.text.push(mut out, flag(c.not_null))
+            std.text.push(mut out, flag(cat.tables[ti].columns[ci].not_null))
             std.text.push(mut out, "|pk=")
-            std.text.push(mut out, flag(c.pk))
+            std.text.push(mut out, flag(cat.tables[ti].columns[ci].pk))
             std.text.push(mut out, "|uq=")
-            std.text.push(mut out, flag(c.unique))
+            std.text.push(mut out, flag(cat.tables[ti].columns[ci].unique))
             std.text.push(mut out, "|def=")
-            match c.default_expr {
+            match cat.tables[ti].columns[ci].default_expr {
                 Option.None => std.text.push(mut out, "-"),
                 Option.Some(d) => {
                     std.text.push(mut out, "=")
-                    std.text.push(mut out, escape(d))
+                    push_escaped(mut out, d)
                 },
             }
             std.text.push(mut out, "\n")
         }
-        let fks: Vec<FkCat> = t.fks.clone()
+        let fks: Vec<FkCat> = cat.tables[ti].fks.clone()
         fks.sort_by(fk_cmp)
         for fi in 0u64..fks.len() {
             let f: FkCat = fks[fi].clone()
             std.text.push(mut out, "fk ")
-            std.text.push(mut out, escape(f.from))
+            push_escaped(mut out, f.from)
             std.text.push(mut out, "|")
-            std.text.push(mut out, escape(f.to_table))
+            push_escaped(mut out, f.to_table)
             std.text.push(mut out, "|")
-            std.text.push(mut out, escape(f.to_col))
+            push_escaped(mut out, f.to_col)
             std.text.push(mut out, "|del=")
-            std.text.push(mut out, escape(f.on_delete))
+            push_escaped(mut out, f.on_delete)
             std.text.push(mut out, "|upd=")
-            std.text.push(mut out, escape(f.on_update))
+            push_escaped(mut out, f.on_update)
             std.text.push(mut out, "\n")
         }
-        let idxs: Vec<IdxCat> = t.indexes.clone()
+        let idxs: Vec<IdxCat> = cat.tables[ti].indexes.clone()
         idxs.sort_by(idx_cmp)
         for ii in 0u64..idxs.len() {
             let x: IdxCat = idxs[ii].clone()
             std.text.push(mut out, "idx ")
-            std.text.push(mut out, escape(x.name))
+            push_escaped(mut out, x.name)
             std.text.push(mut out, "|uq=")
             std.text.push(mut out, flag(x.unique))
             std.text.push(mut out, "|cols=")
             for k in 0u64..x.columns.len() {
                 if k > 0u64 { std.text.push(mut out, ",") }
-                std.text.push(mut out, escape(x.columns[k]))
+                push_escaped(mut out, x.columns[k])
             }
             std.text.push(mut out, "\n")
         }

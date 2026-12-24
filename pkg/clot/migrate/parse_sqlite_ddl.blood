@@ -54,16 +54,41 @@ priv fn ddl_peek(mut sc: DdlScan) -> u8 {
     std.text.byte(sc.s, sc.i)
 }
 
-priv fn ddl_peek_word(mut sc: DdlScan) -> str {
-    let save: u64 = sc.i
-    ddl_skip_ws(mut sc)
-    let start: u64 = sc.i
-    while sc.i < sc.s.len() && ddl_is_word_byte(std.text.byte(sc.s, sc.i)) {
-        sc.i += 1u64
+priv fn ddl_word_end(s: str, start: u64) -> u64 {
+    let i: u64 = start
+    while i < s.len() && ddl_is_word_byte(std.text.byte(s, i)) {
+        i += 1u64
     }
-    let w: str = std.text.ascii_upper_str(sc.s[start..sc.i].clone())
-    sc.i = save
-    w
+    i
+}
+
+priv fn ddl_kw_eq(s: str, start: u64, end: u64, kw: str) -> bool {
+    if end - start != kw.len() { return false }
+    for k in 0u64..kw.len() {
+        let a: u8 = std.text.byte(s, start + k)
+        let up: u8 = if a >= 97u8 && a <= 122u8 { a - 32u8 } else { a }
+        if up != std.text.byte(kw, k) { return false }
+    }
+    true
+}
+
+priv fn ddl_peek_kw(mut sc: DdlScan, kw: str) -> bool {
+    ddl_skip_ws(mut sc)
+    let end: u64 = ddl_word_end(sc.s, sc.i)
+    ddl_kw_eq(sc.s, sc.i, end, kw)
+}
+
+priv fn ddl_take_kw(mut sc: DdlScan, kw: str) -> bool {
+    ddl_skip_ws(mut sc)
+    let end: u64 = ddl_word_end(sc.s, sc.i)
+    let ok: bool = ddl_kw_eq(sc.s, sc.i, end, kw)
+    sc.i = end
+    ok
+}
+
+priv fn ddl_skip_word(mut sc: DdlScan) {
+    ddl_skip_ws(mut sc)
+    sc.i = ddl_word_end(sc.s, sc.i)
 }
 
 priv fn ddl_take_word(mut sc: DdlScan) -> str {
@@ -201,9 +226,8 @@ priv fn ddl_read_paren_idents(mut sc: DdlScan) -> Vec<str> {
             sc.i += 1u64
             continue
         }
-        let up: str = std.text.ascii_upper_str(id)
-        if up == "ASC" || up == "DESC" { continue }
-        if up == "COLLATE" {
+        if std.text.eq_ignore_ascii_case(id, "ASC") || std.text.eq_ignore_ascii_case(id, "DESC") { continue }
+        if std.text.eq_ignore_ascii_case(id, "COLLATE") {
             let _ = ddl_take_ident(mut sc)
             continue
         }
@@ -212,10 +236,13 @@ priv fn ddl_read_paren_idents(mut sc: DdlScan) -> Vec<str> {
     out
 }
 
-priv fn ddl_is_constraint_kw(w: str) -> bool {
-    w == "PRIMARY" || w == "NOT" || w == "NULL" || w == "UNIQUE" || w == "DEFAULT"
-        || w == "REFERENCES" || w == "CHECK" || w == "CONSTRAINT" || w == "COLLATE"
-        || w == "GENERATED" || w == "AS"
+priv fn ddl_is_constraint_kw(s: str, start: u64, end: u64) -> bool {
+    ddl_kw_eq(s, start, end, "PRIMARY") || ddl_kw_eq(s, start, end, "NOT")
+        || ddl_kw_eq(s, start, end, "NULL") || ddl_kw_eq(s, start, end, "UNIQUE")
+        || ddl_kw_eq(s, start, end, "DEFAULT") || ddl_kw_eq(s, start, end, "REFERENCES")
+        || ddl_kw_eq(s, start, end, "CHECK") || ddl_kw_eq(s, start, end, "CONSTRAINT")
+        || ddl_kw_eq(s, start, end, "COLLATE") || ddl_kw_eq(s, start, end, "GENERATED")
+        || ddl_kw_eq(s, start, end, "AS")
 }
 
 priv fn ddl_outer_paren_single(t: str) -> bool {
@@ -292,23 +319,22 @@ priv fn ddl_read_default(mut sc: DdlScan) -> str {
 }
 
 priv fn ddl_skip_on_conflict(mut sc: DdlScan) {
-    if ddl_peek_word(mut sc) == "ON" {
-        let _ = ddl_take_word(mut sc)
-        if ddl_peek_word(mut sc) == "CONFLICT" {
-            let _ = ddl_take_word(mut sc)
-            let _ = ddl_take_word(mut sc)
+    if ddl_peek_kw(mut sc, "ON") {
+        ddl_skip_word(mut sc)
+        if ddl_peek_kw(mut sc, "CONFLICT") {
+            ddl_skip_word(mut sc)
+            ddl_skip_word(mut sc)
         }
     }
 }
 
 priv fn ddl_skip_pk_tail(mut sc: DdlScan) {
     while sc.i < sc.s.len() {
-        let w: str = ddl_peek_word(mut sc)
-        if w == "ASC" || w == "DESC" || w == "AUTOINCREMENT" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "ASC") || ddl_peek_kw(mut sc, "DESC") || ddl_peek_kw(mut sc, "AUTOINCREMENT") {
+            ddl_skip_word(mut sc)
             continue
         }
-        if w == "ON" {
+        if ddl_peek_kw(mut sc, "ON") {
             ddl_skip_on_conflict(mut sc)
             continue
         }
@@ -317,58 +343,60 @@ priv fn ddl_skip_pk_tail(mut sc: DdlScan) {
 }
 
 priv fn ddl_take_fk_action(mut sc: DdlScan) -> str {
-    let w1: str = ddl_take_word(mut sc)
-    if w1 == "NO" {
-        let _ = ddl_take_word(mut sc)
+    if ddl_peek_kw(mut sc, "NO") {
+        ddl_skip_word(mut sc)
+        ddl_skip_word(mut sc)
         return "NO ACTION"
     }
-    if w1 == "SET" {
+    if ddl_peek_kw(mut sc, "SET") {
+        ddl_skip_word(mut sc)
         let w2: str = ddl_take_word(mut sc)
         if w2 == "NULL" { return "SET NULL" }
         if w2 == "DEFAULT" { return "SET DEFAULT" }
         return w2
     }
-    w1
+    ddl_take_word(mut sc)
 }
 
 priv fn ddl_parse_fk_actions(mut sc: DdlScan) -> DdlActs {
     let del: str = "NO ACTION"
     let upd: str = "NO ACTION"
     while sc.i < sc.s.len() {
-        let w: str = ddl_peek_word(mut sc)
-        if w == "ON" {
-            let _ = ddl_take_word(mut sc)
-            let which: str = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "ON") {
+            ddl_skip_word(mut sc)
+            let is_del: bool = ddl_peek_kw(mut sc, "DELETE")
+            let is_upd: bool = ddl_peek_kw(mut sc, "UPDATE")
+            ddl_skip_word(mut sc)
             let act: str = ddl_take_fk_action(mut sc)
-            if which == "DELETE" { del = act } else if which == "UPDATE" { upd = act }
+            if is_del { del = act } else if is_upd { upd = act }
             continue
         }
-        if w == "MATCH" {
-            let _ = ddl_take_word(mut sc)
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "MATCH") {
+            ddl_skip_word(mut sc)
+            ddl_skip_word(mut sc)
             continue
         }
-        if w == "INITIALLY" {
-            let _ = ddl_take_word(mut sc)
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "INITIALLY") {
+            ddl_skip_word(mut sc)
+            ddl_skip_word(mut sc)
             continue
         }
-        if w == "DEFERRABLE" {
-            let _ = ddl_take_word(mut sc)
-            if ddl_peek_word(mut sc) == "INITIALLY" {
-                let _ = ddl_take_word(mut sc)
-                let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "DEFERRABLE") {
+            ddl_skip_word(mut sc)
+            if ddl_peek_kw(mut sc, "INITIALLY") {
+                ddl_skip_word(mut sc)
+                ddl_skip_word(mut sc)
             }
             continue
         }
-        if w == "NOT" {
+        if ddl_peek_kw(mut sc, "NOT") {
             let save: u64 = sc.i
-            let _ = ddl_take_word(mut sc)
-            if ddl_peek_word(mut sc) == "DEFERRABLE" {
-                let _ = ddl_take_word(mut sc)
-                if ddl_peek_word(mut sc) == "INITIALLY" {
-                    let _ = ddl_take_word(mut sc)
-                    let _ = ddl_take_word(mut sc)
+            ddl_skip_word(mut sc)
+            if ddl_peek_kw(mut sc, "DEFERRABLE") {
+                ddl_skip_word(mut sc)
+                if ddl_peek_kw(mut sc, "INITIALLY") {
+                    ddl_skip_word(mut sc)
+                    ddl_skip_word(mut sc)
                 }
                 continue
             }
@@ -395,23 +423,6 @@ priv fn ddl_parse_reference(mut sc: DdlScan, from_col: str) -> FkCat {
         to_col: to_col,
         on_delete: acts.del.clone(),
         on_update: acts.upd.clone(),
-    }
-}
-
-priv fn ddl_set_col_flag(mut cols: Vec<ColCat>, ci: u64, nn_delta: bool, def: Option<str>, mark: u64) {
-    let c: ColCat = cols[ci].clone()
-    let nn: bool = if nn_delta { true } else { c.not_null }
-    let df: Option<str> = match def {
-        Option.Some(d) => Option.Some(d.clone()),
-        Option.None => c.default_expr.clone(),
-    }
-    cols[ci] = ColCat {
-        name: c.name.clone(),
-        sql_type: c.sql_type.clone(),
-        not_null: nn,
-        default_expr: df,
-        pk: if mark == 1u64 { true } else { c.pk },
-        unique: if mark == 2u64 { true } else { c.unique },
     }
 }
 
@@ -444,93 +455,85 @@ priv fn ddl_parse_column(mut sc: DdlScan, mut dt: DdlTable) {
             if sc.i >= sc.s.len() { break }
             let nb: u8 = std.text.byte(sc.s, sc.i)
             if nb == 44u8 || nb == 41u8 { break }
-            let look: str = ddl_take_word(mut sc)
+            let lend: u64 = ddl_word_end(sc.s, sc.i)
+            let is_kw: bool = ddl_is_constraint_kw(sc.s, sc.i, lend)
             sc.i = save
-            if ddl_is_constraint_kw(look) { break }
+            if is_kw { break }
             sc.i = save + 1u64
             continue
         }
         sc.i += 1u64
     }
     let ty: str = canon_type(sc.s[tstart..sc.i])
-    dt.columns.push(ColCat {
-        name: name.clone(),
-        sql_type: ty,
-        not_null: false,
-        default_expr: Option<str>.None,
-        pk: false,
-        unique: false,
-    })
-    let ci: u64 = dt.columns.len() - 1u64
+    let has_nn: bool = false
+    let def: Option<str> = Option<str>.None
 
     while sc.i < sc.s.len() {
         ddl_skip_ws(mut sc)
         if sc.i >= sc.s.len() { break }
         let b: u8 = std.text.byte(sc.s, sc.i)
         if b == 44u8 || b == 41u8 { break }
-        let w: str = ddl_peek_word(mut sc)
-        if w == "CONSTRAINT" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "CONSTRAINT") {
+            ddl_skip_word(mut sc)
             let _ = ddl_take_ident(mut sc)
             continue
         }
-        if w == "PRIMARY" {
-            let _ = ddl_take_word(mut sc)
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "PRIMARY") {
+            ddl_skip_word(mut sc)
+            ddl_skip_word(mut sc)
             dt.pk_cols.push(name.clone())
             dt.events.push(DdlUniq { columns: [name.clone()], is_pk: true })
             ddl_skip_pk_tail(mut sc)
             continue
         }
-        if w == "NOT" {
-            let _ = ddl_take_word(mut sc)
-            if ddl_peek_word(mut sc) == "NULL" { let _ = ddl_take_word(mut sc) }
+        if ddl_peek_kw(mut sc, "NOT") {
+            ddl_skip_word(mut sc)
+            if ddl_peek_kw(mut sc, "NULL") { ddl_skip_word(mut sc) }
             ddl_skip_on_conflict(mut sc)
-            ddl_set_col_flag(mut dt.columns, ci, true, Option<str>.None, 0u64)
+            has_nn = true
             continue
         }
-        if w == "NULL" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "NULL") {
+            ddl_skip_word(mut sc)
             ddl_skip_on_conflict(mut sc)
             continue
         }
-        if w == "UNIQUE" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "UNIQUE") {
+            ddl_skip_word(mut sc)
             ddl_skip_on_conflict(mut sc)
             dt.events.push(DdlUniq { columns: [name.clone()], is_pk: false })
             continue
         }
-        if w == "DEFAULT" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "DEFAULT") {
+            ddl_skip_word(mut sc)
             let raw: str = ddl_read_default(mut sc)
-            ddl_set_col_flag(mut dt.columns, ci, false, norm_default(Option.Some(raw)), 0u64)
+            def = norm_default(Option.Some(raw))
             continue
         }
-        if w == "REFERENCES" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "REFERENCES") {
+            ddl_skip_word(mut sc)
             dt.fks.push(ddl_parse_reference(mut sc, name))
             continue
         }
-        if w == "CHECK" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "CHECK") {
+            ddl_skip_word(mut sc)
             ddl_skip_group(mut sc)
             continue
         }
-        if w == "COLLATE" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "COLLATE") {
+            ddl_skip_word(mut sc)
             let _ = ddl_take_ident(mut sc)
             continue
         }
-        if w == "GENERATED" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "GENERATED") {
+            ddl_skip_word(mut sc)
             while sc.i < sc.s.len() {
-                let g: str = ddl_peek_word(mut sc)
-                if g == "ALWAYS" || g == "STORED" || g == "VIRTUAL" {
-                    let _ = ddl_take_word(mut sc)
+                if ddl_peek_kw(mut sc, "ALWAYS") || ddl_peek_kw(mut sc, "STORED") || ddl_peek_kw(mut sc, "VIRTUAL") {
+                    ddl_skip_word(mut sc)
                     continue
                 }
-                if g == "AS" {
-                    let _ = ddl_take_word(mut sc)
+                if ddl_peek_kw(mut sc, "AS") {
+                    ddl_skip_word(mut sc)
                     ddl_skip_group(mut sc)
                     continue
                 }
@@ -538,56 +541,67 @@ priv fn ddl_parse_column(mut sc: DdlScan, mut dt: DdlTable) {
             }
             continue
         }
-        if w == "AS" {
-            let _ = ddl_take_word(mut sc)
+        if ddl_peek_kw(mut sc, "AS") {
+            ddl_skip_word(mut sc)
             ddl_skip_group(mut sc)
-            let tail: str = ddl_peek_word(mut sc)
-            if tail == "STORED" || tail == "VIRTUAL" { let _ = ddl_take_word(mut sc) }
+            if ddl_peek_kw(mut sc, "STORED") || ddl_peek_kw(mut sc, "VIRTUAL") { ddl_skip_word(mut sc) }
             continue
         }
-        if w.len() > 0u64 {
-            let _ = ddl_take_word(mut sc)
-            if w == "ON" {
-                if ddl_peek_word(mut sc) == "CONFLICT" {
-                    let _ = ddl_take_word(mut sc)
-                    let _ = ddl_take_word(mut sc)
+        let on_kw: bool = ddl_peek_kw(mut sc, "ON")
+        let wend: u64 = ddl_word_end(sc.s, sc.i)
+        if wend > sc.i {
+            ddl_skip_word(mut sc)
+            if on_kw {
+                if ddl_peek_kw(mut sc, "CONFLICT") {
+                    ddl_skip_word(mut sc)
+                    ddl_skip_word(mut sc)
                 }
             }
             continue
         }
         sc.i += 1u64
     }
-    let _ = ci
+    dt.columns.push(ColCat {
+        name: name,
+        sql_type: ty,
+        not_null: has_nn,
+        default_expr: def,
+        pk: false,
+        unique: false,
+    })
 }
 
 priv fn ddl_parse_table_constraint(mut sc: DdlScan, mut dt: DdlTable) {
-    let mut_w: str = ddl_take_word(mut sc)
-    if mut_w == "CONSTRAINT" {
+    if ddl_peek_kw(mut sc, "CONSTRAINT") {
+        ddl_skip_word(mut sc)
         let _ = ddl_take_ident(mut sc)
-        mut_w = ddl_take_word(mut sc)
     }
-    if mut_w == "PRIMARY" {
-        let _ = ddl_take_word(mut sc)
+    if ddl_peek_kw(mut sc, "PRIMARY") {
+        ddl_skip_word(mut sc)
+        ddl_skip_word(mut sc)
         let cols: Vec<str> = ddl_read_paren_idents(mut sc)
         dt.pk_cols = cols.clone()
         dt.events.push(DdlUniq { columns: cols.clone(), is_pk: true })
         ddl_skip_on_conflict(mut sc)
         return
     }
-    if mut_w == "UNIQUE" {
+    if ddl_peek_kw(mut sc, "UNIQUE") {
+        ddl_skip_word(mut sc)
         let cols: Vec<str> = ddl_read_paren_idents(mut sc)
         dt.events.push(DdlUniq { columns: cols.clone(), is_pk: false })
         ddl_skip_on_conflict(mut sc)
         return
     }
-    if mut_w == "CHECK" {
+    if ddl_peek_kw(mut sc, "CHECK") {
+        ddl_skip_word(mut sc)
         ddl_skip_group(mut sc)
         return
     }
-    if mut_w == "FOREIGN" {
-        let _ = ddl_take_word(mut sc)
+    if ddl_peek_kw(mut sc, "FOREIGN") {
+        ddl_skip_word(mut sc)
+        ddl_skip_word(mut sc)
         let cols: Vec<str> = ddl_read_paren_idents(mut sc)
-        let _ = ddl_take_word(mut sc)
+        ddl_skip_word(mut sc)
         let ref_table: str = ddl_take_ident(mut sc)
         let refcols: Vec<str> = if ddl_peek(mut sc) == 40u8 {
             ddl_read_paren_idents(mut sc)
@@ -607,6 +621,7 @@ priv fn ddl_parse_table_constraint(mut sc: DdlScan, mut dt: DdlTable) {
         }
         return
     }
+    ddl_skip_word(mut sc)
 }
 
 priv fn ddl_parse_items(mut sc: DdlScan, mut dt: DdlTable) {
@@ -622,8 +637,8 @@ priv fn ddl_parse_items(mut sc: DdlScan, mut dt: DdlTable) {
             sc.i += 1u64
             continue
         }
-        let w: str = ddl_peek_word(mut sc)
-        if w == "CONSTRAINT" || w == "PRIMARY" || w == "UNIQUE" || w == "CHECK" || w == "FOREIGN" {
+        if ddl_peek_kw(mut sc, "CONSTRAINT") || ddl_peek_kw(mut sc, "PRIMARY") || ddl_peek_kw(mut sc, "UNIQUE")
+            || ddl_peek_kw(mut sc, "CHECK") || ddl_peek_kw(mut sc, "FOREIGN") {
             ddl_parse_table_constraint(mut sc, mut dt)
         } else {
             ddl_parse_column(mut sc, mut dt)
@@ -643,15 +658,15 @@ priv fn ddl_parse_one(raw: str) -> Option<DdlTable> {
     let sql: str = ddl_trim_stmt(raw)
     if sql.len() == 0u64 { return Option<DdlTable>.None }
     let sc = DdlScan { s: sql, i: 0u64 }
-    if ddl_take_word(mut sc) != "CREATE" { return Option<DdlTable>.None }
-    if ddl_peek_word(mut sc) == "TEMP" || ddl_peek_word(mut sc) == "TEMPORARY" {
-        let _ = ddl_take_word(mut sc)
+    if !ddl_take_kw(mut sc, "CREATE") { return Option<DdlTable>.None }
+    if ddl_peek_kw(mut sc, "TEMP") || ddl_peek_kw(mut sc, "TEMPORARY") {
+        ddl_skip_word(mut sc)
     }
-    if ddl_take_word(mut sc) != "TABLE" { return Option<DdlTable>.None }
-    if ddl_peek_word(mut sc) == "IF" {
-        let _ = ddl_take_word(mut sc)
-        if ddl_peek_word(mut sc) == "NOT" { let _ = ddl_take_word(mut sc) }
-        if ddl_peek_word(mut sc) == "EXISTS" { let _ = ddl_take_word(mut sc) }
+    if !ddl_take_kw(mut sc, "TABLE") { return Option<DdlTable>.None }
+    if ddl_peek_kw(mut sc, "IF") {
+        ddl_skip_word(mut sc)
+        if ddl_peek_kw(mut sc, "NOT") { ddl_skip_word(mut sc) }
+        if ddl_peek_kw(mut sc, "EXISTS") { ddl_skip_word(mut sc) }
     }
     let name: str = ddl_take_ident(mut sc)
     if name.len() == 0u64 || ddl_peek(mut sc) != 40u8 { return Option<DdlTable>.None }
@@ -674,18 +689,20 @@ priv fn ddl_parse_one(raw: str) -> Option<DdlTable> {
             sc.i += 1u64
             continue
         }
-        let w: str = ddl_take_word(mut sc)
-        if w == "WITHOUT" {
-            if ddl_take_word(mut sc) == "ROWID" {
+        if ddl_peek_kw(mut sc, "WITHOUT") {
+            ddl_skip_word(mut sc)
+            if ddl_take_kw(mut sc, "ROWID") {
                 dt.without_rowid = true
             }
             continue
         }
-        if w == "STRICT" {
+        if ddl_peek_kw(mut sc, "STRICT") {
+            ddl_skip_word(mut sc)
             dt.strict = true
             continue
         }
-        if w.len() == 0u64 { sc.i += 1u64 }
+        let wend: u64 = ddl_word_end(sc.s, sc.i)
+        if wend > sc.i { sc.i = wend } else { sc.i += 1u64 }
     }
     Option.Some(dt)
 }
@@ -735,17 +752,17 @@ priv fn ddl_finish_table(dt: DdlTable) -> TableCat {
     let built: Vec<DdlIndex> = Vec.with_capacity<DdlIndex>(dt.events.len())
     let seq: u64 = 0u64
     for oi in 0u64..ev_order.len() {
-        let e: DdlUniq = dt.events[ev_order[oi]].clone()
-        if e.is_pk && rowid_alias { continue }
+        let ei: u64 = ev_order[oi]
+        if dt.events[ei].is_pk && rowid_alias { continue }
         let found: Option<u64> = Option<u64>.None
         for k in 0u64..built.len() {
-            if ddl_cols_eq(built[k].idx.columns, e.columns) { found = Option.Some(k) }
+            if ddl_cols_eq(built[k].idx.columns, dt.events[ei].columns) { found = Option.Some(k) }
         }
         match found {
             Option.Some(fk_i) => {
-                if e.is_pk {
-                    let old: DdlIndex = built[fk_i].clone()
-                    built[fk_i] = DdlIndex { idx: old.idx.clone(), pk_origin: true }
+                if dt.events[ei].is_pk {
+                    let old_idx: IdxCat = built[fk_i].idx.clone()
+                    built[fk_i] = DdlIndex { idx: old_idx, pk_origin: true }
                 }
                 continue
             },
@@ -754,31 +771,30 @@ priv fn ddl_finish_table(dt: DdlTable) -> TableCat {
         seq += 1u64
         let nm: str = "sqlite_autoindex_${dt.name}_${seq}"
         let entry = DdlIndex {
-            idx: IdxCat { name: nm, unique: true, columns: e.columns.clone() },
-            pk_origin: e.is_pk,
+            idx: IdxCat { name: nm, unique: true, columns: dt.events[ei].columns.clone() },
+            pk_origin: dt.events[ei].is_pk,
         }
         built.push(entry)
     }
 
     let cols: Vec<ColCat> = Vec.with_capacity<ColCat>(dt.columns.len())
     for k in 0u64..dt.columns.len() {
-        let c: ColCat = dt.columns[k].clone()
         let is_pk: bool = false
         for j in 0u64..dt.pk_cols.len() {
-            if std.text.eq_ignore_ascii_case(c.name, dt.pk_cols[j]) { is_pk = true }
+            if std.text.eq_ignore_ascii_case(dt.columns[k].name, dt.pk_cols[j]) { is_pk = true }
         }
         let uniq: bool = false
         for j in 0u64..built.len() {
             if !built[j].pk_origin && built[j].idx.columns.len() == 1u64
-                && std.text.eq_ignore_ascii_case(c.name, built[j].idx.columns[0u64]) {
+                && std.text.eq_ignore_ascii_case(dt.columns[k].name, built[j].idx.columns[0u64]) {
                 uniq = true
             }
         }
         cols.push(ColCat {
-            name: c.name.clone(),
-            sql_type: c.sql_type.clone(),
-            not_null: if is_pk && (dt.without_rowid || (dt.strict && !rowid_alias)) { true } else { c.not_null },
-            default_expr: c.default_expr.clone(),
+            name: dt.columns[k].name.clone(),
+            sql_type: dt.columns[k].sql_type.clone(),
+            not_null: if is_pk && (dt.without_rowid || (dt.strict && !rowid_alias)) { true } else { dt.columns[k].not_null },
+            default_expr: dt.columns[k].default_expr.clone(),
             pk: is_pk,
             unique: uniq,
         })
@@ -817,18 +833,15 @@ priv fn ddl_fk_cmp(a: FkCat, b: FkCat) -> std.Ordering {
 /// Builds the in-memory catalog by parsing the DDL (without a database), same conventions
 /// as `live_catalog`: tables sorted by name, ordinal columns, sorted fks, auto-generated indexes.
 pub fn catalog_from_ddl(tables: [clot.Table]) -> Catalog from {} {
-    let raw: Vec<DdlTable> = Vec.with_capacity<DdlTable>(tables.len())
+    let cats: Vec<TableCat> = Vec.with_capacity<TableCat>(tables.len())
     for i in 0u64..tables.len() {
         match ddl_parse_one(tables[i].create_sql.clone()) {
-            Option.Some(t) => raw.push(t),
+            Option.Some(t) => cats.push(ddl_finish_table(t)),
             Option.None => {},
         }
     }
-    let cats: Vec<TableCat> = Vec.with_capacity<TableCat>(raw.len())
-    for i in 0u64..raw.len() {
-        cats.push(ddl_finish_table(raw[i].clone()))
-    }
     for i in 0u64..cats.len() {
+        if cats[i].fks.len() == 0u64 { continue }
         let t: TableCat = cats[i].clone()
         let fks: Vec<FkCat> = Vec.with_capacity<FkCat>(t.fks.len())
         for j in 0u64..t.fks.len() {

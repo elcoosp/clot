@@ -42,10 +42,10 @@ faster than the baseline).
 | `crud.page25` (keyset, 1000 seeded rows) | 200 | 12 125 | 12 375 | 12 667 | 13 958 | `spatter.select().order(pk).limit(26).all()` | 12 333 | 1.00 |
 | `crud.create_many500` (500 rows) | 50 | 499 667 | 519 542 | 599 750 | 663 500 | `spatter.insert(...).values_many(...).returning_rows()` | 515 167 | 1.01 |
 | `relations.load1000` (1000 parents × 2 children) | 50 | 10 726 834 | 10 801 583 | 12 265 834 | 17 957 083 | naive N+1: 1 SELECT per parent (1000 queries) | 61 865 042 | 0.17 |
-| `migrate.catalog_direct_3` (parse+canonical+hash) | 200 | 6 291 | 6 500 | 6 792 | 13 833 | SQLite replay of `model_catalog` | 160 500 | 0.04 |
-| `migrate.catalog_direct_100` (parse+canonical+hash) | 200 | 212 250 | 217 209 | 260 125 | 533 541 | SQLite replay of `model_catalog` (10 iters) | 36 450 791 | 0.01 |
-| `migrate.diff_100` (`diff(cat, cat)`, empty plan) | 200 | 104 834 | 112 875 | 192 292 | 242 208 | — (no equivalent baseline) | — | — |
-| `migrate.canonical_hash_100` | 200 | 94 250 | 98 542 | 167 709 | 194 125 | `canonical` alone (component, not an ORM) | 45 167 | 2.18 |
+| `migrate.catalog_direct_3` (parse+canonical+hash) | 200 | 3 208 | 5 958 | 6 166 | 324 041 | SQLite replay of `model_catalog` | 158 584 | 0.04 |
+| `migrate.catalog_direct_100` (parse+canonical+hash) | 200 | 102 000 | 107 042 | 242 125 | 3 537 292 | SQLite replay of `model_catalog` (10 iters) | 103 602 292 | 0.00 |
+| `migrate.diff_100` (`diff(cat, cat)`, empty plan) | 200 | 2 333 | 2 417 | 2 542 | 2 625 | — (no equivalent baseline) | — | — |
+| `migrate.canonical_hash_100` | 200 | 38 042 | 40 416 | 96 625 | 13 509 209 | `canonical` alone (component, not an ORM) | 16 291 | 2.48 |
 | `observe.find_logqueries` (`clot.LogQueries` + silent log) | 200 | 6 583 | 6 875 | 7 125 | 9 250 | `find` without the layer | 7 000 | 0.98 |
 
 Reading the results:
@@ -58,10 +58,36 @@ Reading the results:
   The 0.17 ratio is the message: batched loading eliminates the round-trip cost per parent.
   Note: the N+1 baseline does not group results into `Vec<Vec<_>>`, so it is
   optimistic (it does not pay for the grouping that `R.load` performs).
-- **Migrations**: `model_catalog_direct` (parse DDL, default path) is ~25× faster than
-  SQLite replay for 3 tables and ~168× for 100 tables (36.5 ms → 0.217 ms). `canonical` +
-  `hash` on a pre-built 100-table catalog costs ~99 µs; the hash alone (difference with
-  `canonical` alone) accounts for ~53 µs. `diff(cat, cat)` on 100 tables remains ~0.11 ms.
+- **Migrations**: `model_catalog_direct` (parse DDL, default path) is ~26× faster than
+  SQLite replay for 3 tables and ~100× for 100 tables (103.6 ms → 0.107 ms, p50 after
+  WP-13.2). `canonical` + `hash` on a pre-built 100-table catalog costs ~40 µs; `canonical`
+  alone is ~16 µs, so SHA-256 accounts for roughly the remaining ~24 µs. `diff(cat, cat)` on
+  100 tables is ~2.4 µs after the equal-catalog fast path.
+
+### WP-13.2 — pure DDL path before/after (2026-12-24)
+
+Same machine/conditions as the reference run above, 200 iterations (heavy baselines
+unchanged), measured before and after the tokenizer/canonical/diff optimizations in the same
+worktree. The host was running other builds during part of the session, so both `min` (stable
+lower bound) and `p50` are shown; `after` lists the best of two post-change runs for p50 and the
+observed range for p50.
+
+| Scenario | before min | before p50 | after min | after p50 (range) |
+| --- | ---: | ---: | ---: | ---: |
+| `migrate.catalog_direct_3` | 11 791 | 12 000 | 3 208 | 5 958 (5 958–6 000) |
+| `migrate.catalog_direct_100` | 214 708 | 421 208 | 102 000 | 107 042 (107 042–206 041) |
+| `migrate.diff_100` | 104 667 | 162 250 | 2 208 | 2 291 (2 291–2 417) |
+| `migrate.canonical_hash_100` | 95 333 | 99 000 | 37 291 | 40 416 (40 416–40 584) |
+| `migrate.canonical_hash_100` baseline (`canonical` alone) | 43 583 | 44 667 | 15 250 | 15 250 (15 250–16 291) |
+
+Changes: keyword matching in the DDL tokenizer compares slices byte-by-byte instead of
+allocating uppercase `str` per token; column constraint flags are accumulated locally and the
+column is pushed once; catalog finishing drops redundant table/column clones; `canonical`
+renders without cloning tables/columns and escapes directly into the output buffer; `diff`
+returns an empty plan immediately when `model == target` with no renames and `topo_order` tracks
+indices rather than cloning tables. Behaviour is unchanged (all migrate, PBT, convergence and
+fixture goldens were green). The SHA-256 phase of `hash` is unchanged and now dominates
+`canonical_hash_100`.
 - **Observability**: `clot.LogQueries` with a silent sink adds less than 1 µs to `find`
   (~-0.2 µs here, within noise); the real cost depends on the configured `std.Log` sink.
 
