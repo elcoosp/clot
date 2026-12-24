@@ -1,0 +1,61 @@
+/// Rendu de `migrations.gen.blood` : un module Blood qui liste les migrations sans accès disque.
+namespace clot.migrate
+
+/// Rend le source Blood `namespace <module>` avec `pub fn list() -> Vec<sql.Migration>`.
+/// Les chaînes sont échappées pour un round-trip exact de `up` et `name` (backslash, guillemets,
+/// dollars `$` -> `$$`, retours ligne/table).
+pub fn render_gen(module: str, files: [clot.MigrationFile]) -> str from {} {
+    let out: str = ""
+    out.push("namespace ")
+    out.push(module)
+    out.push("\n")
+    out.push("/// Généré par clot — ne pas éditer.\n")
+    out.push("pub fn list() -> Vec<sql.Migration> {\n")
+    out.push("    [")
+    let n = files.len()
+    for i in 0..n {
+        if i > 0u64 { out.push(",\n     ") }
+        out.push("sql.Migration { version: ")
+        out.push_i64(files[i].version)
+        out.push(", name: \"")
+        out.push(escape_blood(files[i].name))
+        out.push("\", up: \"")
+        out.push(escape_blood(files[i].up))
+        out.push("\" }")
+    }
+    out.push("]\n")
+    out.push("}\n")
+    out
+}
+
+priv fn escape_blood(s: str) -> str from {} {
+    let n = s.len()
+    let bs: [u8] = s
+    let out: str = ""
+    let start: u64 = 0u64
+    for i in 0..n {
+        let c = bs[i]
+        let esc: str = if c == 92u8 {
+            "\\\\"
+        } else if c == 34u8 {
+            "\\\""
+        } else if c == 36u8 {
+            "$$$$"
+        } else if c == 10u8 {
+            "\\n"
+        } else if c == 13u8 {
+            "\\r"
+        } else if c == 9u8 {
+            "\\t"
+        } else {
+            ""
+        }
+        if !esc.is_empty() {
+            if i > start { out.push(s[start..i]) }
+            out.push(esc)
+            start = i + 1u64
+        }
+    }
+    if start < n { out.push(s[start..n]) }
+    out
+}

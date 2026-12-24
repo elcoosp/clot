@@ -1,0 +1,31 @@
+namespace clot.migrate
+
+test "render_gen rend un module Blood avec échappements" {
+    let files = [
+        clot.MigrationFile {
+            version: 1i64,
+            name: "init",
+            up: "CREATE TABLE users (name TEXT DEFAULT 'a');\nINSERT INTO t VALUES (\"x\");",
+            destructive: false,
+        },
+        clot.MigrationFile {
+            version: 2i64,
+            name: "dollars",
+            up: "CREATE TABLE t (price TEXT DEFAULT '5$', tag TEXT DEFAULT '$$$$tag$$$$');\nSELECT '\\'.clone();",
+            destructive: true,
+        },
+    ]
+    let src = render_gen("app.migrations_gen", files)
+    assert src.starts_with("namespace app.migrations_gen\n")
+    assert src.contains("/// Généré par clot — ne pas éditer.")
+    assert src.contains("pub fn list() -> Vec<sql.Migration> {")
+    assert src.contains("sql.Migration { version: 1, name: \"init\", up: \"CREATE TABLE users (name TEXT DEFAULT 'a');\\nINSERT INTO t VALUES (\\\"x\\\");\" }")
+    assert src.contains("name: \"dollars\", up: \"CREATE TABLE t (price TEXT DEFAULT '5$$$$', tag TEXT DEFAULT '$$$$$$$$tag$$$$$$$$');\\nSELECT '\\\\'.clone();\" }")
+    assert src.contains("]")
+}
+
+test "render_gen gère une liste vide" {
+    let empty: Vec<clot.MigrationFile> = []
+    let src = render_gen("m", empty)
+    assert src.contains("pub fn list() -> Vec<sql.Migration> {\n    []\n}\n")
+}
