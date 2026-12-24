@@ -104,6 +104,12 @@ clot.migrate.hash(cat: clot.Catalog) -> str from {}
 
 ## CLI (pkg/clot.cli — owner WP-2.4/2.5)
 
-`clot plan [--json]` · `clot generate NAME [--allow-destructive]` · `clot migrate [--db PATH] [--dir migrations]
-[--dry-run] [--allow-destructive]` · `clot check [--db PATH] [--json]` · `clot verify [--json]` ·
-`clot snapshot` · `clot doctor` — exit **0** ok, **1** bloqué/drift/problème, **2** usage.
+`clot plan [--json] [--dir DIR] [--rename SPEC]...` ·
+`clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...` ·
+`clot migrate [--db PATH] [--dir migrations] [--dry-run] [--allow-destructive]` ·
+`clot check [--db PATH] [--dir DIR] [--json]` · `clot verify [--json] [--dir DIR]` ·
+`clot snapshot [--dir DIR]` · `clot doctor` — exit **0** ok, **1** bloqué/drift/problème, **2** usage.
+
+`SPEC = <table>.<from>:<to>` (répétable) : déclare un `RENAME COLUMN` → step **destructif** (affiché `[destructive]`
+dans `plan` ; `generate` l'écrit seulement avec `--allow-destructive`) et supprime le `Problem MissingInDb`
+correspondant. Interface : `clot.cli.run(tables: Vec<clot.Table>, argv: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }`.

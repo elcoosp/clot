@@ -17,8 +17,13 @@
   Restent : WP-4.1 PostgreSQL (shadow schema), WP-4.5 pbt `pkg/verify` + fuzz 3000, bench.
 - **Révisions de contrat** (voir `docs/contracts.md`) : `update/delete` → `save/destroy` (collision spatter),
   payloads `T.ClotNew`/`T.ClotPatch`, `_parent` sentinelle dans les structs de relations, cible SQLite v1.
-- Suite immédiate : WP-1.1c (retirer/valider `alive/soft_delete/restore` sans flag), WP-4.1 PG, WP-4.5 pbt/fuzz,
-  option CLI `--rename from:to` branchée sur `diff(..., renames)`.
+- **Vague 4** (24/12 matin) : WP-4.1 `introspect_pg` + tests `sql.Recorder` (PG réel à brancher via `sql.pg`),
+  WP-4.5a pbt `pkg/verify` (6 propriétés P-diff/safety/create/catalog/pagination/loader), WP-4.5b fuzz de
+  convergence (24 seeds) + bench (`bench/`, chiffres dans `bench/README.md`), WP-2.6 CLI `--rename table.from:to`
+  + lint `pkg/clot.cli` à 0 warning.
+- Suite immédiate : WP-1.1c (émettre conditionnellement `alive/soft_delete/restore` ou refuser sans flag),
+  WP-4.1b brancher `sql.pg` + test d'intégration réel (dev-only), valeurs issues du bench à surveiller
+  (catalog 100 tables ≈ 38,5 ms vs budget 40 ms).
 
 ## 1. Principes de travail du swarm
 
