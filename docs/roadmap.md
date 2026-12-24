@@ -60,7 +60,13 @@
   migration golden fixtures (50 scenarios, byte-for-byte text + JSON, `fixtures/regen.sh`,
   `pkg/clot.cli/fixtures_tests.blood`); WP-12.3 `clot.Observer` (Noop/Metrics) with `ObserverCtrl` snapshot/reset.
   Release **v0.6.0**.
-- Next: bsqlite micro-optimizations (or direct DDL path), `clot introspect` for PostgreSQL (v1.1), GitHub PR flow.
+- **Wave 13** (24/12): WP-13.1 `has_one` per-parent `LIMIT 1` via the window function (sqlite + pg, golden +
+  chunking/tie tests + PG recorder test); WP-13.2 migration hot-path micro-optimizations (zero-alloc DDL
+  keywords, no clones in `catalog_from_ddl`, `diff` equal-catalog fast path + index topo order, allocation-free
+  `canonical`; measured in `docs/benchmarks.md`); WP-13.3 production-readiness re-audit (12 axes, v0.6.0
+  evidence) + MIT `LICENSE` + `SECURITY.md` + docs-drift fixes. Release **v0.7.0**.
+- Next: `clot introspect` for PostgreSQL (v1.1), prepared-statement reuse for repeated queries,
+  docs API tiers (stable/experimental), release bench report in CI.
 
 ## 1. Swarm working principles
 

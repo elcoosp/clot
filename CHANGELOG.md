@@ -4,6 +4,30 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.7.0] — 2026-12-24
+
+### Added
+
+- `has_one` per-parent `LIMIT 1` pushed into SQL with the same portable window query as `has_many`
+  (`ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order, pk) <= 1`), SQLite + PostgreSQL, chunk 500,
+  golden SQL, tie-breaking/chunking/empty-parent tests and a Postgres recorder test.
+- MIT `LICENSE` and `SECURITY.md` (private vulnerability reporting, threat-model pointer).
+- WP-13.3 `docs/production-readiness.md` re-audit: 12 axes recomputed against v0.6.0 with verified evidence.
+
+### Changed
+
+- Migration hot-path micro-optimizations (WP-13.2, release bench, 200 iterations, shared host):
+  - `parse_sqlite_ddl`: zero-allocation keyword matching, column constraints pushed once, redundant
+    `DdlTable`/`TableCat`/column clones removed, FK loop skipped when a table has no FK.
+  - `diff`: fast path when `renames` is empty and `model == target`, index-based `topo_order`.
+  - `canonical`: renders without cloning the catalog, escapes straight into a pre-sized buffer.
+  - Measured (min / p50 ns): `catalog_direct_3` 11.8/12.0 µs → 3.2/6.0 µs; `catalog_direct_100`
+    215/421 µs → 102/107 µs; `diff_100` 105/162 µs → 2.2/2.3 µs; `canonical_hash_100` 95/99 µs → 37/40 µs.
+    Details and methodology caveat in `docs/benchmarks.md`.
+- Docs drift fixed after the re-audit: `docs/spec.md` gates and test counts, `docs/contributing.md` CI table
+  (7 blocking jobs, `blood pkg fetch`, `actions/checkout@v7`), `docs/architecture.md`
+  (`model_catalog_direct` is the default path), `pkg/clot/package.blood` capability comment, README status.
+
 ## [0.6.0] — 2026-12-24
 
 ### Added

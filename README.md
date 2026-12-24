@@ -179,8 +179,8 @@ per-component table in [`docs/status.md`](docs/status.md); history is in [`CHANG
   `examples/blog`, `examples/inventory`, `examples/ci`, pbt `verify.property`, differential fuzz against
   `sqlite3`, convergence fuzz, bench (`docs/benchmarks.md`), and `introspect_pg` with real `PG_URL`
   integration in CI (`postgres:18-alpine`).
-- Not delivered / partial: PostgreSQL engine is dev-only (crypto/TLS unaudited); `has_one` ordering ties,
-  no down-migrations, no destructive SQL generated without an explicit marker.
+- Not delivered / partial: PostgreSQL engine is dev-only (crypto/TLS unaudited); no down-migrations;
+  no destructive SQL generated without an explicit marker.
 - Known limits: `soft_delete` never filters automatically — see [`CHANGELOG.md`](CHANGELOG.md) and
   [`docs/status.md`](docs/status.md).
 

@@ -1,7 +1,7 @@
 /// clot test harness: schema installation, query budget, fixtures.
 Package {
     name: "clot.test"
-    version: "0.6.0"
+    version: "0.7.0"
     caps: [.Clock]
     test_caps: [.Clock, .Fs, .Stdio]
     deps: [
