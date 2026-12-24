@@ -1,0 +1,31 @@
+name: clot
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  migrate-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Generate (drift check)
+        run: |
+          mkdir -p /tmp/clot-migrations
+          blood run ci.main -- generate init --dir /tmp/clot-migrations --gen /tmp/clot-migrations/migrations.gen.blood
+          diff -u migrations/0001_init.sql /tmp/clot-migrations/0001_init.sql
+      - name: Verify
+        run: blood run ci.main -- verify
+      - name: Migrate
+        run: blood run ci.main -- migrate --db ci.db
+      - name: Check
+        run: blood run ci.main -- check --db ci.db

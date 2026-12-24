@@ -1,0 +1,115 @@
+/// Inventory : schéma, relations, opérations métier et point d'entrée CLI.
+namespace inventory
+
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
+@spatter.sqlite.Table(name: "products", strict: true)
+@clot.Entity(timestamps: true, version: true, conflict: "sku")
+@clot.SoftDelete()
+pub struct Product {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub sku: str,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub price: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub stock: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "warehouses", strict: true)
+@clot.Entity()
+pub struct Warehouse {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub code: str,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Copy, Eq, Show)
+@spatter.sqlite.Table(name: "stock_moves", strict: true)
+@clot.Entity()
+pub struct StockMove {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(references: "products.id", on_delete: "CASCADE")
+    pub product_id: i64,
+    @spatter.sqlite.Table(references: "warehouses.id", on_delete: "CASCADE")
+    pub warehouse_id: i64,
+    pub qty: i64,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "Product")
+pub struct ProductRels {
+    @clot.Relations(kind: "has_many", fk: "product_id", order: "id")
+    pub stock_moves: Vec<StockMove>,
+    pub _parent: Option<Product> = .None,
+}
+
+/// Erreurs métier (en plus de `sql.Error` et `clot.Error`).
+pub enum Error {
+    InsufficientStock { product_id: i64, available: i64, delta: i64 },
+    SkuNotFound { sku: str },
+}
+
+/// Ajuste le stock d'un produit dans une transaction : lit la version courante, refuse un stock
+/// négatif, écrit la nouvelle version en CAS (`patch_at` → `Conflict` si concurrent) et trace un
+/// `StockMove` sur le dépôt par défaut (`id = 1`). Un `fail` annule tout le bloc `sql.tx()` appelant.
+priv fn adjust_stock(tx: sql.Tx, product_id: i64, delta: i64)
+    -> StockMove needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    let p = Product.find_or_fail_in(tx, product_id)?
+    let next = p.stock + delta
+    if next < 0i64 {
+        fail Error.InsufficientStock { product_id: product_id, available: p.stock, delta: delta }
+    }
+    let _updated = Product.patch_at_in(tx, product_id, p.version, .{ stock: .Set(next) })?
+    StockMove.create_in(tx, .{ product_id: product_id, warehouse_id: 1i64, qty: delta })?
+}
+
+/// Pagination keyset par clé primaire (`Product.page`).
+priv fn list_products(after: Option<i64>, limit: u64)
+    -> clot.Page<Product> needs { sql.Db } fails { sql.Error } {
+    Product.page(after, limit)?
+}
+
+/// Retire un produit du catalogue (soft delete) ; la ligne reste lisible par `find`.
+priv fn retire(sku: str) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    let found = Product.query().filter(Product.cols().sku.eq(sku)).opt()?
+    match found {
+        .Some(p) => Product.soft_delete(p.id)?,
+        .None => fail Error.SkuNotFound { sku: sku.clone() },
+    }
+}
+
+/// Historique des mouvements d'un produit, trié par id.
+priv fn history(product_id: i64) -> Vec<StockMove> needs { sql.Db } fails { sql.Error } {
+    StockMove.query()
+        .filter(StockMove.cols().product_id.eq(product_id))
+        .order(StockMove.cols().id.asc())
+        .all()?
+}
+
+/// Source de vérité des migrations : lue par `clot plan/generate/check/snapshot`.
+pub fn tables() -> Vec<clot.Table> {
+    let list: Vec<clot.Table> = [
+        clot.Table { name: "products", create_sql: clot.TableDef.create_sql<Product>().clone() },
+        clot.Table { name: "warehouses", create_sql: clot.TableDef.create_sql<Warehouse>().clone() },
+        clot.Table { name: "stock_moves", create_sql: clot.TableDef.create_sql<StockMove>().clone() },
+    ]
+    list
+}
+
+/// Point d'entrée : `blood run inventory.main -- --help`.
+pub fn main() -> u8 needs { std.sys.Host } {
+    clot.cli.run(tables().view_of(), std.os.args())
+}
