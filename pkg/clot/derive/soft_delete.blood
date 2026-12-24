@@ -1,8 +1,8 @@
 /// `@derive(clot.SoftDelete)` — deriver compile-time.
 ///
-/// Émet sur le struct `T` (qui dérive déjà de `clot.Entity`) :
+/// Emits on struct `T` (which already derives `clot.Entity`):
 /// `alive`, `soft_delete`, `restore`, `soft_delete_in`, `restore_in`.
-/// Exige un champ `deleted_at: Option<i64>`.
+/// Requires a `deleted_at: Option<i64>` field.
 namespace clot
 
 priv fn sd_refuse(field: str, reason: str) -> std.meta.Refused {

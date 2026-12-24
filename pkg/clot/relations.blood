@@ -1,10 +1,10 @@
-/// Relations — runtime loaders explicites pour `@derive(clot.Relations)`.
+/// Relations — explicit runtime loaders for `@derive(clot.Relations)`.
 ///
-/// Chaque loader batché émet 1 requête par relation (2 pour `many_to_many`), chunkée
-/// par paquets de `REL_CHUNK` parents. Aucune requête si `parents` est vide.
+/// Each batched loader emits 1 query per relation (2 for `many_to_many`), chunked
+/// in batches of `REL_CHUNK` parents. No query if `parents` is empty.
 namespace clot
 
-/// Borne de paramètres liés par requête `IN (...)`.
+/// Bound on bound parameters per `IN (...)` query.
 priv const REL_CHUNK: u64 = 500u64
 
 @derive(Copy, sql.Row, Eq, Show)
@@ -26,8 +26,8 @@ priv fn next_chunk_end(start: u64, len: u64) -> u64 {
     if end < len { end } else { len }
 }
 
-/// Enfants pour `has_many`/`has_one` : 1 requête par chunk de parents, triés par `order`
-/// (défaut : PK cible). Les clés fk sont extraites par le code généré.
+/// Children for `has_many`/`has_one`: 1 query per chunk of parents, sorted by `order`
+/// (default: target PK). The fk keys are extracted by the generated code.
 pub fn clot.internal.rel_children<D: spatter.Dialect, M: clot.InternalPk, C: spatter.TableMeta + sql.Row>(
     parents: [M],
     fk: str,
@@ -60,7 +60,7 @@ pub fn clot.internal.rel_children<D: spatter.Dialect, M: clot.InternalPk, C: spa
     out
 }
 
-/// Groupe les lignes selon `keys` (fk enfant par ligne) et les parents ; `limit` par parent.
+/// Groups rows by `keys` (child fk per row) and by parents; `limit` per parent.
 pub fn clot.internal.rel_group<M: clot.InternalPk, C: std.Clone>(
     parents: [M],
     move rows: Vec<C>,
@@ -106,7 +106,7 @@ pub fn clot.internal.rel_group<M: clot.InternalPk, C: std.Clone>(
     out
 }
 
-/// `has_one` : première ligne (après tri) par parent, sinon `.None`.
+/// `has_one`: first row (after sorting) per parent, otherwise `.None`.
 pub fn clot.internal.rel_first<C: std.Clone>(move groups: Vec<Vec<C>>) -> Vec<Option<C>> {
     let out: Vec<Option<C>> = Vec.with_capacity(groups.len())
     for g in move groups {
@@ -121,7 +121,7 @@ pub fn clot.internal.rel_first<C: std.Clone>(move groups: Vec<Vec<C>>) -> Vec<Op
     out
 }
 
-/// `belongs_to` : `keys` (fk parent par parent) → cibles par PK, 1 requête par chunk.
+/// `belongs_to`: `keys` (parent fk per parent) → targets by PK, 1 query per chunk.
 pub fn clot.internal.rel_belongs_to<D: spatter.Dialect, C: spatter.TableMeta + sql.Row + clot.InternalPk + std.Clone>(
     keys: Vec<Option<i64>>,
 ) -> Vec<Option<C>> needs { sql.Db } fails { sql.Error } {
@@ -167,8 +167,8 @@ pub fn clot.internal.rel_belongs_to<D: spatter.Dialect, C: spatter.TableMeta + s
     out
 }
 
-/// `many_to_many` : (1) table `via` `(from, to)` pour les parents ; (2) cibles par PK.
-/// Chunké côté parents et côté `to_ids` ; doublons `to` éliminés par parent.
+/// `many_to_many`: (1) `via` table `(from, to)` for the parents; (2) targets by PK.
+/// Chunked on the parent side and on the `to_ids` side; duplicate `to` values removed per parent.
 pub fn clot.internal.rel_many_to_many<D: spatter.Dialect, M: clot.InternalPk, C: spatter.TableMeta + sql.Row + clot.InternalPk + std.Clone>(
     parents: [M],
     via: str,

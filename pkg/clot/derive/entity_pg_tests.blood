@@ -1,6 +1,6 @@
-/// Entités `@clot.Entity(dialect: "pg")` / `@clot.SoftDelete(dialect: "pg")` /
-/// `@clot.Relations(dialect: "pg")` : SQL PostgreSQL émis (`$N`, identifiants quotés),
-/// décodage via `sql.Recorder`, et intégration réelle optionnelle (`PG_URL`).
+/// `@clot.Entity(dialect: "pg")` / `@clot.SoftDelete(dialect: "pg")` /
+/// `@clot.Relations(dialect: "pg")` entities: emitted PostgreSQL SQL (`$N`, quoted identifiers),
+/// decoding via `sql.Recorder`, and optional real integration (`PG_URL`).
 namespace clot
 
 @derive(spatter.pg.Table, clot.Entity, clot.SoftDelete, Eq, Show)
@@ -118,7 +118,7 @@ priv fn pg_t_has(s: str, needle: str) -> bool {
     s.contains(needle)
 }
 
-test "pg entity: TableDef create_sql utilise le DDL PostgreSQL" {
+test "pg entity: TableDef create_sql uses PostgreSQL DDL" {
     let ddl: str = clot.TableDef.create_sql<PgArticle>()
     assert ddl.starts_with("CREATE TABLE IF NOT EXISTS \"pg_articles\"")
     assert pg_t_has(ddl, "\"id\" BIGSERIAL PRIMARY KEY")
@@ -126,7 +126,7 @@ test "pg entity: TableDef create_sql utilise le DDL PostgreSQL" {
     assert clot.TableDef.table_name<PgArticle>() == "pg_articles"
 }
 
-test "pg entity: find émet des placeholders $N et décode la ligne" {
+test "pg entity: find emits $N placeholders and decodes the row" {
     provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
         sql.RecorderCtrl.push_rows(pg_t_article_rows([
             [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(3i64), sql.int(0i64), sql.int(0i64), sql.null()],
@@ -196,7 +196,7 @@ test "pg entity: create, patch, save (CAS), patch_at, destroy" {
     }
 }
 
-test "pg entity: upsert (ON CONFLICT email) et page keyset" {
+test "pg entity: upsert (ON CONFLICT email) and keyset page" {
     provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
         sql.RecorderCtrl.push_rows(pg_t_article_rows([
             [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
@@ -232,7 +232,7 @@ test "pg entity: upsert (ON CONFLICT email) et page keyset" {
     }
 }
 
-test "pg entity: soft_delete, alive(), restore émettent du SQL PostgreSQL" {
+test "pg entity: soft_delete, alive(), restore emit PostgreSQL SQL" {
     provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
         sql.RecorderCtrl.push_exec(1i64)
         let d: i64 = PgArticle.soft_delete(1i64)?
@@ -257,7 +257,7 @@ test "pg entity: soft_delete, alive(), restore émettent du SQL PostgreSQL" {
     }
 }
 
-test "pg entity: @clot.Relations(dialect: pg) has_many émet IN ($1)" {
+test "pg entity: @clot.Relations(dialect: pg) has_many emits IN ($1)" {
     provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
         sql.RecorderCtrl.push_rows(pg_t_article_rows([
             [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],

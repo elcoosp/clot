@@ -23,7 +23,7 @@ priv fn conc_count() -> u64 needs { sql.Db } fails { sql.Error } {
     ConcProduct.query().all()?.len()
 }
 
-test "concurrency: transaction multi-opérations — create_in ×3, patch_in, find_in — commit" {
+test "concurrency: multi-operation transaction — create_in ×3, patch_in, find_in — commit" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let (ids, patched, seen) = sql.tx() { tx =>
@@ -48,7 +48,7 @@ test "concurrency: transaction multi-opérations — create_in ×3, patch_in, fi
     }
 }
 
-test "concurrency: transaction multi-opérations — rollback sur fail → rien de visible" {
+test "concurrency: multi-operation transaction — rollback on fail → nothing visible" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let res = try sql.tx() { tx =>
@@ -65,7 +65,7 @@ test "concurrency: transaction multi-opérations — rollback sur fail → rien 
     }
 }
 
-test "concurrency: tx_retry_write — Busy au 1er essai puis commit au 2e" {
+test "concurrency: tx_retry_write — Busy on 1st attempt then commit on 2nd" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let tries = 0u64
@@ -87,7 +87,7 @@ test "concurrency: tx_retry_write — Busy au 1er essai puis commit au 2e" {
     }
 }
 
-test "concurrency: tx_retry_write — épuisement des tentatives rend Busy sans commit partiel" {
+test "concurrency: tx_retry_write — retry exhaustion returns Busy without partial commit" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let tries = 0u64
@@ -102,7 +102,7 @@ test "concurrency: tx_retry_write — épuisement des tentatives rend Busy sans 
     }
 }
 
-test "concurrency: version CAS — deux lectures, save puis save/patch_at périmés → Conflict expected/actual" {
+test "concurrency: version CAS — two reads, stale save then save/patch_at → Conflict expected/actual" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let created = ConcProduct.create(.{ sku: "CAS-1", name: "v0" })?
@@ -152,7 +152,7 @@ test "concurrency: version CAS — deux lectures, save puis save/patch_at périm
     }
 }
 
-test "concurrency: stress — 500 create_in dans une seule tx + count" {
+test "concurrency: stress — 500 create_in in a single tx + count" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let _ = sql.tx() { tx =>
@@ -166,7 +166,7 @@ test "concurrency: stress — 500 create_in dans une seule tx + count" {
     }
 }
 
-test "concurrency: pagination complète — 200 lignes, pages de 25, ordre déterministe" {
+test "concurrency: complete pagination — 200 rows, pages of 25, deterministic order" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let _ = sql.tx() { tx =>
@@ -212,7 +212,7 @@ priv fn conc_counts_two()
     }
 }
 
-test "concurrency: tasks/scope — deux lectures concurrentes sur sqlite Memory" {
+test "concurrency: tasks/scope — two concurrent reads on sqlite Memory" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         for i in 0u64..10u64 {
@@ -257,7 +257,7 @@ priv fn conc_write_four()
     }
 }
 
-test "concurrency: PoolTasks — 4 writers × 25 create_in sous tx_retry_write" {
+test "concurrency: PoolTasks — 4 writers × 25 create_in under tx_retry_write" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let (r0, r1, r2, r3) = conc_write_four()
@@ -296,7 +296,7 @@ priv fn conc_cas_two(id: i64)
     }
 }
 
-test "concurrency: PoolTasks — CAS concurrent, deux patch_at(v0) → 1 gagnant + 1 Conflict" {
+test "concurrency: PoolTasks — concurrent CAS, two patch_at(v0) → 1 winner + 1 Conflict" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let created = ConcProduct.create(.{ sku: "CASRACE-1", name: "v0" })?
@@ -354,7 +354,7 @@ priv fn conc_cas_reread(
     wins
 }
 
-test "concurrency: PoolTasks — CAS concurrent avec relecture, les deux écritures réussissent" {
+test "concurrency: PoolTasks — concurrent CAS with re-read, both writes succeed" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let created = ConcProduct.create(.{ sku: "CASREREAD-1", name: "v0" })?
@@ -443,7 +443,7 @@ priv fn conc_busy_two(
     }
 }
 
-test "concurrency: PoolTasks — Busy sans retry → le contender échoue Busy, aucun commit" {
+test "concurrency: PoolTasks — Busy without retry → the contender fails Busy, no commit" {
     provide { std.sys.Clock.Fixed, sql.sqlite.MemoryWith(busy_ms: 0u64), std.tasks.Tasks = std.tasks.PoolTasks } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let started = std.sync.Shared.new_atomic<u64>(0u64)

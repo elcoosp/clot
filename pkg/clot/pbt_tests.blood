@@ -138,7 +138,7 @@ priv fn pbt_loader_trial(mut t: std.Tape) -> bool needs { sql.Db } {
     }
 }
 
-test "P-pagination: page énumère exactement les n pk en ordre croissant" {
+test "P-pagination: page enumerates exactly the n pk in ascending order" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(PbtItem.create_table_sql(), [])?
         verify.property(name: "pbt_page_keyset", seed: 20261228u64, trials: 200u64) { mut t =>
@@ -147,7 +147,7 @@ test "P-pagination: page énumère exactement les n pk en ordre croissant" {
     }
 }
 
-test "P-loader: R.load(parents) correspond à la requête naïve par parent" {
+test "P-loader: R.load(parents) matches the naive per-parent query" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(PbtOwner.create_table_sql(), [])?
         let _ = sql.exec(PbtChild.create_table_sql(), [])?

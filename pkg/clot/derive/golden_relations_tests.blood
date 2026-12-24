@@ -1,5 +1,5 @@
-/// Golden SQL (WP-11.2) : requêtes émises par `@derive(clot.Relations)` — has_many (ordre + binds),
-/// belongs_to, many_to_many (2 requêtes), avec le texte exact des `IN (…)`, `ORDER BY`, alias et binds.
+/// Golden SQL (WP-11.2): queries emitted by `@derive(clot.Relations)` — has_many (order + binds),
+/// belongs_to, many_to_many (2 queries), with the exact text of the `IN (…)`, `ORDER BY`, aliases and binds.
 namespace clot
 
 @derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
@@ -140,7 +140,7 @@ priv fn grl_empty() -> sql.Rows {
     sql.Rows { columns: Vec.new<str>(), items: Vec.new<sql.Record>() }
 }
 
-test "golden SQL relations: has_many ordonné (views, id), IN lié" {
+test "golden SQL relations: ordered has_many (views, id), bound IN" {
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
         let u1 = GsRelUser { id: 1i64, name: "Ada" }
         let u2 = GsRelUser { id: 2i64, name: "Bob" }
@@ -150,7 +150,7 @@ test "golden SQL relations: has_many ordonné (views, id), IN lié" {
     }
 }
 
-test "golden SQL relations: belongs_to par PK cible (IN + ORDER BY)" {
+test "golden SQL relations: belongs_to by target PK (IN + ORDER BY)" {
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
         let p = GsRelPost { id: 5i64, author_id: 1i64, org_id: .Some(3i64), title: "a", views: 0i64 }
         sql.RecorderCtrl.push_rows(grl_rows(["id", "name"], [[sql.int(3i64), sql.text("Acme")]]))
@@ -159,7 +159,7 @@ test "golden SQL relations: belongs_to par PK cible (IN + ORDER BY)" {
     }
 }
 
-test "golden SQL relations: many_to_many en 2 requêtes (via puis cibles)" {
+test "golden SQL relations: many_to_many in 2 queries (via then targets)" {
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
         let p = GsRelPost { id: 5i64, author_id: 1i64, org_id: .None, title: "a", views: 0i64 }
         sql.RecorderCtrl.push_rows(grl_rows(["from_id", "to_id"], [[sql.int(5i64), sql.int(9i64)]]))

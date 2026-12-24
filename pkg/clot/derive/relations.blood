@@ -1,9 +1,9 @@
 /// `@derive(clot.Relations)` — deriver compile-time.
 ///
-/// Émet sur le struct `R` (`@clot.Relations(parent: "M")`) :
+/// Emits on struct `R` (`@clot.Relations(parent: "M")`):
 /// `pub fn R.load(parents: [M]) -> Vec<clot.With<M, R>> needs { sql.Db } fails { sql.Error }`.
-/// Chaque champ `@clot.Relations(kind: ...)` produit un loader batché (1 requête, 2 pour
-/// `many_to_many`), sans N+1 ; `parents` vide ⇒ 0 requête.
+/// Each `@clot.Relations(kind: ...)` field produces a batched loader (1 query, 2 for
+/// `many_to_many`), without N+1; `parents` empty ⇒ 0 queries.
 namespace clot
 
 priv fn rel_refuse(field: str, reason: str) -> std.meta.Refused {
@@ -90,7 +90,7 @@ priv fn rel_is_option_i64(s: std.meta.Schema, ty: std.meta.Ty) -> bool {
     }
 }
 
-/// Type de clé lisible depuis une ligne : `i64` ou `Option<i64>`.
+/// Key type readable from a row: `i64` or `Option<i64>`.
 priv fn rel_key_kind(s: std.meta.Schema, ty: std.meta.Ty) -> Option<bool> {
     if rel_is_option_i64(s, ty) { .Some(true) }
     else if rel_is_i64(s, ty) { .Some(false) }

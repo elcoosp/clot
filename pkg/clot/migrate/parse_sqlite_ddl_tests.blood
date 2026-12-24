@@ -1,4 +1,4 @@
-/// Preuve d'équivalence : `model_catalog_direct` (parse DDL) == `model_catalog` (replay SQLite).
+/// Equivalence proof: `model_catalog_direct` (DDL parse) == `model_catalog` (SQLite replay).
 namespace clot.migrate
 
 priv fn pt_table(name: str, ddl: str) -> clot.Table {
@@ -223,7 +223,7 @@ priv fn pt_gen_tables(seed: u64) -> Vec<clot.Table> {
     tables
 }
 
-test "parse_ddl: equivalence sur DDL spatter et cas limites" {
+test "parse_ddl: equivalence on spatter DDL and edge cases" {
     let tables: Vec<clot.Table> = [
         pt_table("orgs", "CREATE TABLE IF NOT EXISTS \"orgs\" (\"id\" INTEGER PRIMARY KEY, \"name\" TEXT NOT NULL) STRICT"),
         pt_table("users", "CREATE TABLE IF NOT EXISTS \"users\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"email\" TEXT NOT NULL UNIQUE, \"org_id\" INTEGER REFERENCES \"orgs\" (\"id\") ON DELETE CASCADE ON UPDATE SET NULL, \"age\" INTEGER DEFAULT 0, \"bio\" TEXT DEFAULT 'a b''c') STRICT"),
@@ -246,7 +246,7 @@ test "parse_ddl: equivalence sur DDL spatter et cas limites" {
         pt_equiv(tables.clone())?
     }
     assert ok
-    // même résultat que l'ordre attendu, tables triées, sans base
+    // same result as the expected order, tables sorted, without a database
     let cat: Catalog = model_catalog_direct(tables.clone())
     assert cat.tables.len() == 15u64
     for i in 0u64..cat.tables.len() {
@@ -256,7 +256,7 @@ test "parse_ddl: equivalence sur DDL spatter et cas limites" {
     }
 }
 
-test "parse_ddl: equivalence sur exemples blog et inventory" {
+test "parse_ddl: equivalence on blog and inventory examples" {
     let blog: Vec<clot.Table> = [
         pt_table("tags", "CREATE TABLE IF NOT EXISTS \"tags\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"name\" TEXT NOT NULL UNIQUE) STRICT"),
         pt_table("users", "CREATE TABLE IF NOT EXISTS \"users\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"email\" TEXT NOT NULL UNIQUE, \"name\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL DEFAULT 0, \"updated_at\" INTEGER NOT NULL DEFAULT 0, \"version\" INTEGER NOT NULL DEFAULT 0, \"deleted_at\" INTEGER) STRICT"),
@@ -274,7 +274,7 @@ test "parse_ddl: equivalence sur exemples blog et inventory" {
     assert ok_inv
 }
 
-test "parse_ddl: equivalence sur 64 schemas generes (types, defauts, FK, STRICT, WITHOUT ROWID)" {
+test "parse_ddl: equivalence on 64 generated schemas (types, defaults, FK, STRICT, WITHOUT ROWID)" {
     let good: u64 = 0u64
     for seed in 1u64..65u64 {
         let tables: Vec<clot.Table> = pt_gen_tables(seed)
@@ -287,7 +287,7 @@ test "parse_ddl: equivalence sur 64 schemas generes (types, defauts, FK, STRICT,
     assert good == 64u64
 }
 
-test "parse_ddl: WITHOUT ROWID cle INTEGER PK numerote son index apres les UNIQUE" {
+test "parse_ddl: WITHOUT ROWID INTEGER key PK numbers its index after the UNIQUE ones" {
     let tables: Vec<clot.Table> = [
         pt_table("wr", "CREATE TABLE IF NOT EXISTS \"wr\" (\"id\" INTEGER PRIMARY KEY, \"c0\" TEXT UNIQUE, \"c1\" TEXT UNIQUE) WITHOUT ROWID"),
         pt_table("wrs", "CREATE TABLE IF NOT EXISTS \"wrs\" (\"id\" INTEGER PRIMARY KEY, \"c0\" TEXT UNIQUE) WITHOUT ROWID, STRICT"),
@@ -302,7 +302,7 @@ test "parse_ddl: WITHOUT ROWID cle INTEGER PK numerote son index apres les UNIQU
     assert ok
     let cat: Catalog = model_catalog_direct(tables)
     let text: str = canonical(cat)
-    // SQLite nomme l'index PK d'une table WITHOUT ROWID a cle INTEGER seul en dernier.
+    // SQLite names the PK index of a table WITHOUT ROWID with a single INTEGER key last.
     assert text.contains("idx sqlite_autoindex_wr_1|uq=1|cols=c0")
     assert text.contains("idx sqlite_autoindex_wr_2|uq=1|cols=c1")
     assert text.contains("idx sqlite_autoindex_wr_3|uq=1|cols=id")
@@ -314,7 +314,7 @@ test "parse_ddl: WITHOUT ROWID cle INTEGER PK numerote son index apres les UNIQU
     assert text.contains("idx sqlite_autoindex_wrk_2|uq=1|cols=c0")
 }
 
-test "parse_ddl: direct est pur et ne demande pas de base" {
+test "parse_ddl: direct is pure and does not require a database" {
     let tables: Vec<clot.Table> = [
         pt_table("t", "CREATE TABLE \"t\" (\"id\" INTEGER PRIMARY KEY, \"s\" TEXT) STRICT"),
     ]

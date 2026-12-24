@@ -23,7 +23,7 @@ pub struct WpSaveDoc {
     pub updated_at: i64,
 }
 
-test "derive(clot.Entity): save remplace toute la ligne par PK" {
+test "derive(clot.Entity): save replaces the whole row by PK" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpSaveUser.create_table_sql(), [])?
         let u = WpSaveUser.create(.{ email: "ada@acme.dev", name: "Ada" })?
@@ -33,7 +33,7 @@ test "derive(clot.Entity): save remplace toute la ligne par PK" {
     }
 }
 
-test "derive(clot.Entity): save avec timestamps garde created_at et rafraîchit updated_at" {
+test "derive(clot.Entity): save with timestamps keeps created_at and refreshes updated_at" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpSaveDoc.create_table_sql(), [])?
         let row = spatter.insert(WpSaveDoc.table())
@@ -47,7 +47,7 @@ test "derive(clot.Entity): save avec timestamps garde created_at et rafraîchit 
     }
 }
 
-test "derive(clot.Entity): destroy supprime la ligne et renvoie le nombre affecté" {
+test "derive(clot.Entity): destroy deletes the row and returns the number affected" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpSaveUser.create_table_sql(), [])?
         let u = WpSaveUser.create(.{ email: "a@x.dev", name: "A" })?

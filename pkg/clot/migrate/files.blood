@@ -1,8 +1,8 @@
-/// Fichiers de migration `NNNN_name.sql` : lecture, nommage, détection destructif.
+/// Migration files `NNNN_name.sql`: reading, naming, destructive detection.
 namespace clot
 
-/// Une migration lue depuis `migrations/NNNN_name.sql`.
-/// `destructive` vaut vrai si le marqueur `-- clot: destructive` est présent en première ligne non vide.
+/// A migration read from `migrations/NNNN_name.sql`.
+/// `destructive` is true if the `-- clot: destructive` marker is present on the first non-empty line.
 pub struct MigrationFile {
     pub version: i64,
     pub name: str,
@@ -12,9 +12,9 @@ pub struct MigrationFile {
 
 namespace clot.migrate
 
-/// Un fichier `.sql` mal nommé est signalé comme `clot.Error.Usage` ; les autres fichiers (hors `.sql`)
-/// et les sous-dossiers sont ignorés. Les versions en double sont refusées (`clot.Error.Usage`).
-/// Les trous de version sont permis.
+/// A misnamed `.sql` file is reported as `clot.Error.Usage`; other files (outside `.sql`)
+/// and subdirectories are ignored. Duplicate versions are rejected (`clot.Error.Usage`).
+/// Version gaps are allowed.
 pub fn files(dir: str) -> Vec<clot.MigrationFile> needs { std.sys.Fs } fails { std.sys.IoError, clot.Error } {
     let entries = std.sys.Fs.list(dir)?
     let out: Vec<clot.MigrationFile> = []
@@ -82,7 +82,7 @@ priv fn digit_value(c: u8) -> i64 fails { clot.Error } {
     (c - 48u8).to_i64()
 }
 
-/// Vrai si `name` est non vide et ne contient que `[a-z0-9_]`.
+/// True if `name` is non-empty and contains only `[a-z0-9_]`.
 pub fn migration_name_valid(name: str) -> bool from {} {
     let n = name.len()
     if n == 0u64 { return false }
@@ -94,7 +94,7 @@ pub fn migration_name_valid(name: str) -> bool from {} {
     true
 }
 
-/// `NNNN_name.sql` (version zéro-paddée sur 4 chiffres ; bornée à 0..=9999).
+/// `NNNN_name.sql` (zero-padded version on 4 digits; bounded to 0..=9999).
 pub fn file_name(version: i64, name: str) -> str from {} {
     let v: u64 = if version < 0i64 { 0u64 } else { version.to_u64() % 10000u64 }
     let s: str = ""
@@ -108,7 +108,7 @@ pub fn file_name(version: i64, name: str) -> str from {} {
     s
 }
 
-/// Version suivante : max + 1, ou 1 pour une liste vide.
+/// Next version: max + 1, or 1 for an empty list.
 pub fn next_version(files: [clot.MigrationFile]) -> i64 from {} {
     let max: i64 = 0i64
     for i in 0..files.len() {
@@ -117,12 +117,12 @@ pub fn next_version(files: [clot.MigrationFile]) -> i64 from {} {
     max + 1i64
 }
 
-/// Détection lexicale conservatrice : hors commentaires (`--`, `/* */`) et littéraux (`'...'`, `"..."`,
-/// `` `...` ``), vrai si le texte contient un mot-clé `DROP`, `TRUNCATE`, `RENAME`, ou la suite
-/// `DELETE FROM`. Les faux positifs sont acceptés ; les littéraux et commentaires sont ignorés.
-/// Limites : les chaînes dollar-quotées PostgreSQL (`$$...$$`) ne sont pas reconnues (leur contenu est
-/// analysé, ce qui peut produire un faux positif), et un mot-clé composé via un COMMENT ON n'est pas
-/// détecté (aucun ne l'est, ce n'est pas du SQL exécuté). Les identifiants entre guillemets sont ignorés.
+/// Conservative lexical detection: outside comments (`--`, `/* */`) and literals (`'...'`, `"..."`,
+/// `` `...` ``), true if the text contains a keyword `DROP`, `TRUNCATE`, `RENAME`, or the sequence
+/// `DELETE FROM`. False positives are accepted; literals and comments are ignored.
+/// Limitations: PostgreSQL dollar-quoted strings (`$$...$$`) are not recognized (their content is
+/// analyzed, which can produce a false positive), and a keyword composed via a COMMENT ON is not
+/// detected (none are, it is not executed SQL). Quoted identifiers are ignored.
 pub fn is_destructive(sql_text: str) -> bool from {} {
     let n = sql_text.len()
     let bs: [u8] = sql_text
@@ -177,7 +177,7 @@ pub fn is_destructive(sql_text: str) -> bool from {} {
     false
 }
 
-/// Vrai si la première ligne non vide commence par `-- clot: destructive`.
+/// True if the first non-empty line starts with `-- clot: destructive`.
 pub fn has_marker(sql_text: str) -> bool from {} {
     let lines = sql_text.lines()
     let n = lines.len()

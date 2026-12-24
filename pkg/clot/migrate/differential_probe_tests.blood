@@ -1,7 +1,7 @@
-/// Sonde Blood du fuzz différentiel : lit un lot de cas (variables d'env `CLOT_PROBE_IN` /
-/// `CLOT_PROBE_OUT`), calcule pour chacun `model_catalog_direct` (catalogue cible), le catalogue
-/// vivant (SQLite mémoire) et le plan `diff`, puis écrit une ligne JSON par cas.
-/// Sans variables d'env, le test est un no-op.
+/// Blood probe of the differential fuzz: reads a batch of cases (env vars `CLOT_PROBE_IN` /
+/// `CLOT_PROBE_OUT`), computes for each `model_catalog_direct` (target catalog), the
+/// live catalog (in-memory SQLite) and the `diff` plan, then writes one JSON line per case.
+/// Without env vars, the test is a no-op.
 namespace clot.migrate
 
 priv fn pdp_esc(s: str) -> str {

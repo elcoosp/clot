@@ -1,24 +1,24 @@
-/// Introspection d'une base PostgreSQL en `Catalog` via l'API publique `sql` (information_schema + pg_indexes).
+/// PostgreSQL database introspection into a `Catalog` via the public `sql` API (information_schema + pg_indexes).
 ///
-/// Limites connues :
-/// - seul le schéma courant (`current_schema()`) est introspecté : les schémas multiples et les tables
-///   qualifiées `schema.table` ne sont pas gérés ;
-/// - tables uniquement : vues, vues matérialisées, partitions parentes/enfants et tables héritées ne sont
-///   pas distinguées (leurs entrées information_schema sont remontées comme des tables ordinaires) ;
-/// - colonnes générées (`GENERATED ALWAYS AS (...) STORED`) : la colonne est présente, mais l'expression de
-///   génération n'est pas exposée (seuls `column_default` et l'identité le sont) ;
-/// - `unique` sur une colonne reflète les contraintes UNIQUE mono-colonne ; un index unique autonome
-///   apparaît dans `indexes` mais ne marque pas la colonne `unique` (SQLite le marque via `index_list`) ;
-/// - clés étrangères composites : appariement source/cible par ordinal simplifié, le cas mono-colonne est
-///   exact ;
-/// - parsing de `indexdef` simple : nom, `UNIQUE`, et colonnes de la liste `( ... )` ; les index
-///   d'expression (`lower(email)`), les index partiels (`WHERE ...`), `INCLUDE`, `NULLS FIRST/LAST` et
-///   les méthodes autres que btree ne sont pas interprétés au-delà du texte brut ;
-/// - types normalisés vers un ensemble canonique (`BIGINT`, `TEXT`, `BOOLEAN`, ...) : toute précision
-///   (`varchar(255)`, `numeric(4,2)`, `timestamp(3)`) est perdue, et `serial`/`identity` deviennent `BIGINT`.
-/// - `array` est canonisé en `ARRAY` sans type d'élément.
+/// Known limitations:
+/// - only the current schema (`current_schema()`) is introspected: multiple schemas and tables
+///   qualified as `schema.table` are not supported;
+/// - tables only: views, materialized views, parent/child partitions and inherited tables are not
+///   distinguished (their information_schema entries are returned as ordinary tables);
+/// - generated columns (`GENERATED ALWAYS AS (...) STORED`): the column is present, but the generation
+///   expression is not exposed (only `column_default` and identity are);
+/// - `unique` on a column reflects single-column UNIQUE constraints; a standalone unique index
+///   appears in `indexes` but does not mark the column `unique` (SQLite marks it via `index_list`);
+/// - composite foreign keys: source/target pairing by simplified ordinal, the single-column case is
+///   exact;
+/// - simple `indexdef` parsing: name, `UNIQUE`, and columns from the `( ... )` list; expression
+///   indexes (`lower(email)`), partial indexes (`WHERE ...`), `INCLUDE`, `NULLS FIRST/LAST` and
+///   methods other than btree are not interpreted beyond the raw text;
+/// - types normalized to a canonical set (`BIGINT`, `TEXT`, `BOOLEAN`, ...): all precision
+///   (`varchar(255)`, `numeric(4,2)`, `timestamp(3)`) is lost, and `serial`/`identity` become `BIGINT`.
+/// - `array` is canonicalized to `ARRAY` without an element type.
 ///
-/// PostgreSQL est dev-only / non audité (crypto `pkg/pg`) : le cœur prod v1.0 reste SQLite.
+/// PostgreSQL is dev-only / unaudited (crypto `pkg/pg`): the v1.0 prod core remains SQLite.
 namespace clot.migrate
 
 @derive(sql.Row)
@@ -56,7 +56,7 @@ priv struct PgIndexRow {
     pub indexdef: str,
 }
 
-/// `true` si la variable d'environnement `PG_URL` est définie et non vide (conditionne les tests réels PG).
+/// `true` if the `PG_URL` environment variable is defined and non-empty (gates the real PG tests).
 pub fn pg_enabled() -> bool needs { std.sys.Env } {
     match std.os.env_bytes("PG_URL") {
         Option.None => false,
@@ -64,7 +64,7 @@ pub fn pg_enabled() -> bool needs { std.sys.Env } {
     }
 }
 
-/// Canonise un `data_type` PostgreSQL (`information_schema.columns`) en type canonique comparable au modèle.
+/// Canonicalizes a PostgreSQL `data_type` (`information_schema.columns`) into a canonical type comparable to the model.
 pub fn canon_pg_type(t: str) -> str from {} {
     let raw: str = std.text.ascii_lower_str(std.text.trim(t))
     if raw == "smallint" || raw == "int2" || raw == "integer" || raw == "int" || raw == "int4" || raw == "bigint" || raw == "int8" {
@@ -218,8 +218,8 @@ priv fn pg_idx_cmp(a: IdxCat, b: IdxCat) -> std.Ordering {
     if o is std.Ordering.Equal { std.text.cmp(std.text.join(a.columns, ","), std.text.join(b.columns, ",")) } else { o }
 }
 
-/// Introspecte le schéma courant de la base PostgreSQL courante en `Catalog` canonique.
-/// Les tables sont triées par nom, les colonnes restent en ordre ordinal, fks et index sont triés.
+/// Introspects the current schema of the current PostgreSQL database into a canonical `Catalog`.
+/// Tables are sorted by name, columns remain in ordinal order, fks and indexes are sorted.
 pub fn live_catalog_pg() -> Catalog needs { sql.Db } fails { sql.Error } {
     let col_rows: Vec<PgColumnRow> = sql"SELECT table_name, column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = current_schema() ORDER BY table_name, ordinal_position".query_as<PgColumnRow>()?
     let con_rows: Vec<PgConstraintRow> = sql"SELECT tc.table_name AS table_name, tc.constraint_name AS constraint_name, tc.constraint_type AS constraint_type, kcu.column_name AS column_name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = tc.constraint_name AND kcu.constraint_schema = tc.constraint_schema AND kcu.table_name = tc.table_name WHERE tc.table_schema = current_schema() AND tc.constraint_type IN ('PRIMARY KEY', 'UNIQUE') ORDER BY tc.table_name, tc.constraint_name, kcu.ordinal_position".query_as<PgConstraintRow>()?

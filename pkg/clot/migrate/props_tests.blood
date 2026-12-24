@@ -51,7 +51,7 @@ priv fn p_cat(n_tables: u64, seed: u64) -> Catalog {
     Catalog { tables: tables }
 }
 
-test "props: P1 un Problem interdit tout step destructif" {
+test "props: P1 a Problem forbids any destructive step" {
     let bad = p_plan([p_step("ALTER TABLE \"t\" RENAME COLUMN \"a\" TO \"b\"", true, "t")], [p_prob("t", "a")])
     assert !p1_no_destructive_with_problems(bad)
     let ok_problem_no_step = p_plan([], [p_prob("t", "a")])
@@ -62,7 +62,7 @@ test "props: P1 un Problem interdit tout step destructif" {
     assert p1_no_destructive_with_problems(ok_nondestructive_with_problem)
 }
 
-test "props: P2 pas de doublon de CREATE TABLE" {
+test "props: P2 no duplicate CREATE TABLE" {
     let dup = p_plan([
         p_step("CREATE TABLE a(id INTEGER)", false, "a"),
         p_step("CREATE TABLE b(id INTEGER)", false, "b"),
@@ -77,7 +77,7 @@ test "props: P2 pas de doublon de CREATE TABLE" {
     assert p2_no_duplicate_create(distinct)
 }
 
-test "props: P3 tout ADD COLUMN cible une table existante ou créée" {
+test "props: P3 every ADD COLUMN targets an existing or created table" {
     let p = p_plan([
         p_step("CREATE TABLE a(id INTEGER)", false, "a"),
         p_step("ALTER TABLE a ADD COLUMN x TEXT", false, "a"),
@@ -90,7 +90,7 @@ test "props: P3 tout ADD COLUMN cible une table existante ou créée" {
     assert p3_add_column_tables_exist(orphan, ["ghost"])
 }
 
-test "props: P4 et check_plan" {
+test "props: P4 and check_plan" {
     assert p4_empty(p_plan([], []))
     let non_empty = p_plan([p_step("CREATE TABLE a(id INTEGER)", false, "a")], [])
     assert !p4_empty(non_empty)
@@ -99,7 +99,7 @@ test "props: P4 et check_plan" {
     assert check_plan(clean, ["t"]).len() == 0u64
 }
 
-test "props: diff(cat, cat) est vide sur catalogues pseudo-aléatoires" {
+test "props: diff(cat, cat) is empty on pseudo-random catalogs" {
     let seed: u64 = 7u64
     let empty: Vec<str> = []
     for i in 0u64..200u64 {
@@ -114,7 +114,7 @@ test "props: diff(cat, cat) est vide sur catalogues pseudo-aléatoires" {
     }
 }
 
-test "props: diff avec Problems n'émet aucun step destructif (pseudo-aléatoire)" {
+test "props: diff with Problems emits no destructive step (pseudo-random)" {
     let seed: u64 = 42u64
     for i in 0u64..200u64 {
         seed = (seed * 1103515245u64 + 12345u64) % 2147483648u64

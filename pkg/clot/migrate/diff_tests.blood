@@ -38,7 +38,7 @@ priv fn t_has_problem(p: clot.Plan, column: str, kind: clot.ProblemKind) -> bool
     false
 }
 
-test "diff: table du modèle absente -> CREATE TABLE non destructif" {
+test "diff: model table absent -> non-destructive CREATE TABLE" {
     let model = t_cat([t_basic([t_col("id", "INTEGER", false, Option<str>.None, true, false),
                                 t_col("name", "TEXT", true, Option<str>.None, false, false)])])
     let ddl = "CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
@@ -51,7 +51,7 @@ test "diff: table du modèle absente -> CREATE TABLE non destructif" {
     assert p1_no_destructive_with_problems(p)
 }
 
-test "diff: table du modèle absente sans DDL -> Problem NeedsRewrite" {
+test "diff: model table absent without DDL -> Problem NeedsRewrite" {
     let model = t_cat([t_tab("t", [t_col("id", "INTEGER", false, Option<str>.None, true, false)], [], [])])
     let p = diff([], model, t_cat([]), [])
     assert p.steps.len() == 0u64
@@ -60,7 +60,7 @@ test "diff: table du modèle absente sans DDL -> Problem NeedsRewrite" {
     assert p.problems[0u64].table == "t"
 }
 
-test "diff: colonne nullable ou avec défaut ajoutée -> ADD COLUMN" {
+test "diff: nullable column or with default added -> ADD COLUMN" {
     let model = t_cat([t_basic([
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("name", "TEXT", true, Option<str>.None, false, false),
@@ -81,7 +81,7 @@ test "diff: colonne nullable ou avec défaut ajoutée -> ADD COLUMN" {
     assert p.steps[2u64].sql == "ALTER TABLE \"t\" ADD COLUMN \"code\" TEXT NOT NULL DEFAULT 'x'"
 }
 
-test "diff: colonne NOT NULL sans défaut ajoutée -> Problem NeedsRewrite" {
+test "diff: NOT NULL column without default added -> Problem NeedsRewrite" {
     let model = t_cat([t_basic([
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("name", "TEXT", true, Option<str>.None, false, false),
@@ -97,7 +97,7 @@ test "diff: colonne NOT NULL sans défaut ajoutée -> Problem NeedsRewrite" {
     assert t_has_problem(p, "code", clot.ProblemKind.NeedsRewrite)
 }
 
-test "diff: colonne absente du modèle -> Problem MissingInDb, jamais de DROP" {
+test "diff: column absent from model -> Problem MissingInDb, never DROP" {
     let model = t_cat([t_basic([
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("name", "TEXT", true, Option<str>.None, false, false),
@@ -117,7 +117,7 @@ test "diff: colonne absente du modèle -> Problem MissingInDb, jamais de DROP" {
     }
 }
 
-test "diff: type, nullabilité, défaut, unique, pk, fk différents -> Problems" {
+test "diff: different type, nullability, default, unique, pk, fk -> Problems" {
     let fk = FkCat { from: "org_id", to_table: "orgs", to_col: "id", on_delete: "CASCADE", on_update: "NO ACTION" }
     let model = t_cat([t_tab("t", [
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
@@ -146,7 +146,7 @@ test "diff: type, nullabilité, défaut, unique, pk, fk différents -> Problems"
     assert t_count_kind(p, clot.ProblemKind.ForeignKeyChanged) == 1u64
 }
 
-test "diff: index manquant -> CREATE [UNIQUE] INDEX ; index présent -> rien" {
+test "diff: missing index -> CREATE [UNIQUE] INDEX; index present -> nothing" {
     let cols: Vec<ColCat> = [
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("name", "TEXT", false, Option<str>.None, false, false),
@@ -169,7 +169,7 @@ test "diff: index manquant -> CREATE [UNIQUE] INDEX ; index présent -> rien" {
     assert p2.problems.len() == 0u64
 }
 
-test "diff: rename -> Step destructif sans Problem" {
+test "diff: rename -> destructive Step without Problem" {
     let model = t_cat([t_basic([
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("full_name", "TEXT", false, Option<str>.None, false, false),
@@ -188,7 +188,7 @@ test "diff: rename -> Step destructif sans Problem" {
     assert p1_no_destructive_with_problems(p)
 }
 
-test "diff: sans rename, le couple disparu/apparu reste deux Problems" {
+test "diff: without rename, the disappeared/appeared pair remains two Problems" {
     let model = t_cat([t_basic([
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("full_name", "TEXT", true, Option<str>.None, false, false),
@@ -203,7 +203,7 @@ test "diff: sans rename, le couple disparu/apparu reste deux Problems" {
     assert t_has_problem(p, "full_name", clot.ProblemKind.NeedsRewrite)
 }
 
-test "diff: rename destructif retenu dès qu'un Problem existe" {
+test "diff: destructive rename withheld as soon as a Problem exists" {
     let model = t_cat([t_basic([
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("full_name", "TEXT", false, Option<str>.None, false, false),
@@ -221,7 +221,7 @@ test "diff: rename destructif retenu dès qu'un Problem existe" {
     assert p1_no_destructive_with_problems(p)
 }
 
-test "diff: parents avant enfants dans l'ordre des CREATE TABLE" {
+test "diff: parents before children in CREATE TABLE order" {
     let fk = FkCat { from: "org_id", to_table: "orgs", to_col: "id", on_delete: "NO ACTION", on_update: "NO ACTION" }
     let users = t_tab("users", [
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
@@ -244,7 +244,7 @@ test "diff: parents avant enfants dans l'ordre des CREATE TABLE" {
     assert p2_no_duplicate_create(p)
 }
 
-test "diff: colonnes avant index ; table existante" {
+test "diff: columns before index; existing table" {
     let model = t_cat([t_tab("t", [
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("name", "TEXT", false, Option<str>.None, false, false),
@@ -264,7 +264,7 @@ test "diff: colonnes avant index ; table existante" {
     assert check_plan(p, ["t"]).len() == 0u64
 }
 
-test "diff: catalogues identiques -> plan vide" {
+test "diff: identical catalogs -> empty plan" {
     let fk = FkCat { from: "org_id", to_table: "orgs", to_col: "id", on_delete: "CASCADE", on_update: "NO ACTION" }
     let cat = t_cat([
         t_tab("orgs", [t_col("id", "INTEGER", false, Option<str>.None, true, false)], [], []),
@@ -280,7 +280,7 @@ test "diff: catalogues identiques -> plan vide" {
     assert p4_empty(p)
 }
 
-test "plan: base scratch vierge -> CREATE TABLE ; dialecte incompatible -> sql.Error.Usage" {
+test "plan: clean scratch database -> CREATE TABLE; incompatible dialect -> sql.Error.Usage" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let tables = [clot.Table {
             name: "items",
@@ -304,7 +304,7 @@ test "plan: base scratch vierge -> CREATE TABLE ; dialecte incompatible -> sql.E
     }
 }
 
-test "diff: modèle issu de model_catalog contre cible vide via SQLite mémoire" {
+test "diff: model from model_catalog against empty target via in-memory SQLite" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let tables = [
             clot.Table { name: "orgs", create_sql: "CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL)" },
@@ -320,7 +320,7 @@ test "diff: modèle issu de model_catalog contre cible vide via SQLite mémoire"
     }
 }
 
-test "diff: propriétés P1..P4 sur un scénario mixte" {
+test "diff: P1..P4 properties on a mixed scenario" {
     let model = t_cat([t_basic([
         t_col("id", "INTEGER", false, Option<str>.None, true, false),
         t_col("name", "TEXT", false, Option<str>.None, false, false),

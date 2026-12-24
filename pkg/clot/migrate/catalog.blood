@@ -1,7 +1,7 @@
-/// Catalogue canonique d'un schéma SQL : types, rendu déterministe et hash SHA-256.
+/// Canonical catalog of a SQL schema: types, deterministic rendering and SHA-256 hash.
 namespace clot.migrate
 
-/// Une colonne : type SQLite canonisé, contraintes et défaut normalisé.
+/// A column: canonicalized SQLite type, constraints and normalized default.
 @derive(Eq, Show)
 pub struct ColCat {
     pub name: str,
@@ -12,7 +12,7 @@ pub struct ColCat {
     pub unique: bool,
 }
 
-/// Une clé étrangère (une colonne source vers une colonne cible).
+/// A foreign key (a source column to a target column).
 @derive(Eq, Show)
 pub struct FkCat {
     pub from: str,
@@ -22,7 +22,7 @@ pub struct FkCat {
     pub on_update: str,
 }
 
-/// Un index (nom, unicité, colonnes dans l'ordre).
+/// An index (name, uniqueness, columns in order).
 @derive(Eq, Show)
 pub struct IdxCat {
     pub name: str,
@@ -30,7 +30,7 @@ pub struct IdxCat {
     pub columns: Vec<str>,
 }
 
-/// Une table : colonnes en ordre ordinal, fks et index.
+/// A table: columns in ordinal order, fks and indexes.
 @derive(Eq, Show)
 pub struct TableCat {
     pub name: str,
@@ -39,7 +39,7 @@ pub struct TableCat {
     pub indexes: Vec<IdxCat>,
 }
 
-/// Catalogue complet d'un schéma.
+/// Complete catalog of a schema.
 @derive(Eq, Show)
 pub struct Catalog {
     pub tables: Vec<TableCat>,
@@ -53,10 +53,10 @@ priv fn ddl_statement(raw: str) -> str {
     t
 }
 
-/// Construit le catalogue modèle par replay SQLite : exécute chaque `create_sql` dans la base fournie
-/// puis l'introspecte. Chemin de référence pour les tests d'équivalence (le chemin par défaut de
-/// `plan` et du CLI est `model_catalog_direct`). Les DDL sont regroupés en un seul script pour limiter
-/// les allers-retours avec le moteur. L'appelant veille à fournir une base vierge.
+/// Builds the model catalog by SQLite replay: executes each `create_sql` in the provided database
+/// then introspects it. Reference path for equivalence tests (the default path of
+/// `plan` and the CLI is `model_catalog_direct`). The DDL statements are grouped into a single script to limit
+/// round trips with the engine. The caller must provide a clean database.
 pub fn model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { sql.Error } {
     let script: str = std.text.with_capacity(256u64 * tables.len())
     for i in 0u64..tables.len() {
@@ -69,14 +69,14 @@ pub fn model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { s
     live_catalog()?
 }
 
-/// Construit le catalogue modèle sans base : parse les DDL émis par spatter (voir
-/// `parse_sqlite_ddl.blood`) au lieu de les rejouer dans SQLite puis d'introspecter.
-/// Chemin par défaut de `plan` et du CLI.
+/// Builds the model catalog without a database: parses the DDL emitted by spatter (see
+/// `parse_sqlite_ddl.blood`) instead of replaying them in SQLite then introspecting.
+/// Default path of `plan` and the CLI.
 pub fn model_catalog_direct(tables: [clot.Table]) -> Catalog from {} {
     catalog_from_ddl(tables)
 }
 
-/// Introspecte la base courante (SQLite) en catalogue canonique.
+/// Introspects the current database (SQLite) into a canonical catalog.
 pub fn live_catalog() -> Catalog needs { sql.Db } fails { sql.Error } {
     introspect_sqlite()?
 }
@@ -118,7 +118,7 @@ priv fn idx_cmp(a: IdxCat, b: IdxCat) -> std.Ordering {
     if o is std.Ordering.Equal { std.text.cmp(std.text.join(a.columns, ","), std.text.join(b.columns, ",")) } else { o }
 }
 
-/// Rendu canonique stable : tables triées par nom, colonnes en ordre ordinal, fks/index triés.
+/// Stable canonical rendering: tables sorted by name, columns in ordinal order, fks/indexes sorted.
 pub fn canonical(cat: Catalog) -> str from {} {
     let tables: Vec<TableCat> = cat.tables.clone()
     tables.sort_by(|a: TableCat, b: TableCat| -> std.Ordering { std.text.cmp(a.name, b.name) })
@@ -186,7 +186,7 @@ pub fn canonical(cat: Catalog) -> str from {} {
     out
 }
 
-/// SHA-256 du rendu canonique, 64 caractères hexadécimaux minuscules.
+/// SHA-256 of the canonical rendering, 64 lowercase hexadecimal characters.
 pub fn hash(cat: Catalog) -> str from {} {
     std.enc.hex_32(std.crypto.sha256(canonical(cat)))
 }

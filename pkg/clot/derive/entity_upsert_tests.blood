@@ -24,7 +24,7 @@ pub struct WpPlain {
     pub label: str,
 }
 
-test "derive(clot.Entity): upsert insère puis met à jour sur la cible de conflit" {
+test "derive(clot.Entity): upsert inserts then updates on the conflict target" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpAccount.create_table_sql(), [])?
         let first = spatter.insert(WpAccount.table())
@@ -42,7 +42,7 @@ test "derive(clot.Entity): upsert insère puis met à jour sur la cible de confl
     }
 }
 
-test "derive(clot.Entity): upsert_in met à jour dans une transaction" {
+test "derive(clot.Entity): upsert_in updates in a transaction" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpAccount.create_table_sql(), [])?
         let up = sql.tx() { tx =>
@@ -56,7 +56,7 @@ test "derive(clot.Entity): upsert_in met à jour dans une transaction" {
     }
 }
 
-test "derive(clot.Entity): upsert sans cible de conflit échoue Usage" {
+test "derive(clot.Entity): upsert without a conflict target fails Usage" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpPlain.create_table_sql(), [])?
         let usage: bool = try {

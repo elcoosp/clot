@@ -1,4 +1,4 @@
-/// Fuzz de convergence : un modèle aléatoire (DDL spatter-like) diff → apply → doit égaler le modèle.
+/// Convergence fuzz: a random model (spatter-like DDL) diff → apply → must equal the model.
 namespace clot.migrate
 
 priv struct FuzzCase {
@@ -23,8 +23,8 @@ priv fn fz_default(ty: str) -> str {
     if ty == "TEXT" { "'x'" } else { "0" }
 }
 
-/// Construit un catalogue modèle aléatoire et un DDL cible partiel (préfixes de colonnes,
-/// tables absentes) tel que le diff ne produise que des steps non destructifs.
+/// Builds a random model catalog and a partial target DDL (column prefixes,
+/// absent tables) such that the diff produces only non-destructive steps.
 priv fn fz_generate(seed: u64) -> FuzzCase {
     let rng = Lcg { state: seed }
     let n_tables: u64 = 1u64 + (fz_pick(rng.state, 4u64))
@@ -130,7 +130,7 @@ priv fn fz_apply(target_sqls: [str], steps: [clot.Step]) -> Catalog needs { sql.
     live_catalog()?
 }
 
-test "convergence: fuzz diff -> apply -> canonical == modele, second diff vide" {
+test "convergence: fuzz diff -> apply -> canonical == model, second diff empty" {
     let seeds: Vec<u64> = [
         7u64, 11u64, 23u64, 42u64, 99u64, 123u64, 256u64, 1024u64,
         2024u64, 4096u64, 8191u64, 12345u64, 65535u64, 100003u64, 314159u64, 999983u64,

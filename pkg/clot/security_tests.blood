@@ -1,4 +1,4 @@
-/// Tests adverses (WP-9.4) : identifiants hostiles, valeurs liées, scaffold, fichiers, logs.
+/// Adverse tests (WP-9.4): hostile identifiers, bound values, scaffold, files, logs.
 namespace clot
 
 @derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
@@ -30,7 +30,7 @@ priv fn sec_cat(tables: Vec<clot.migrate.TableCat>) -> clot.migrate.Catalog {
     clot.migrate.Catalog { tables: tables.clone() }
 }
 
-test "security: diff quote les identifiants hostiles (table, colonne)" {
+test "security: diff quotes hostile identifiers (table, column)" {
     let hostile_table: str = "users\"; DROP TABLE x; --"
     let hostile_col: str = "weird\"quote"
     let model = sec_cat([sec_table(hostile_table, [
@@ -47,7 +47,7 @@ test "security: diff quote les identifiants hostiles (table, colonne)" {
     assert p.steps[0u64].table == hostile_table
 }
 
-test "security: diff quote table, colonnes et index hostiles (rename, index)" {
+test "security: diff quotes hostile tables, columns and indexes (rename, index)" {
     let table: str = "t t"
     let old_name: str = "old name"
     let new_name: str = "new\"name"
@@ -80,7 +80,7 @@ test "security: diff quote table, colonnes et index hostiles (rename, index)" {
     assert saw_index
 }
 
-test "security: diff quote espaces, apostrophes et noms de table '...'" {
+test "security: diff quotes spaces, apostrophes and table names '...'" {
     let model = sec_cat([sec_table("...", [
         sec_col("id", "INTEGER", false, Option<str>.None, true, false),
         sec_col("a b", "TEXT", false, Option<str>.None, false, false),
@@ -98,7 +98,7 @@ test "security: diff quote espaces, apostrophes et noms de table '...'" {
     assert p.steps[2u64].sql == "ALTER TABLE \"...\" ADD COLUMN \"...\" TEXT"
 }
 
-test "security: le SQL quoté par diff s'exécute sans toucher aux tables voisines" {
+test "security: SQL quoted by diff executes without touching neighboring tables" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec("CREATE TABLE \"a b\" (\"id\" INTEGER PRIMARY KEY)", [])?
         let _ = sql.exec("CREATE TABLE guard (id INTEGER PRIMARY KEY)", [])?
@@ -124,7 +124,7 @@ priv struct SecScalarRow {
     pub v: str,
 }
 
-test "security: valeurs hostiles liées via create/patch/filter, table intacte" {
+test "security: hostile values bound via create/patch/filter, table intact" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp94Item.create_table_sql(), [])?
         let payload: str = "x'; DROP TABLE wp94_items; --"
@@ -145,7 +145,7 @@ test "security: valeurs hostiles liées via create/patch/filter, table intacte" 
     }
 }
 
-test "security: scaffold échappe table/colonnes hostiles et neutralise un DEFAULT multi-ligne" {
+test "security: scaffold escapes hostile tables/columns and neutralizes a multi-line DEFAULT" {
     let t = sec_table("users\"; DROP TABLE x; --", [
         sec_col("id", "INTEGER", false, Option<str>.None, true, false),
         sec_col("a b", "TEXT", false, Option<str>.None, false, false),
@@ -163,7 +163,7 @@ test "security: scaffold échappe table/colonnes hostiles et neutralise un DEFAU
     assert !src.contains("\npub struct Pwn")
 }
 
-test "security: scaffold neutralise un DEFAULT multi-ligne issu de l'introspection SQLite" {
+test "security: scaffold neutralizes a multi-line DEFAULT from SQLite introspection" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec("CREATE TABLE wp94_def (id INTEGER PRIMARY KEY, v TEXT DEFAULT (1 /*\npub struct Pwn {}\n*/ + 2))", [])?
         let cat = clot.migrate.live_catalog()?
@@ -173,11 +173,11 @@ test "security: scaffold neutralise un DEFAULT multi-ligne issu de l'introspecti
     }
 }
 
-test "security: fichier DROP sans marqueur refusé par verify_files, marqué accepté" {
+test "security: DROP file without marker rejected by verify_files, marked accepted" {
     let unmarked = clot.MigrationFile { version: 1i64, name: "drop_it", up: "DROP TABLE users;", destructive: false }
     let problems = clot.migrate.verify_files([unmarked])
     assert problems.len() == 1u64
-    assert problems[0u64].message.contains("destructif")
+    assert problems[0u64].message.contains("destructive")
     let marked = clot.MigrationFile {
         version: 1i64,
         name: "drop_it",
@@ -276,7 +276,7 @@ priv fn sec_log_has_secret(entries: [SecLogEntry], needle: str) -> bool {
     false
 }
 
-test "security: LogQueries ne journalise jamais les valeurs des paramètres" {
+test "security: LogQueries never logs parameter values" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         provide { SecLogBuf } {
             let _ = sql.exec(Wp94Item.create_table_sql(), [])?

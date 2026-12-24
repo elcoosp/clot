@@ -1,7 +1,7 @@
-/// Parseur des DDL SQLite émis par `spatter.sqlite.create_table_sql` vers un `Catalog` en mémoire.
-/// Couvre : CREATE TABLE [IF NOT EXISTS], colonnes (type, PK/AUTOINCREMENT, NOT NULL, UNIQUE,
-/// DEFAULT, REFERENCES/ON DELETE/ON UPDATE, CHECK), contraintes de table (PRIMARY KEY, UNIQUE,
-/// FOREIGN KEY, CHECK), suffixes WITHOUT ROWID / STRICT. Aucune base n'est ouverte.
+/// Parser for SQLite DDL emitted by `spatter.sqlite.create_table_sql` into an in-memory `Catalog`.
+/// Covers: CREATE TABLE [IF NOT EXISTS], columns (type, PK/AUTOINCREMENT, NOT NULL, UNIQUE,
+/// DEFAULT, REFERENCES/ON DELETE/ON UPDATE, CHECK), table constraints (PRIMARY KEY, UNIQUE,
+/// FOREIGN KEY, CHECK), WITHOUT ROWID / STRICT suffixes. No database is opened.
 namespace clot.migrate
 
 priv struct DdlScan {
@@ -380,7 +380,7 @@ priv fn ddl_parse_fk_actions(mut sc: DdlScan) -> DdlActs {
     DdlActs { del: del, upd: upd }
 }
 
-/// Parse `REFERENCES t [(col)] [ON DELETE/UPDATE ...]` (le mot REFERENCES est déjà consommé).
+/// Parses `REFERENCES t [(col)] [ON DELETE/UPDATE ...]` (the REFERENCES word is already consumed).
 priv fn ddl_parse_reference(mut sc: DdlScan, from_col: str) -> FkCat {
     let ref_table: str = ddl_take_ident(mut sc)
     let to_col: str = ""
@@ -814,8 +814,8 @@ priv fn ddl_fk_cmp(a: FkCat, b: FkCat) -> std.Ordering {
         .then(std.text.cmp(a.on_update, b.on_update))
 }
 
-/// Construit le catalogue en mémoire en parsant les DDL (sans base), mêmes conventions
-/// que `live_catalog` : tables triées par nom, colonnes ordinales, fks triées, index auto générés.
+/// Builds the in-memory catalog by parsing the DDL (without a database), same conventions
+/// as `live_catalog`: tables sorted by name, ordinal columns, sorted fks, auto-generated indexes.
 pub fn catalog_from_ddl(tables: [clot.Table]) -> Catalog from {} {
     let raw: Vec<DdlTable> = Vec.with_capacity<DdlTable>(tables.len())
     for i in 0u64..tables.len() {

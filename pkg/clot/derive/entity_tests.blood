@@ -40,7 +40,7 @@ test "derive(clot.Entity): query, find, find_or_fail, exists, TableDef" {
     }
 }
 
-test "derive(clot.Entity): page keyset sur la PK" {
+test "derive(clot.Entity): keyset page on the PK" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpUser.create_table_sql(), [])?
         for i in 0..5 {
@@ -62,7 +62,7 @@ test "derive(clot.Entity): page keyset sur la PK" {
     }
 }
 
-test "derive(clot.Entity): page avec limit 0 renvoie une page vide" {
+test "derive(clot.Entity): page with limit 0 returns an empty page" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpUser.create_table_sql(), [])?
         let _ = spatter.insert(WpUser.table()).values(.{ email: "u@x.dev", name: "n" }).exec()?

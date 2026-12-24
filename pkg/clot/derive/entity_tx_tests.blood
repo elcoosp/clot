@@ -21,7 +21,7 @@ pub struct WpTxNote {
     pub deleted_at: Option<i64>,
 }
 
-test "derive(clot.Entity): _in(tx) — create_in commit et find_in dans une tx suivante" {
+test "derive(clot.Entity): _in(tx) — create_in commits and find_in in a subsequent tx" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxUser.create_table_sql(), [])?
         let id = sql.tx() { tx =>
@@ -36,7 +36,7 @@ test "derive(clot.Entity): _in(tx) — create_in commit et find_in dans une tx s
     }
 }
 
-test "derive(clot.Entity): _in(tx) — un rollback défait un create_in" {
+test "derive(clot.Entity): _in(tx) — a rollback undoes a create_in" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxUser.create_table_sql(), [])?
         let res = try sql.tx() { tx =>
@@ -51,7 +51,7 @@ test "derive(clot.Entity): _in(tx) — un rollback défait un create_in" {
     }
 }
 
-test "derive(clot.Entity): _in(tx) — un select dans la même tx voit la ligne insérée" {
+test "derive(clot.Entity): _in(tx) — a select in the same tx sees the inserted row" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxUser.create_table_sql(), [])?
         let seen = sql.tx() { tx =>
@@ -91,7 +91,7 @@ test "derive(clot.Entity): _in(tx) — wrappers CRUD" {
     }
 }
 
-test "derive(clot.Entity): _in(tx) — soft_delete_in et restore_in" {
+test "derive(clot.Entity): _in(tx) — soft_delete_in and restore_in" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxNote.create_table_sql(), [])?
         let n = spatter.insert(WpTxNote.table()).values(.{ body: "n" }).returning_one()?

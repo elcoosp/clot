@@ -1,22 +1,22 @@
-/// Propriétés invariantes d'un `clot.Plan` (testables sans base).
-/// P1 : un plan avec problems n'émet aucun step destructif.
-/// P2 : aucun doublon de table dans les steps CREATE TABLE.
-/// P3 : chaque ADD COLUMN cible une table existante ou créée par le plan.
-/// P4 : diff(cat, cat) est vide.
+/// Invariant properties of a `clot.Plan` (testable without a database).
+/// P1: a plan with problems emits no destructive step.
+/// P2: no duplicate table in CREATE TABLE steps.
+/// P3: each ADD COLUMN targets an existing table or one created by the plan.
+/// P4: diff(cat, cat) is empty.
 namespace clot.migrate
 
-/// Vrai si le step crée une table (`CREATE TABLE ...`).
+/// True if the step creates a table (`CREATE TABLE ...`).
 pub fn is_create_step(s: clot.Step) -> bool from {} {
     std.text.ascii_upper_str(std.text.trim(s.sql)).starts_with("CREATE TABLE")
 }
 
-/// Vrai si le step ajoute une colonne (`ALTER TABLE ... ADD COLUMN ...`).
+/// True if the step adds a column (`ALTER TABLE ... ADD COLUMN ...`).
 pub fn is_add_column_step(s: clot.Step) -> bool from {} {
     let u: str = std.text.ascii_upper_str(std.text.trim(s.sql))
     u.starts_with("ALTER TABLE") && u.contains("ADD COLUMN")
 }
 
-/// P1 : `problems` vide ou aucun step destructif.
+/// P1: `problems` empty or no destructive step.
 pub fn p1_no_destructive_with_problems(p: clot.Plan) -> bool from {} {
     if p.problems.len() == 0u64 { return true }
     for i in 0u64..p.steps.len() {
@@ -25,7 +25,7 @@ pub fn p1_no_destructive_with_problems(p: clot.Plan) -> bool from {} {
     true
 }
 
-/// P2 : aucun nom de table créé deux fois dans les steps CREATE TABLE.
+/// P2: no table name created twice in CREATE TABLE steps.
 pub fn p2_no_duplicate_create(p: clot.Plan) -> bool from {} {
     let seen: Vec<str> = []
     for i in 0u64..p.steps.len() {
@@ -37,7 +37,7 @@ pub fn p2_no_duplicate_create(p: clot.Plan) -> bool from {} {
     true
 }
 
-/// P3 : chaque ADD COLUMN référence une table connue (`existing`) ou créée par le plan.
+/// P3: each ADD COLUMN references a known table (`existing`) or one created by the plan.
 pub fn p3_add_column_tables_exist(p: clot.Plan, existing: [str]) -> bool from {} {
     let known: Vec<str> = Vec.with_capacity<str>(existing.len() + p.steps.len())
     for i in 0u64..existing.len() { known.push(existing[i].clone()) }
@@ -51,13 +51,13 @@ pub fn p3_add_column_tables_exist(p: clot.Plan, existing: [str]) -> bool from {}
     true
 }
 
-/// P4 : un plan sans différence est entièrement vide.
+/// P4: a plan without differences is entirely empty.
 pub fn p4_empty(p: clot.Plan) -> bool from {} {
     p.steps.len() == 0u64 && p.problems.len() == 0u64
 }
 
-/// Évalue P1..P3 sur un plan quelconque et renvoie les propriétés violées (vide = ok).
-/// P4 (`diff(cat, cat)` vide) s'évalue séparément avec `p4_empty`.
+/// Evaluates P1..P3 on any plan and returns the violated properties (empty = ok).
+/// P4 (`diff(cat, cat)` empty) is evaluated separately with `p4_empty`.
 pub fn check_plan(p: clot.Plan, existing: [str]) -> Vec<str> from {} {
     let out: Vec<str> = []
     if !p1_no_destructive_with_problems(p) { out.push("P1") }

@@ -1,4 +1,4 @@
-/// Introspection d'une base SQLite en `Catalog` via l'API publique `sql` (PRAGMA + sqlite_master).
+/// SQLite database introspection into a `Catalog` via the public `sql` API (PRAGMA + sqlite_master).
 namespace clot.migrate
 
 @derive(sql.Row)
@@ -47,13 +47,13 @@ priv struct IndexInfoRow {
     pub name: Option<str>,
 }
 
-/// Canonise un type SQLite : trim + majuscules ASCII (`integer` -> `INTEGER`).
+/// Canonicalizes a SQLite type: trim + ASCII uppercase (`integer` -> `INTEGER`).
 pub fn canon_type(t: str) -> str from {} {
     std.text.ascii_upper_str(std.text.trim(t))
 }
 
-/// Normalise la valeur par défaut de `PRAGMA table_info` :
-/// `NULL`/absent -> None ; `0` -> Some("0") ; le reste trimé.
+/// Normalizes the default value of `PRAGMA table_info`:
+/// `NULL`/absent -> None; `0` -> Some("0"); the rest trimmed.
 pub fn norm_default(v: Option<str>) -> Option<str> from {} {
     match v {
         Option.None => Option.None,
@@ -150,7 +150,7 @@ priv fn build_table(name: str) -> TableCat needs { sql.Db } fails { sql.Error } 
     TableCat { name: name.clone(), columns: cols, fks: fks, indexes: indexes }
 }
 
-/// Introspecte toutes les tables utilisateur de la base SQLite courante.
+/// Introspects all user tables in the current SQLite database.
 pub fn introspect_sqlite() -> Catalog needs { sql.Db } fails { sql.Error } {
     let masters: Vec<MasterRow> = sql"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name".query_as<MasterRow>()?
     let tables: Vec<TableCat> = Vec.with_capacity<TableCat>(masters.len())

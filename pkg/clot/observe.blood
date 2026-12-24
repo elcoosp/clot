@@ -1,12 +1,12 @@
-/// Observabilité `clot` : layer `LogQueries` au-dessus de `sql.Db`.
+/// `clot` observability: `LogQueries` layer on top of `sql.Db`.
 ///
-/// `provide { clot.LogQueries }` enveloppe l'opération SQL et émet pour chaque appel
-/// (`run`, `run_batch`, `exec_script`, `begin`, `commit`, `rollback`, `run_savepoint`) un
-/// événement `Info` structuré sur la target `"clot.query"`, avec les champs `kind`
+/// `provide { clot.LogQueries }` wraps the SQL operation and emits, for each call
+/// (`run`, `run_batch`, `exec_script`, `begin`, `commit`, `rollback`, `run_savepoint`), an
+/// `Info` event structured on the `"clot.query"` target, with fields `kind`
 /// (`query`, `exec`, `returning`, `tx_*`, `batch` forwards, `begin`, `commit`, `rollback`,
-/// `savepoint`, `exec_script`), `table` quand elle est détectable dans le SQL (premier
-/// `INSERT INTO`/`UPDATE`/`DELETE FROM`/`SELECT ... FROM`) et `param_count`.
-/// Le layer n'ajoute aucune dépendance dure : il ne lit pas l'horloge et n'a aucun état.
+/// `savepoint`, `exec_script`), `table` when it is detectable in the SQL (first
+/// `INSERT INTO`/`UPDATE`/`DELETE FROM`/`SELECT ... FROM`) and `param_count`.
+/// The layer adds no hard dependency: it does not read the clock and has no state.
 namespace clot
 
 priv struct OqScan {
@@ -161,9 +161,9 @@ priv fn oq_emit(kind: str, sql_text: str, param_count: u64) needs { std.Log } {
     std.Log.emit(.Info, "clot.query", .None, "query", fields.view_of())
 }
 
-/// Layer `sql.Db` qui journalise chaque opération dans `std.Log` (target `"clot.query"`).
-/// Sans état ni horloge : les champs sont `kind`, `table` (si détectable) et `param_count`.
-/// `run_batch` émet un événement par opération puis délègue une seule fois au `Db` sous-jacent.
+/// `sql.Db` layer that logs each operation to `std.Log` (target `"clot.query"`).
+/// Stateless and clockless: fields are `kind`, `table` (when detectable) and `param_count`.
+/// `run_batch` emits one event per operation then delegates once to the underlying `Db`.
 pub layer LogQueries: sql.Db needs { sql.Db, std.Log } {
     fn dialect() -> sql.Dialect { sql.Db.dialect() }
 

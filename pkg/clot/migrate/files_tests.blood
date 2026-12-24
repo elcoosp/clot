@@ -1,6 +1,6 @@
 namespace clot.migrate
 
-test "file_name zero-pads and valide les noms" {
+test "file_name zero-pads and validates names" {
     assert file_name(1i64, "init") == "0001_init.sql"
     assert file_name(42i64, "add_posts_2") == "0042_add_posts_2.sql"
     assert migration_name_valid("init")
@@ -11,7 +11,7 @@ test "file_name zero-pads and valide les noms" {
     assert !migration_name_valid("add posts")
 }
 
-test "next_version prend max + 1 ou 1" {
+test "next_version takes max + 1 or 1" {
     let empty: Vec<clot.MigrationFile> = []
     assert next_version(empty) == 1i64
     let files = [
@@ -21,12 +21,12 @@ test "next_version prend max + 1 ou 1" {
     assert next_version(files) == 8i64
 }
 
-test "files lit, trie par version et marque les destructifs" {
+test "files reads, sorts by version and marks destructives" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/mig")?
         std.sys.Fs.write("/mig/0002_add_posts.sql", std.bytes.of_str("CREATE TABLE posts(id INTEGER);\n"))?
         std.sys.Fs.write("/mig/0010_drop_old.sql", std.bytes.of_str("-- clot: destructive (nettoie la table)\nDROP TABLE old;\n"))?
-        std.sys.Fs.write("/mig/README.md", std.bytes.of_str("pas une migration\n"))?
+        std.sys.Fs.write("/mig/README.md", std.bytes.of_str("not a migration\n"))?
         let got = files("/mig")?
         assert got.len() == 2u64
         assert got[0u64].version == 2i64
@@ -39,7 +39,7 @@ test "files lit, trie par version et marque les destructifs" {
     }
 }
 
-test "files refuse un .sql mal nommé" {
+test "files rejects a misnamed .sql" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/mig")?
         std.sys.Fs.write("/mig/Bad.sql", std.bytes.of_str("SELECT 1"))?
@@ -54,7 +54,7 @@ test "files refuse un .sql mal nommé" {
     }
 }
 
-test "files refuse deux versions identiques" {
+test "files rejects two identical versions" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/mig")?
         std.sys.Fs.write("/mig/0001_a.sql", std.bytes.of_str("SELECT 1"))?
@@ -70,7 +70,7 @@ test "files refuse deux versions identiques" {
     }
 }
 
-test "is_destructive ignore commentaires et littéraux" {
+test "is_destructive ignores comments and literals" {
     assert !is_destructive("CREATE TABLE users (id INTEGER PRIMARY KEY);")
     assert !is_destructive("-- DROP TABLE users\nCREATE TABLE users(id INTEGER);")
     assert !is_destructive("/* DROP TABLE users; DELETE FROM t; */\nCREATE TABLE users(id INTEGER);")
@@ -80,7 +80,7 @@ test "is_destructive ignore commentaires et littéraux" {
     assert !is_destructive("SELECT rename_count, dropped, truncation FROM t;")
 }
 
-test "is_destructive détecte les mots-clés hors commentaires" {
+test "is_destructive detects keywords outside comments" {
     assert is_destructive("DROP TABLE users;")
     assert is_destructive("drop index idx_users;")
     assert is_destructive("TRUNCATE TABLE users;")
@@ -89,19 +89,19 @@ test "is_destructive détecte les mots-clés hors commentaires" {
     assert is_destructive("ALTER TABLE users DROP COLUMN old;")
     assert is_destructive("DELETE FROM users WHERE id = 1;")
     assert is_destructive("delete from users;")
-    assert is_destructive("-- un commentaire\nDROP TABLE users;")
+    assert is_destructive("-- a comment\nDROP TABLE users;")
     assert is_destructive("/* x */ TRUNCATE users;")
 }
 
-test "has_marker exige le marqueur en première ligne non vide" {
+test "has_marker requires the marker on the first non-empty line" {
     assert has_marker("-- clot: destructive (raison)\nDROP TABLE x;")
     assert has_marker("\n\n   -- clot: destructive\nDROP TABLE x;")
-    assert !has_marker("-- commentaire\n-- clot: destructive\nDROP TABLE x;")
+    assert !has_marker("-- comment\n-- clot: destructive\nDROP TABLE x;")
     assert !has_marker("DROP TABLE x;")
     assert !has_marker("")
 }
 
-test "verify_files accepte un fichier destructif marqué" {
+test "verify_files accepts a marked destructive file" {
     let files = [
         clot.MigrationFile { version: 1i64, name: "init", up: "CREATE TABLE t(id INTEGER);", destructive: false },
         clot.MigrationFile {
@@ -115,7 +115,7 @@ test "verify_files accepte un fichier destructif marqué" {
     assert problems.is_empty()
 }
 
-test "verify_files signale ordre, doublon, nom, up vide et destructif non marqué" {
+test "verify_files reports order, duplicate, name, empty up and unmarked destructive" {
     let files = [
         clot.MigrationFile { version: 2i64, name: "ok", up: "SELECT 1;", destructive: true },
         clot.MigrationFile { version: 2i64, name: "Bad-Name", up: " ", destructive: false },
@@ -133,7 +133,7 @@ test "verify_files signale ordre, doublon, nom, up vide et destructif non marqu�
     assert problems[3u64].table == "0001_drop_it.sql"
     let saw_destructive: bool = false
     for i in 0..problems.len() {
-        if problems[i].message.contains("SQL destructif") {
+        if problems[i].message.contains("destructive SQL") {
             saw_destructive = true
             assert problems[i].table == "0001_drop_it.sql"
         }

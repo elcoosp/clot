@@ -98,7 +98,7 @@ priv fn setup_rel_tables() -> () needs { sql.Db } fails { sql.Error } {
     let _ = sql.exec(RelPostTag.create_table_sql(), [])?
 }
 
-test "derive(clot.Relations): has_many groupé, ordonné, limité par parent" {
+test "derive(clot.Relations): has_many grouped, ordered, limited per parent" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let u1 = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
@@ -116,7 +116,7 @@ test "derive(clot.Relations): has_many groupé, ordonné, limité par parent" {
     }
 }
 
-test "derive(clot.Relations): has_one prend le premier par ordre" {
+test "derive(clot.Relations): has_one takes the first in order" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let u = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
@@ -129,7 +129,7 @@ test "derive(clot.Relations): has_one prend le premier par ordre" {
     }
 }
 
-test "derive(clot.Relations): belongs_to résout par PK et clé absente" {
+test "derive(clot.Relations): belongs_to resolves by PK and missing key" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let o1 = spatter.insert(RelOrg.table()).values(.{ name: "Acme" }).returning_one()?
@@ -144,7 +144,7 @@ test "derive(clot.Relations): belongs_to résout par PK et clé absente" {
     }
 }
 
-test "derive(clot.Relations): many_to_many via + cibles, ordre et doublons" {
+test "derive(clot.Relations): many_to_many via + targets, order and duplicates" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let t1 = spatter.insert(RelTag.table()).values(.{ name: "rust" }).returning_one()?
@@ -163,7 +163,7 @@ test "derive(clot.Relations): many_to_many via + cibles, ordre et doublons" {
     }
 }
 
-test "derive(clot.Relations): chunking au-delà de 500 parents (2 requêtes IN)" {
+test "derive(clot.Relations): chunking beyond 500 parents (2 IN queries)" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let news: Vec<RelUser.ClotNew> = Vec.with_capacity(501u64)
@@ -181,7 +181,7 @@ test "derive(clot.Relations): chunking au-delà de 500 parents (2 requêtes IN)"
     }
 }
 
-test "derive(clot.Relations): parents vide ⇒ 0 requête" {
+test "derive(clot.Relations): empty parents ⇒ 0 queries" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let empty: Vec<RelPost> = Vec.new<RelPost>()
@@ -192,7 +192,7 @@ test "derive(clot.Relations): parents vide ⇒ 0 requête" {
     }
 }
 
-test "derive(clot.Relations): QueryBudget 1 requête par relation, 2 pour many_to_many" {
+test "derive(clot.Relations): QueryBudget 1 query per relation, 2 for many_to_many" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let u = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?

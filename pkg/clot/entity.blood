@@ -1,43 +1,43 @@
-/// clot — contrats publics gelés (voir docs/contracts.md).
+/// clot — frozen public contracts (see docs/contracts.md).
 namespace clot
 
-/// Erreurs propres à clot. Les erreurs de base restent `sql.Error`, jamais enveloppées.
+/// Errors specific to clot. Base errors remain `sql.Error`, never wrapped.
 @derive(Copy, Eq, Show)
 pub enum Error {
-    /// CAS échoué sur `save`/`patch_at` (`version: true`).
+    /// CAS failed on `save`/`patch_at` (`version: true`).
     Conflict { expected: i64, actual: i64 },
-    /// Entrée utilisateur invalide (fichiers de migration mal nommés, doublons).
+    /// Invalid user input (misnamed migration files, duplicates).
     Usage,
 }
 
-/// Une page keyset : `next_after` est la clé primaire à passer au `after` de la page suivante.
+/// A keyset page: `next_after` is the primary key to pass as the `after` of the next page.
 pub struct Page<T> {
     pub items: Vec<T>,
     pub next_after: Option<i64>,
 }
 
-/// Un parent accompagné de ses relations chargées explicitement par `R.load(parents)`.
+/// A parent along with its relations explicitly loaded by `R.load(parents)`.
 @derive(Copy)
 pub struct With<M, R> {
     pub model: M,
     pub rels: R,
 }
 
-/// Spécification de table lue par le CLI : nom SQL + DDL `CREATE TABLE` rendu par spatter.
+/// Table specification read by the CLI: SQL name + `CREATE TABLE` DDL rendered by spatter.
 pub struct Table {
     pub name: str,
     pub create_sql: str,
 }
 
-/// Implémenté par `@derive(clot.Entity)` pour exposer la table au CLI de migration.
+/// Implemented by `@derive(clot.Entity)` to expose the table to the migration CLI.
 pub trait TableDef {
     fn table_name() -> str from {}
     fn create_sql() -> str from {}
 }
 
-/// Attributs acceptés par `@clot.Entity(...)` (header et champs).
-/// `soft_delete` n'est plus un attribut : il est refusé avec un message de migration
-/// vers `@derive(clot.SoftDelete)` + `@clot.SoftDelete()`.
+/// Attributes accepted by `@clot.Entity(...)` (header and fields).
+/// `soft_delete` is no longer an attribute: it is rejected with a migration message
+/// toward `@derive(clot.SoftDelete)` + `@clot.SoftDelete()`.
 pub struct EntityAttrs {
     pub timestamps: bool = false,
     pub version: bool = false,
@@ -48,12 +48,12 @@ pub struct EntityAttrs {
     pub dialect: str = "sqlite",
 }
 
-/// Attributs acceptés par `@clot.SoftDelete(dialect: "sqlite" | "pg")` (défaut `"sqlite"`).
+/// Attributes accepted by `@clot.SoftDelete(dialect: "sqlite" | "pg")` (default `"sqlite"`).
 pub struct SoftDeleteAttrs {
     pub dialect: str = "sqlite",
 }
 
-/// Attributs acceptés par `@clot.Relations(...)` (header et champs).
+/// Attributes accepted by `@clot.Relations(...)` (header and fields).
 pub struct RelationAttrs {
     pub parent: str = "",
     pub kind: str = "",
@@ -66,7 +66,7 @@ pub struct RelationAttrs {
     pub dialect: str = "sqlite",
 }
 
-/// Marqueur porteur des attributs `@clot.Entity(...)` ; le deriver vit dans derive/entity.blood.
+/// Marker carrying the `@clot.Entity(...)` attributes; the deriver lives in derive/entity.blood.
 @deriver(
     clot.derive_entity,
     attrs: clot.EntityAttrs,
@@ -168,7 +168,7 @@ pub struct RelationAttrs {
 )
 pub trait Entity {}
 
-/// Marqueur porteur des attributs `@clot.SoftDelete()` ; le deriver vit dans derive/soft_delete.blood.
+/// Marker carrying the `@clot.SoftDelete()` attributes; the deriver lives in derive/soft_delete.blood.
 @deriver(
     clot.derive_soft_delete,
     attrs: clot.SoftDeleteAttrs,
@@ -196,7 +196,7 @@ pub trait Entity {}
 )
 pub trait SoftDelete {}
 
-/// Marqueur porteur des attributs `@clot.Relations(...)` ; le deriver vit dans derive/relations.blood.
+/// Marker carrying the `@clot.Relations(...)` attributes; the deriver lives in derive/relations.blood.
 @deriver(
     clot.derive_relations,
     attrs: clot.RelationAttrs,
@@ -225,14 +225,14 @@ pub trait SoftDelete {}
 )
 pub trait Relations {}
 
-/// Un pas de migration rendu par le differ.
+/// A migration step rendered by the differ.
 pub struct Step {
     pub sql: str,
     pub destructive: bool,
     pub table: str,
 }
 
-/// Nature d'un blocage de migration.
+/// Nature of a migration blocker.
 @derive(Copy, Eq, Show)
 pub enum ProblemKind {
     MissingInDb,
@@ -246,7 +246,7 @@ pub enum ProblemKind {
     NeedsRewrite,
 }
 
-/// Un problème de migration bloquant : aucun SQL n'est émis tant qu'il en reste.
+/// A blocking migration problem: no SQL is emitted as long as any remain.
 pub struct Problem {
     pub table: str,
     pub column: str,
@@ -254,14 +254,14 @@ pub struct Problem {
     pub message: str,
 }
 
-/// Résultat d'un diff modèle × cible.
+/// Result of a model × target diff.
 pub struct Plan {
     pub steps: Vec<Step>,
     pub problems: Vec<Problem>,
     pub notes: Vec<str>,
 }
 
-/// Accès générique à la valeur de la clé primaire (implémenté par le derive).
+/// Generic access to the primary key value (implemented by the derive).
 pub trait InternalPk {
     fn pk_value(row: Self) -> i64 from {}
 }
@@ -271,20 +271,20 @@ pub trait InternalPk {
 // dialect marker `D: spatter.Dialect` (`spatter.sqlite.Sqlite` or `spatter.pg.Pg`).
 // ---------------------------------------------------------------------------
 
-/// Table spatter reconstruite depuis `spatter.TableMeta` (nom, colonnes, PK).
+/// Spatter table rebuilt from `spatter.TableMeta` (name, columns, PK).
 @inline
 pub fn clot.internal.table<D, T: spatter.TableMeta>() -> spatter.Table<D, T, spatter.NoModel, spatter.NoModel> from {} {
     spatter.Table.from_parts<D, T, spatter.NoModel, spatter.NoModel>(
         spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
 }
 
-/// Colonne typée par son nom SQL.
+/// Column typed by its SQL name.
 @inline
 pub fn clot.internal.col<D, T: spatter.TableMeta, V>(name: str) -> spatter.Column<D, V> from {} {
     spatter.Column.from_parts<D, V>(spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, name)
 }
 
-/// Colonne de la clé primaire (type `i64`).
+/// Primary key column (type `i64`).
 @inline
 pub fn clot.internal.pk_col<D, T: spatter.TableMeta>() -> spatter.Column<D, i64> from {} {
     spatter.Column.from_parts<D, i64>(spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.pk_column<T>())
@@ -368,7 +368,7 @@ pub fn clot.internal.restore<D: spatter.Dialect, T: spatter.TableMeta + sql.Row>
         .exec()?
 }
 
-/// `create` : insère une ligne du modèle d'insertion `N` et décode la ligne via `RETURNING`.
+/// `create`: inserts a row from the insert model `N` and decodes the row via `RETURNING`.
 pub fn clot.internal.create_with<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
     move row: N,
 ) -> T needs { sql.Db } fails { sql.Error } {
@@ -378,7 +378,7 @@ pub fn clot.internal.create_with<D: spatter.Dialect + spatter.SupportsReturning,
     spatter.insert(t).values(row).returning_one()?
 }
 
-/// `create_many` : insertion multi-lignes puis décodage des lignes retournées.
+/// `create_many`: multi-row insert then decode the returned rows.
 pub fn clot.internal.create_many_with<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
     rows: Vec<N>,
 ) -> Vec<T> needs { sql.Db } fails { sql.Error } {
@@ -388,7 +388,7 @@ pub fn clot.internal.create_many_with<D: spatter.Dialect + spatter.SupportsRetur
     spatter.insert(t).values_many(rows.view_of()).returning_rows()?
 }
 
-/// `patch` : applique un modèle de patch `P` filtré par PK et renvoie la ligne relue.
+/// `patch`: applies a patch model `P` filtered by PK and returns the re-read row.
 pub fn clot.internal.patch_with<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
     id: i64,
     move patch: P,
@@ -402,7 +402,7 @@ pub fn clot.internal.patch_with<D: spatter.Dialect + spatter.SupportsReturning, 
         .returning_one()?
 }
 
-/// `patch` avec timestamps : applique le patch et rafraîchit `updated_at`.
+/// `patch` with timestamps: applies the patch and refreshes `updated_at`.
 pub fn clot.internal.patch_with_ts<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
     id: i64,
     move patch: P,
@@ -418,7 +418,7 @@ pub fn clot.internal.patch_with_ts<D: spatter.Dialect + spatter.SupportsReturnin
         .returning_one()?
 }
 
-/// `update` : remplace toutes les colonnes de la ligne filtrée par sa PK.
+/// `update`: replaces all columns of the row filtered by its PK.
 pub fn clot.internal.update_row<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row>(
     id: i64,
     assigns: [spatter.Assignment<D>],
@@ -429,26 +429,26 @@ pub fn clot.internal.update_row<D: spatter.Dialect + spatter.SupportsReturning, 
         .returning_one()?
 }
 
-/// Assignment `col = clot.now_ms()` (utilisé par `save`/`upsert` avec timestamps).
+/// Assignment `col = clot.now_ms()` (used by `save`/`upsert` with timestamps).
 pub fn clot.internal.now_assign<D, T: spatter.TableMeta>(
     name: str,
 ) -> spatter.Assignment<D> needs { std.sys.Clock } {
     spatter.set(clot.internal.col<D, T, i64>(name), clot.now_ms())
 }
 
-/// Colonne `version` (type `i64`) d'une entité versionnée.
+/// `version` column (type `i64`) of a versioned entity.
 pub fn clot.internal.version_col<D, T: spatter.TableMeta>() -> spatter.Column<D, i64> from {} {
     clot.internal.col<D, T, i64>("version")
 }
 
-/// Version courante de la ligne `id` (`None` si la ligne n'existe pas).
+/// Current version of row `id` (`None` if the row does not exist).
 pub fn clot.internal.version_of<D: spatter.Dialect, T: spatter.TableMeta>(id: i64) -> Option<i64> needs { sql.Db } fails { sql.Error } {
     spatter.select_scalar(clot.internal.table<D, T>(), clot.internal.version_col<D, T>().to_expr())
         .filter(clot.internal.pk_col<D, T>().eq(id))
         .scalar_opt()?
 }
 
-/// Erreur d'un CAS perdu : `Conflict { expected, actual }` si la ligne existe, `sql.Error.NotFound` sinon.
+/// Error of a lost CAS: `Conflict { expected, actual }` if the row exists, `sql.Error.NotFound` otherwise.
 priv fn conflict_error<D: spatter.Dialect, T: spatter.TableMeta>(id: i64, expected: i64) -> clot.Error needs { sql.Db } fails { sql.Error } {
     match clot.internal.version_of<D, T>(id)? {
         .Some(actual) => clot.Error.Conflict { expected: expected, actual: actual },
@@ -456,7 +456,7 @@ priv fn conflict_error<D: spatter.Dialect, T: spatter.TableMeta>(id: i64, expect
     }
 }
 
-/// `save` avec `version: true` : CAS `WHERE pk = ? AND version = ?`, `SET version = version + 1`.
+/// `save` with `version: true`: CAS `WHERE pk = ? AND version = ?`, `SET version = version + 1`.
 pub fn clot.internal.save_cas<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row>(
     id: i64,
     expected_version: i64,
@@ -478,7 +478,7 @@ pub fn clot.internal.save_cas<D: spatter.Dialect + spatter.SupportsReturning, T:
     }
 }
 
-/// `patch_at` sans timestamps : CAS sur `version`.
+/// `patch_at` without timestamps: CAS on `version`.
 pub fn clot.internal.patch_cas<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
     id: i64,
     expected_version: i64,
@@ -503,7 +503,7 @@ pub fn clot.internal.patch_cas<D: spatter.Dialect + spatter.SupportsReturning, T
     }
 }
 
-/// `patch_at` avec timestamps : CAS sur `version` et `updated_at = clot.now_ms()`.
+/// `patch_at` with timestamps: CAS on `version` and `updated_at = clot.now_ms()`.
 pub fn clot.internal.patch_cas_ts<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
     id: i64,
     expected_version: i64,
@@ -530,7 +530,7 @@ pub fn clot.internal.patch_cas_ts<D: spatter.Dialect + spatter.SupportsReturning
     }
 }
 
-/// `upsert` : `INSERT ... ON CONFLICT (<cible>) DO UPDATE SET <sets>` + `RETURNING`.
+/// `upsert`: `INSERT ... ON CONFLICT (<target>) DO UPDATE SET <sets>` + `RETURNING`.
 pub fn clot.internal.upsert_with<D: spatter.Dialect + spatter.SupportsReturning + spatter.SupportsOnConflict, T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
     move row: N,
     target_cols: [str],
@@ -546,7 +546,7 @@ pub fn clot.internal.upsert_with<D: spatter.Dialect + spatter.SupportsReturning 
 }
 
 // ---------------------------------------------------------------------------
-// Variantes transactionnelles : rebindent `sql.Db` sur `tx.id()` via `sql.InTx`.
+// Transactional variants: rebind `sql.Db` to `tx.id()` via `sql.InTx`.
 // ---------------------------------------------------------------------------
 
 pub fn clot.internal.find_in<D: spatter.Dialect, T: spatter.TableMeta + sql.Row>(tx: sql.Tx, id: i64) -> Option<T> needs { sql.Db } fails { sql.Error } {

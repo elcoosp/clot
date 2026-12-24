@@ -1,17 +1,17 @@
 /// `@derive(clot.Entity)` — deriver compile-time.
 ///
-/// Émet, sur le struct `T` (qui dérive déjà d'un `spatter.<dialecte>.Table`) :
+/// Emits, on struct `T` (which already derives a `spatter.<dialect>.Table`):
 /// `query`, `find`, `find_or_fail`, `exists`, `delete`, `page`, `update`,
 /// `impl clot.TableDef for T`, `impl clot.InternalPk for T`.
-/// `alive`, `soft_delete`, `restore` (et leurs variantes `_in`) vivent dans
+/// `alive`, `soft_delete`, `restore` (and their `_in` variants) live in
 /// `@derive(clot.SoftDelete)`.
 ///
-/// Limites connues de la toolchain 0.0.21 (voir rapport WP-1.1) :
-/// - `std.meta` n'expose pas les types compagnons d'un autre derive (`T.New`, `T.Patch`) :
-///   `create`/`create_many`/`patch`/`patch_at`/`upsert` ne peuvent pas nommer ces types.
-/// - `outputs` n'accepte que `{T}` : impossible de déclarer des noms dynamiques `find_by_<champ>`.
-/// - le dialecte de `T.table()` n'est pas lisible par le deriver : les helpers runtime
-///   ciblent SQLite (`spatter.sqlite.Sqlite`), cible production v1.
+/// Known limitations of toolchain 0.0.21 (see WP-1.1 report):
+/// - `std.meta` does not expose companion types of another derive (`T.New`, `T.Patch`):
+///   `create`/`create_many`/`patch`/`patch_at`/`upsert` cannot name these types.
+/// - `outputs` only accepts `{T}`: impossible to declare dynamic names `find_by_<field>`.
+/// - the dialect of `T.table()` is not readable by the deriver: the runtime helpers
+///   target SQLite (`spatter.sqlite.Sqlite`), v1 production target.
 namespace clot
 
 priv fn refuse(field: str, reason: str) -> std.meta.Refused {
@@ -317,7 +317,7 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let pk_impl_param: std.meta.Expr = std.meta.param(mut b, 0u32)
     let pk_value_body: std.meta.Expr = quote { $pk_impl_param.$(pk.name) }
 
-    // --- Miroirs d'insertion / de patch (remplacent T.New / T.Patch, non nommables) ---
+    // --- Insert / patch mirrors (replace T.New / T.Patch, not nameable) ---
     let new_struct_fields: Vec<std.meta.StructField> = Vec.with_capacity<std.meta.StructField>(fields.len())
     let patch_struct_fields: Vec<std.meta.StructField> = Vec.with_capacity<std.meta.StructField>(fields.len())
     let insert_cell_exprs: Vec<std.meta.Expr> = Vec.with_capacity<std.meta.Expr>(fields.len())
@@ -403,7 +403,7 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
             let pcell: std.meta.Expr = quote { $(u.patch_field)::<$(f.ty)>($col_lit, $pval) }
             patch_cell_exprs.push(pcell)
         }
-        // save / upsert : assignments (version exclu, updated_at rafraîchi si timestamps)
+        // save / upsert: assignments (version excluded, updated_at refreshed if timestamps)
         if !is_ver_field {
             if timestamps && f.name == "updated_at" {
                 let a1: std.meta.Expr = quote { $(u.now_assign_fn)::<$(dialect_ty), $(target_ty)>($col_lit) }
@@ -521,7 +521,7 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
         quote { fail sql.Error.Usage }
     }
 
-    // variantes _in(tx, ...) : wrappers runtime rebindant sql.Db via sql.InTx(tx.id())
+    // _in(tx, ...) variants: runtime wrappers rebinding sql.Db via sql.InTx(tx.id())
     let body_find_in: std.meta.Expr = quote { $(u.find_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
     let body_find_or_fail_in: std.meta.Expr = quote { $(u.find_or_fail_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
     let body_exists_in: std.meta.Expr = quote { $(u.exists_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
@@ -607,7 +607,7 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
         body_patch_at,
     ))
     items.push(meta_fn(owner.concat(".upsert"), [move_param("new", new_ty)], target_ty, tss_needs.clone(), body_upsert))
-    // variantes transactionnelles
+    // transactional variants
     items.push(meta_fn(owner.concat(".find_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], opt_target_ty, [db_ty], body_find_in))
     items.push(meta_fn(owner.concat(".find_or_fail_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], target_ty, [db_ty], body_find_or_fail_in))
     items.push(meta_fn(owner.concat(".exists_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], bool_ty, [db_ty], body_exists_in))

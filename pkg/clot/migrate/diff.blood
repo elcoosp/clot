@@ -1,20 +1,20 @@
-/// Diff entre un catalogue modèle et un catalogue cible → `clot.Plan` (spec §5.3).
+/// Diff between a model catalog and a target catalog → `clot.Plan` (spec §5.3).
 ///
-/// `diff(tables, model, target, renames)` : `tables` fournit le DDL `CREATE TABLE` (name -> create_sql)
-/// pour les tables absentes de la cible ; `model` et `target` sont des catalogues canoniques.
-/// `renames` applique les renommages explicites (`ALTER TABLE ... RENAME COLUMN`, destructif).
-/// Toute différence non réparable par un step non destructif devient un `clot.Problem`.
-/// Invariant : s'il existe au moins un Problem, aucun Step destructif n'est émis.
+/// `diff(tables, model, target, renames)`: `tables` provides the `CREATE TABLE` DDL (name -> create_sql)
+/// for tables absent from the target; `model` and `target` are canonical catalogs.
+/// `renames` applies explicit renames (`ALTER TABLE ... RENAME COLUMN`, destructive).
+/// Any difference not fixable by a non-destructive step becomes a `clot.Problem`.
+/// Invariant: if at least one Problem exists, no destructive Step is emitted.
 namespace clot.migrate
 
-/// Renommage explicite d'une colonne (`ALTER TABLE <table> RENAME COLUMN <from> TO <to>`).
+/// Explicit column rename (`ALTER TABLE <table> RENAME COLUMN <from> TO <to>`).
 pub struct Rename {
     pub table: str,
     pub from: str,
     pub to: str,
 }
 
-/// Diff modèle × cible. Ordre : CREATE TABLE (parents avant enfants), puis colonnes, puis index.
+/// Diff model × target. Order: CREATE TABLE (parents before children), then columns, then indexes.
 pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Rename]) -> clot.Plan from {} {
     let steps: Vec<clot.Step> = []
     let problems: Vec<clot.Problem> = []
@@ -45,7 +45,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     },
                     Option.None => {
                         problems.push(mk_problem(tname, "", clot.ProblemKind.NeedsRewrite,
-                            "DDL CREATE TABLE introuvable pour la table du modèle"))
+                            "CREATE TABLE DDL not found for the model table"))
                     },
                 }
             },
@@ -83,7 +83,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                         for ci in 0u64..updated.len() {
                             tcols.push(updated[ci].clone())
                         }
-                        notes.push("rename ${tname}.${r.from} -> ${r.to} (destructif)")
+                        notes.push("rename ${tname}.${r.from} -> ${r.to} (destructive)")
                     }
                 }
 
@@ -94,11 +94,11 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                             if mc.not_null && mc.default_expr is Option.None {
                                 problems.push(mk_problem(tname, mc.name,
                                     clot.ProblemKind.NeedsRewrite,
-                                    "colonne NOT NULL sans DEFAULT : réécriture manuelle requise"))
+                                    "NOT NULL column without DEFAULT: manual rewrite required"))
                             } else if mc.pk || mc.unique {
                                 problems.push(mk_problem(tname, mc.name,
                                     clot.ProblemKind.NeedsRewrite,
-                                    "colonne PK/UNIQUE ajoutée : réécriture manuelle requise"))
+                                    "PK/UNIQUE column added: manual rewrite required"))
                             } else {
                                 col_steps.push(clot.Step {
                                     sql: add_column_sql(tname, mc),
@@ -121,7 +121,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     if !col_named(mt.columns, tc.name) {
                         problems.push(mk_problem(tname, tc.name,
                             clot.ProblemKind.MissingInDb,
-                            "colonne absente du modèle (jamais de DROP)"))
+                            "column absent from the model (never a DROP)"))
                     }
                 }
 
@@ -130,7 +130,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     if !fk_contains(tt.fks, mf) {
                         problems.push(mk_problem(tname, mf.from,
                             clot.ProblemKind.ForeignKeyChanged,
-                            "clé étrangère absente de la base cible"))
+                            "foreign key absent from the target database"))
                     }
                 }
                 for fi in 0u64..tt.fks.len() {
@@ -138,7 +138,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     if !fk_contains(mt.fks, tf) {
                         problems.push(mk_problem(tname, tf.from,
                             clot.ProblemKind.ForeignKeyChanged,
-                            "clé étrangère absente du modèle"))
+                            "foreign key absent from the model"))
                     }
                 }
 
@@ -162,7 +162,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
 
     let has_problems: bool = problems.len() > 0u64
     if has_problems {
-        notes.push("problèmes bloquants : les steps destructifs sont retenus")
+        notes.push("blocking problems: destructive steps are withheld")
         for i in 0u64..create_steps.len() {
             if !create_steps[i].destructive { steps.push(create_steps[i].clone()) }
         }
@@ -181,8 +181,8 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
     clot.Plan { steps: steps, problems: problems, notes: notes }
 }
 
-/// Plan contre la base vivante : `target = live_catalog()`, `model = model_catalog_direct(tables)`
-/// (parse des DDL, aucune écriture dans la base).
+/// Plan against the live database: `target = live_catalog()`, `model = model_catalog_direct(tables)`
+/// (parses the DDL, no write to the database).
 pub fn plan(tables: [clot.Table], dialect: sql.Dialect) -> clot.Plan needs { sql.Db } fails { sql.Error } {
     if sql.Db.dialect() != dialect { fail sql.Error.Usage }
     let target = live_catalog()?
@@ -331,28 +331,28 @@ priv fn compare_cols(table: str, mc: ColCat, tc: ColCat) -> Vec<clot.Problem> {
     let out: Vec<clot.Problem> = []
     if !std.text.eq_ignore_ascii_case(canon_type(mc.sql_type), canon_type(tc.sql_type)) {
         out.push(mk_problem(table, mc.name, clot.ProblemKind.TypeChanged,
-            "type différent : modèle ${mc.sql_type}, cible ${tc.sql_type}"))
+            "different type: model ${mc.sql_type}, target ${tc.sql_type}"))
     }
     if mc.not_null != tc.not_null {
         out.push(mk_problem(table, mc.name, clot.ProblemKind.NullabilityChanged,
-            "nullabilité différente"))
+            "different nullability"))
     }
     if norm_default(mc.default_expr) != norm_default(tc.default_expr) {
         out.push(mk_problem(table, mc.name, clot.ProblemKind.DefaultChanged,
-            "valeur par défaut différente"))
+            "different default value"))
     }
     if mc.unique != tc.unique {
         out.push(mk_problem(table, mc.name, clot.ProblemKind.UniqueChanged,
-            "contrainte UNIQUE différente"))
+            "different UNIQUE constraint"))
     }
     if mc.pk != tc.pk {
         out.push(mk_problem(table, mc.name, clot.ProblemKind.PrimaryKeyChanged,
-            "clé primaire différente"))
+            "different primary key"))
     }
     out
 }
 
-/// Tri topologique stable des tables (parents avant enfants via FK), tie-break alphabétique.
+/// Stable topological sort of tables (parents before children via FK), alphabetical tie-break.
 priv fn topo_order(cats: [TableCat]) -> Vec<str> {
     let names: Vec<str> = Vec.with_capacity<str>(cats.len())
     for i in 0u64..cats.len() { names.push(cats[i].name.clone()) }

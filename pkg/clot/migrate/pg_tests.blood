@@ -1,4 +1,4 @@
-/// Tests d'introspection PostgreSQL (Recorder, sans serveur) et test d'intégration optionnel `PG_URL`.
+/// PostgreSQL introspection tests (Recorder, no server) and optional integration test `PG_URL`.
 namespace clot.migrate
 
 priv fn pg_rows(cols: [str], rows: [[sql.Val]]) -> sql.Rows {
@@ -19,7 +19,7 @@ priv fn pg_str_vec(xs: [str]) -> Vec<str> {
     out
 }
 
-test "pg canon_pg_type normalise les types information_schema" {
+test "pg canon_pg_type normalizes information_schema types" {
     assert canon_pg_type("integer") == "BIGINT"
     assert canon_pg_type("bigint") == "BIGINT"
     assert canon_pg_type("smallint") == "BIGINT"
@@ -37,7 +37,7 @@ test "pg canon_pg_type normalise les types information_schema" {
     assert canon_pg_type("weird custom") == "WEIRD CUSTOM"
 }
 
-test "pg live_catalog_pg construit tables, colonnes, pk, unique, fk et index depuis le Recorder" {
+test "pg live_catalog_pg builds tables, columns, pk, unique, fk and indexes from Recorder" {
     provide { sql.Recorder(sql.Dialect.Postgres) } {
         let cols = pg_rows(pg_str_vec(["table_name", "column_name", "data_type", "is_nullable", "column_default", "ordinal_position"]), [
             [sql.text("orgs"), sql.text("id"), sql.text("bigint"), sql.text("NO"), sql.null(), sql.int(1i64)],
@@ -139,7 +139,7 @@ test "pg live_catalog_pg construit tables, colonnes, pk, unique, fk et index dep
     }
 }
 
-test "pg parsing indexdef : identifiants quotés, DESC, expression, index partiel" {
+test "pg indexdef parsing: quoted identifiers, DESC, expression, partial index" {
     provide { sql.Recorder(sql.Dialect.Postgres) } {
         let cols = pg_rows(pg_str_vec(["table_name", "column_name", "data_type", "is_nullable", "column_default", "ordinal_position"]), [
             [sql.text("t"), sql.text("id"), sql.text("integer"), sql.text("NO"), sql.null(), sql.int(1i64)],
@@ -175,7 +175,7 @@ test "pg parsing indexdef : identifiants quotés, DESC, expression, index partie
     }
 }
 
-test "pg live_catalog_pg propage sql.Error de la première requête" {
+test "pg live_catalog_pg propagates sql.Error from the first query" {
     provide { sql.Recorder(sql.Dialect.Postgres) } {
         sql.RecorderCtrl.push_rows_err(sql.Error.Syntax { at: 0u64 })
         let got: bool = try {
@@ -189,7 +189,7 @@ test "pg live_catalog_pg propage sql.Error de la première requête" {
     }
 }
 
-test "pg_enabled reflète PG_URL (intégration réelle optionnelle, ne casse pas sans PG)" {
+test "pg_enabled reflects PG_URL (optional real integration, does not break without PG)" {
     provide { std.sys.Host } {
         let has_url: bool = match std.os.env_bytes("PG_URL") {
             Option.None => false,
@@ -198,8 +198,8 @@ test "pg_enabled reflète PG_URL (intégration réelle optionnelle, ne casse pas
         let enabled: bool = pg_enabled()
         assert enabled == has_url
         if enabled {
-            // Un serveur PG est annoncé : `sql.pg` est désormais une test_dep du paquet et l'intégration
-            // réelle est couverte par `pg_integration_tests.blood` (`test "pg integration"`).
+            // A PG server is advertised: `sql.pg` is now a test_dep of the package and the
+            // real integration is covered by `pg_integration_tests.blood` (`test "pg integration"`).
             let url: str = std.os.env("PG_URL")?
             assert std.text.len(std.text.trim(url)) > 0u64
         }

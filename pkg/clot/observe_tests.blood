@@ -1,4 +1,4 @@
-/// Tests de la couche `clot.LogQueries` (observabilité SQL).
+/// Tests for the `clot.LogQueries` layer (SQL observability).
 namespace clot
 
 @derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
@@ -122,7 +122,7 @@ priv fn obs_assert(entry: ObsLogEntry, kind: str, table: str, param_count: u64) 
     }
 }
 
-test "observe: clot.LogQueries journalise create et find avec kind et table" {
+test "observe: clot.LogQueries logs create and find with kind and table" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         provide { ObsLogBuf } {
             let _ = sql.exec(Wp83LogItem.create_table_sql(), [])?
@@ -140,14 +140,14 @@ test "observe: clot.LogQueries journalise create et find avec kind et table" {
             obs_assert(logs[0u64].clone(), "returning", "wp83_log_items", 1u64)
             obs_assert(logs[1u64].clone(), "query", "wp83_log_items", 1u64)
 
-            // Hors de la couche, aucune requête n'est journalisée.
+            // Outside the layer, no query is logged.
             let _ = Wp83LogItem.find(row_id)?
             assert ObsLogBufCtrl.drain().len() == 0u64
         }
     }
 }
 
-test "observe: clot.LogQueries couvre DML, batch, transactions et run_savepoint" {
+test "observe: clot.LogQueries covers DML, batch, transactions and run_savepoint" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         provide { ObsLogBuf } {
             let _ = sql.exec(Wp83LogItem.create_table_sql(), [])?

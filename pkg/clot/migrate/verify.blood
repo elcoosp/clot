@@ -1,9 +1,9 @@
-/// Règles de verify sur les fichiers de migration (ordre, nom, contenu, marqueur destructif).
+/// Verify rules on migration files (order, name, content, destructive marker).
 namespace clot.migrate
 
-/// Vérifie une liste de migrations (dans l'ordre donné) et renvoie les problèmes bloquants.
-/// Un fichier destructif marqué `-- clot: destructive` est accepté : c'est le flag CLI
-/// `--allow-destructive` qui décide de l'apply.
+/// Verifies a list of migrations (in the given order) and returns blocking problems.
+/// A destructive file marked `-- clot: destructive` is accepted: it is the CLI flag
+/// `--allow-destructive` that decides the apply.
 pub fn verify_files(files: [clot.MigrationFile]) -> Vec<clot.Problem> from {} {
     let problems: Vec<clot.Problem> = []
     let n = files.len()
@@ -15,20 +15,20 @@ pub fn verify_files(files: [clot.MigrationFile]) -> Vec<clot.Problem> from {} {
         if !migration_name_valid(f.name) {
             problems.push(problem(
                 label,
-                "nom de fichier invalide : attendu NNNN_[a-z0-9_]+.sql",
+                "invalid file name: expected NNNN_[a-z0-9_]+.sql",
             ))
         }
         if has_prev && f.version <= prev {
-            let msg = "ordre invalide : la version ${f.version} doit être strictement supérieure à $prev"
+            let msg = "invalid order: version ${f.version} must be strictly greater than $prev"
             problems.push(problem(label, msg))
         }
         if f.up.trim().is_empty() {
-            problems.push(problem(label, "migration vide (up est vide)"))
+            problems.push(problem(label, "empty migration (up is empty)"))
         }
         if is_destructive(f.up) && !has_marker(f.up) {
             problems.push(problem(
                 label,
-                "SQL destructif sans marqueur `-- clot: destructive` en première ligne non vide",
+                "destructive SQL without the `-- clot: destructive` marker on the first non-empty line",
             ))
         }
         prev = f.version

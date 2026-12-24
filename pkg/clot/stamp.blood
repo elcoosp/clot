@@ -1,7 +1,7 @@
-/// Horloge murale de clot : millisecondes UTC depuis l'époque, lue via `std.sys.Clock`.
+/// clot wall clock: UTC milliseconds since the epoch, read via `std.sys.Clock`.
 namespace clot
 
-/// Millisecondes UTC depuis 1970-01-01T00:00:00Z (source : `std.sys.Clock.wall().ns`).
+/// UTC milliseconds since 1970-01-01T00:00:00Z (source: `std.sys.Clock.wall().ns`).
 pub fn now_ms() -> i64 needs { std.sys.Clock } {
     std.sys.Clock.wall().ns / 1000000i64
 }

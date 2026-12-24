@@ -1,8 +1,8 @@
-/// Intégration PostgreSQL réelle de `live_catalog_pg` via `sql.pg`, activée par `PG_URL`.
+/// Real PostgreSQL integration of `live_catalog_pg` via `sql.pg`, enabled by `PG_URL`.
 ///
-/// Sans `PG_URL` (ou valeur vide), le test est un no-op explicite (aucun serveur requis).
-/// Avec `PG_URL`, un schéma temporaire `cruor_pg_test` est créé, peuplé de deux tables
-/// (`users`, `posts`), introspecté, puis supprimé (`DROP SCHEMA ... CASCADE`).
+/// Without `PG_URL` (or an empty value), the test is an explicit no-op (no server required).
+/// With `PG_URL`, a temporary schema `cruor_pg_test` is created, populated with two tables
+/// (`users`, `posts`), introspected, then dropped (`DROP SCHEMA ... CASCADE`).
 namespace clot.migrate
 
 priv const PG_TEST_SCHEMA: str = "cruor_pg_test"

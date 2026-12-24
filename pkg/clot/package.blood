@@ -1,5 +1,5 @@
-/// clot — ORM Blood au-dessus de spatter (requêtes/DDL typés) et sql (Db, Tx, migrate).
-/// Le paquet est pur : `caps: []` ; seule la capability `sql.Db` est demandée par les fonctions d'exécution.
+/// clot — Blood ORM on top of spatter (typed queries/DDL) and sql (Db, Tx, migrate).
+/// The package is pure: `caps: []`; only the `sql.Db` capability is requested by the execution functions.
 Package {
     name: "clot"
     version: "0.5.0"

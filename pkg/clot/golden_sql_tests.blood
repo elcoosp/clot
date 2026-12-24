@@ -1,8 +1,8 @@
-/// Golden SQL (WP-11.2) : verrouille le texte SQL exact, l'ordre des colonnes, les clauses
-/// WHERE/ORDER BY/LIMIT/OFFSET les placeholders `?`, le nombre et le type des binds.
-/// Chaque golden tient sur une ligne par statement au format :
+/// Golden SQL (WP-11.2): locks the exact SQL text, column order, clauses
+/// WHERE/ORDER BY/LIMIT/OFFSET, the `?` placeholders, the number and type of binds.
+/// Each golden fits on one line per statement in the format:
 ///   `<kind> <sql>  ||  <binds>  <<<n>>>`
-/// Le SQL capturé ne doit jamais contenir les valeurs (elles sont toujours liées).
+/// Captured SQL must never contain the values (they are always bound).
 namespace clot
 
 @derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
@@ -73,7 +73,7 @@ priv fn gs_line(kind: str, text: str, params: [sql.Val]) -> str {
         .concat("  <<").concat(std.text.show(params.len())).concat(">>\n")
 }
 
-/// Rendu lisible et déterministe des seuls statements SQL capturés (les appels `Dialect` sont ignorés).
+/// Readable, deterministic rendering of only the captured SQL statements (`Dialect` calls are ignored).
 priv fn gs_render(calls: Vec<sql.RecordedCall>) -> str {
     let out: str = ""
     for i in 0..calls.len() {
@@ -94,7 +94,7 @@ priv fn gs_render(calls: Vec<sql.RecordedCall>) -> str {
     out
 }
 
-/// Tous les textes SQL capturés, concaténés (pour les assertions « jamais interpolé »).
+/// All captured SQL texts, concatenated (for the "never interpolated" assertions).
 priv fn gs_sql_text(calls: Vec<sql.RecordedCall>) -> str {
     let out: str = ""
     for i in 0..calls.len() {
@@ -111,7 +111,7 @@ priv fn gs_sql_text(calls: Vec<sql.RecordedCall>) -> str {
     out
 }
 
-/// Tous les binds capturés (pour vérifier qu'une valeur hostile y est bien).
+/// All captured binds (to verify that a hostile value is present there).
 priv fn gs_has_text_bind(calls: Vec<sql.RecordedCall>, needle: str) -> bool {
     for i in 0..calls.len() {
         match calls[i].clone() {
@@ -188,7 +188,7 @@ test "golden SQL: patch" {
     }
 }
 
-test "golden SQL: save avec version (CAS)" {
+test "golden SQL: save with version (CAS)" {
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
         sql.RecorderCtrl.push_rows(gs_row(["id", "title", "version"], [sql.int(7i64), sql.text("T2"), sql.int(4i64)]))
         let _ = GsArticle.save(GsArticle { id: 7i64, title: "T2", version: 3i64 })?
@@ -212,7 +212,7 @@ test "golden SQL: destroy" {
     }
 }
 
-test "golden SQL: page (sans curseur et avec curseur)" {
+test "golden SQL: page (without cursor and with cursor)" {
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
         sql.RecorderCtrl.push_rows(gs_empty())
         let _ = GsUser.page(.None, 25u64)?
@@ -224,7 +224,7 @@ test "golden SQL: page (sans curseur et avec curseur)" {
     }
 }
 
-test "golden SQL: upsert avec cible de conflit" {
+test "golden SQL: upsert with conflict target" {
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
         sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text("Ada")]))
         let _ = GsAccount.upsert(.{ email: "ada@acme.dev", name: "Ada" })?
@@ -248,7 +248,7 @@ test "golden SQL: restore" {
     }
 }
 
-test "golden SQL: valeur hostile liée, jamais interpolée dans le texte SQL" {
+test "golden SQL: hostile value bound, never interpolated in the SQL text" {
     let hostile: str = "'); DROP TABLE gs_users; --"
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
         sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text(hostile), sql.text("x")]))
