@@ -132,7 +132,7 @@ let removed: i64 = User.destroy(others[0].id)?
 Points clés : `create` remplit les timestamps et `version = 0` ; `.Set(x)` patche un champ ;
 `save(row)` fait un CAS sur la version portée par `row` (et renvoie la ligne relue) ; `destroy(id)`
 est le `DELETE` réel (à ne pas confondre avec `soft_delete`). `T.update()` et `T.delete()` restent
-les builders `spatter`. Il n'y a pas de `find_by_<champ>` : utiliser
+les builders `spatter`. Pas d'accesseur par champ unique : utiliser
 `T.query().filter(T.cols().email.eq(x)).opt()?`.
 
 Sources : `examples/blog/src/blog_tests.blood` (`create`, `find`, `find_or_fail`, `patch`, `save`,
@@ -389,7 +389,7 @@ let rows = PostTitleViews.select(.{
     .all()?
 ```
 
-Pour une requête qui ne rentre pas dans les builders spatter, `pkg/sql` reste accessible ; les
+Pour une requête qui ne rentre pas dans les builders spatter, le paquet `sql` reste accessible ; les
 paramètres passent par `sql.int` / `sql.text` et les erreurs restent `sql.Error` :
 
 ```blood

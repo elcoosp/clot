@@ -38,7 +38,7 @@ User.destroy(id)?                                    // DELETE réel
 ```
 `T.update()`/`T.delete()` sont les builders spatter. `T.query()` renvoie un `spatter.Select`
 (`T.cols().<champ>.eq(...)`, `.order(...)`, `.limit(...)`, `.all()?`, `.opt()?`).
-Pas de `find_by_<champ>` ni de filtrage auto du soft delete.
+Pas d'accesseur par champ unique ni de filtrage auto du soft delete.
 
 ## 3. Migrations CLI
 ```blood

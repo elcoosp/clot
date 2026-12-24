@@ -1,13 +1,13 @@
 # clot
 
-`v0.1.0` · `pré-alpha` · `Blood 0.0.21` · `SQLite`
+`v0.3.0` · `pré-alpha` · `Blood 0.0.21` · `SQLite`
 
-**ORM Blood posé sur [`spatter`](https://github.com/rvcas/spatter) et `pkg/sql`.**
+**ORM Blood posé sur [`spatter`](https://github.com/rvcas/spatter) et le paquet `sql`.**
 
 Le struct est le schéma. Les migrations ne suppriment jamais. La requête est typée.
 La référence exécutable est [`examples/blog`](examples/blog) (entités, relations, CLI, tests SQLite mémoire).
 
-> **Statut v0.1.0 — pré-alpha (2026-12-24)** : entités, version optimiste, soft delete, pagination, upsert,
+> **Statut v0.3.0 — pré-alpha (2026-12-24)** : entités, version optimiste, soft delete, pagination, upsert,
 > transactions, relations, migrations SQLite + CLI, harnais de test, pbt, fuzz de convergence et bench sont
 > livrés et couverts par les tests. Cible d'exécution : **SQLite** (`sql.sqlite`) ; l'introspection
 > PostgreSQL existe (tests `sql.Recorder` + intégration réelle gated `PG_URL`) mais reste dev-only et non auditée.
@@ -35,7 +35,7 @@ La référence exécutable est [`examples/blog`](examples/blog) (entités, relat
 - `T.update()` et `T.delete()` restent les builders de `spatter` ; clot émet `T.save(row)` (CAS) et
   `T.destroy(id)`.
 - Les payloads d'écriture sont `T.ClotNew` et `T.ClotPatch` (les littéraux `.{ … }` s'écrivent pareil).
-- Il n'y a pas de `find_by_<champ>` : `T.query().filter(T.cols().email.eq(x)).opt()?`.
+- Pas d'accesseur par champ unique : `T.query().filter(T.cols().email.eq(x)).opt()?`.
 - `@derive(clot.Relations)` exige le champ sentinelle `_parent: Option<Parent> = .None`.
 - `clot.SoftDelete` ne filtre rien automatiquement : ajouter `.filter(T.alive())`.
 - Le CLI est une bibliothèque : `clot.cli.run(tables, argv) -> u8`, appelée depuis le `main` de l'app.
@@ -161,7 +161,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood check
 blood lint pkg/clot pkg/clot.cli pkg/clot.test
 blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench
-blood test pkg/clot -k P-              # propriétés pkg/verify
+blood test pkg/clot -k P-              # propriétés verify.property
 blood test pkg/clot -k convergence     # fuzz de convergence (24 seeds, ~46 s en dev)
 ./bench/run.sh                         # bench release, écrit bench/results.json
 ```
@@ -171,12 +171,13 @@ blood test pkg/clot -k convergence     # fuzz de convergence (24 seeds, ~46 s en
 Le détail (work packages, gates, limites) est dans [`docs/roadmap.md`](docs/roadmap.md) et le tableau
 par composant dans [`docs/status.md`](docs/status.md) ; l'historique est dans [`CHANGELOG.md`](CHANGELOG.md).
 
-- Livré : `@derive(clot.Entity)` (CRUD, timestamps, version CAS, soft delete, upsert, pagination, `_in(tx)`),
-  `@derive(clot.Relations)` (4 kinds + chunking), `clot.migrate` (catalogue, diff, fichiers, verify),
-  `clot.cli` (plan/generate/migrate/check/verify/snapshot/doctor, `--rename`), `clot.test`, `examples/blog`,
-  pbt `pkg/verify`, fuzz de convergence, bench et `introspect_pg` (Recorder + intégration réelle gated `PG_URL`).
-- Non livré / partiel : PostgreSQL réel en CI (gated `PG_URL`, dev-only non audité), `clot.Observer` dédié,
-  `examples/inventory` et `examples/ci`, fuzz différentiel `sqlite3` (3 000 cas).
-- Limites connues : `alive`/`soft_delete`/`restore` toujours émis par le deriver (WP-1.1c), bench catalogue
-  100 tables ≈ 38,5 ms vs budget 40 ms en release — voir [`CHANGELOG.md`](CHANGELOG.md) et
-  [`docs/status.md`](docs/status.md).
+- Livré : `@derive(clot.Entity)` (CRUD, timestamps, version CAS, upsert, pagination, `_in(tx)`),
+  `@derive(clot.SoftDelete)` (`alive`/`soft_delete`/`restore`), `@derive(clot.Relations)` (4 kinds + chunking),
+  `clot.migrate` (catalogue direct par parse DDL, diff, fichiers, verify), `clot.LogQueries`,
+  `clot.cli` (plan/generate/migrate/check/verify/snapshot/doctor/introspect, `--rename`), `clot.test`,
+  `examples/blog`, `examples/inventory`, `examples/ci`, pbt `verify.property`, fuzz de convergence, bench et
+  `introspect_pg` (Recorder + intégration réelle gated `PG_URL`).
+- Non livré / partiel : PostgreSQL réel en CI (gated `PG_URL`, dev-only non audité), hook `clot.Observer`
+  dédié, fuzz différentiel `sqlite3` (3 000 cas), goldens byte-à-byte dans `fixtures/`.
+- Limites connues : helpers générés ciblant SQLite uniquement ; `soft_delete` ne filtre jamais
+  automatiquement — voir [`CHANGELOG.md`](CHANGELOG.md) et [`docs/status.md`](docs/status.md).
