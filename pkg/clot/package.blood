@@ -2,7 +2,7 @@
 /// The package requests only `.Clock` (wrapped in `sql.Db` by the execution functions).
 Package {
     name: "clot"
-    version: "0.7.0"
+    version: "0.8.0"
     caps: [.Clock]
     test_caps: [.Clock, .Fs, .Stdio, .Env, .Net, .Random, .Scheduler]
     deps: [

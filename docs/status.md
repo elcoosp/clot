@@ -1,9 +1,11 @@
-# clot status — v0.7.0 (pre-alpha, 2026-12-24)
+# clot status — v0.8.0 (pre-alpha, 2026-12-24)
 
 Base: `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` and the WP reports.
-Verified on 2026-12-24 (wave 13): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`
+Verified on 2026-12-24 (wave 14): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`
 → 209 tests passed, 0 failures + 1 `bench` test (`./bench/run.sh --quick` passes); differential fuzz 500 cases seed 1 → 0 failure;
 `sh tools/check_docs.sh` → ok (exit 0); `PG_URL` integration against `postgres:18-alpine` → 2/2 passed.
+Release bench (100 iters, Mac mini Apple M4, host loaded): `workload.blog_memory` 0.53 ms/iter (2 453 ops/s,
+1.07× hand-written baseline), `workload.blog_file_wal` best iter 643 µs, `migrate.plan_blog` p50 15.3 µs.
 
 "Production ready" audit (12 axes, status + evidence): [`docs/production-readiness.md`](production-readiness.md).
 

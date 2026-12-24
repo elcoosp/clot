@@ -4,6 +4,27 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.8.0] — 2026-12-24
+
+### Added
+
+- Realistic workload benchmarks (WP-14.1): a 9-step blog + stock loop (create user + 5 posts, upsert tags +
+  10 links, load `has_many`/`belongs_to`/`many_to_many` relations, keyset page, patch, upsert,
+  soft-delete/restore, stock transaction) measured in memory and on a file-backed WAL database, against a
+  hand-written spatter/SQL baseline; `migrate.plan_blog` (6-table plan). Release, 100 iterations, Mac mini
+  Apple M4: `workload.blog_memory` 0.53 ms/iter, 2 453 ops/s, **1.07×** baseline; file/WAL best iter 643 µs
+  vs 430 µs in memory; `plan_blog` p50 15.3 µs. `bench/results.json` gains a `workloads` section.
+- README "Benchmarks" section with the headline numbers and a methodology caveat; `docs/benchmarks.md`
+  "Realistic workloads" section.
+- `docs/contracts.md` API tiers (Stable / Experimental / Internal) + Compatibility & versioning policy,
+  mirrored in `docs/spec.md` §4 and `docs/architecture.md` (WP-14.3).
+
+### Changed
+
+- CI polish (WP-14.2): `timeout-minutes` on `clot.yml`; new informational `.github/workflows/bench.yml`
+  (weekly + `workflow_dispatch`) running the full release bench and uploading `bench/results.json` via
+  `actions/upload-artifact@v7`; `docs/contributing.md` updated.
+
 ## [0.7.0] — 2026-12-24
 
 ### Added

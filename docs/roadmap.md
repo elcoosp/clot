@@ -65,8 +65,13 @@
   keywords, no clones in `catalog_from_ddl`, `diff` equal-catalog fast path + index topo order, allocation-free
   `canonical`; measured in `docs/benchmarks.md`); WP-13.3 production-readiness re-audit (12 axes, v0.6.0
   evidence) + MIT `LICENSE` + `SECURITY.md` + docs-drift fixes. Release **v0.7.0**.
+- **Wave 14** (24/12): WP-14.1 realistic workload benchmarks (9-step blog + stock loop ORM vs hand-written
+  baseline, memory + file WAL, `plan_blog`, `workloads` in `results.json`, README Benchmarks section,
+  `docs/benchmarks.md` updated); WP-14.2 CI polish (`clot.yml` timeouts, informational `bench.yml` with
+  artifact upload, `actions/upload-artifact@v7`); WP-14.3 API tiers (Stable/Experimental/Internal) and
+  compatibility policy in `contracts.md`/`spec.md`/`architecture.md`. Release **v0.8.0**.
 - Next: `clot introspect` for PostgreSQL (v1.1), prepared-statement reuse for repeated queries,
-  docs API tiers (stable/experimental), release bench report in CI.
+  pinned Blood installer in CI, backoff for `tx_retry_write`.
 
 ## 1. Swarm working principles
 
