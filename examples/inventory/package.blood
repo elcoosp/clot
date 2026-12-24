@@ -1,4 +1,4 @@
-/// Inventory : stock, mouvements et dépôts (version optimiste, soft delete, pagination, transactions).
+/// Inventory: stock, movements and warehouses (optimistic version, soft delete, pagination, transactions).
 Package {
     name: "inventory"
     src: "src"

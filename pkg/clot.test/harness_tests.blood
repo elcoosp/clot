@@ -1,4 +1,4 @@
-/// Tests du harnais `clot.test` : installation, insertion/lecture spatter, budget de requêtes.
+/// Tests of the `clot.test` harness: installation, spatter insert/select, query budget.
 namespace clot.test_tests
 
 @derive(spatter.sqlite.Table, Eq, Show)

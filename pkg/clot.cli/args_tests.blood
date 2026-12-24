@@ -1,6 +1,6 @@
 namespace clot.cli
 
-test "parse_args: plan par défaut et --json" {
+test "parse_args: default plan and --json" {
     let a: Vec<str> = ["plan"]
     assert parse_args(a) == Command.Plan { json: false, dir: "migrations", renames: [] }
     let b: Vec<str> = ["plan", "--json"]
@@ -9,7 +9,7 @@ test "parse_args: plan par défaut et --json" {
     assert parse_args(c) == Command.Plan { json: false, dir: "db/migrations", renames: [] }
 }
 
-test "parse_args: generate NAME avec flags" {
+test "parse_args: generate NAME with flags" {
     let a: Vec<str> = ["generate", "add_posts"]
     assert parse_args(a) == Command.Generate {
         name: "add_posts",
@@ -55,7 +55,7 @@ test "parse_args: migrate, check, verify, snapshot, doctor" {
     assert parse_args(g) == Command.Doctor
 }
 
-test "parse_args: aide" {
+test "parse_args: help" {
     let a: Vec<str> = []
     assert parse_args(a) is Command.Invalid { .. }
     let b: Vec<str> = ["--help"]
@@ -66,7 +66,7 @@ test "parse_args: aide" {
     assert parse_args(d) == Command.Help
 }
 
-test "parse_args: usages invalides" {
+test "parse_args: invalid usages" {
     let unknown_cmd: Vec<str> = ["frobnicate"]
     assert parse_args(unknown_cmd) is Command.Invalid { .. }
     let unknown_flag: Vec<str> = ["plan", "--verbose"]
@@ -85,7 +85,7 @@ test "parse_args: usages invalides" {
     assert parse_args(doctor_flag) is Command.Invalid { .. }
 }
 
-test "parse_args: --rename répétable pour plan et generate" {
+test "parse_args: repeatable --rename for plan and generate" {
     let a: Vec<str> = ["plan", "--rename", "users.old_name:name"]
     assert parse_args(a) == Command.Plan {
         json: false,
@@ -111,7 +111,7 @@ test "parse_args: --rename répétable pour plan et generate" {
     }
 }
 
-test "parse_rename_spec: formes valides et rejets" {
+test "parse_rename_spec: valid forms and rejects" {
     assert parse_rename_spec("users.old_name:name") is Option.Some { .. }
     let ok: Option<RenameSpec> = parse_rename_spec("users.old_name:name")
     match ok {
@@ -133,7 +133,7 @@ test "parse_rename_spec: formes valides et rejets" {
     assert parse_rename_spec("1users.old:name") is Option.None
 }
 
-test "parse_args: --rename invalide ou mal placé -> Invalid" {
+test "parse_args: invalid or misplaced --rename -> Invalid" {
     let missing: Vec<str> = ["plan", "--rename"]
     assert parse_args(missing) is Command.Invalid { .. }
     let bad_spec: Vec<str> = ["plan", "--rename", "users.old"]
@@ -146,7 +146,7 @@ test "parse_args: --rename invalide ou mal placé -> Invalid" {
     assert parse_args(migrate) is Command.Invalid { .. }
 }
 
-test "parse_args: introspect --db et --out optionnel" {
+test "parse_args: introspect --db and optional --out" {
     let a: Vec<str> = ["introspect", "--db", "app.db"]
     assert parse_args(a) == Command.Introspect { db: "app.db", out: "" }
     let b: Vec<str> = ["introspect", "--db", "app.db", "--out", "models.blood"]
@@ -155,7 +155,7 @@ test "parse_args: introspect --db et --out optionnel" {
     assert parse_args(help) == Command.Help
 }
 
-test "parse_args: introspect usages invalides" {
+test "parse_args: introspect invalid usages" {
     let missing_db: Vec<str> = ["introspect"]
     assert parse_args(missing_db) is Command.Invalid { .. }
     let missing_value: Vec<str> = ["introspect", "--db"]

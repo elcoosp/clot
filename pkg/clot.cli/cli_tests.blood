@@ -11,7 +11,7 @@ priv fn run_args(tables: [clot.Table], args: Vec<str>) -> u8 needs { std.sys.Clo
     run(tables.clone(), args)
 }
 
-test "run: commande inconnue -> exit 2, aide -> exit 0" {
+test "run: unknown command -> exit 2, help -> exit 0" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         let bad: Vec<str> = ["frobnicate"]
         assert run_args([users_table()], bad) == 2u8
@@ -23,7 +23,7 @@ test "run: commande inconnue -> exit 2, aide -> exit 0" {
     }
 }
 
-test "run: plan avec migration à jour -> exit 0, aucun step" {
+test "run: plan with up-to-date migrations -> exit 0, no steps" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
@@ -37,7 +37,7 @@ test "run: plan avec migration à jour -> exit 0, aucun step" {
     }
 }
 
-test "run: plan sans migration -> step CREATE TABLE, exit 0" {
+test "run: plan without migrations -> CREATE TABLE step, exit 0" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
@@ -49,7 +49,7 @@ test "run: plan sans migration -> step CREATE TABLE, exit 0" {
     }
 }
 
-test "run: plan avec colonne absente du modèle -> problem, exit 1" {
+test "run: plan with column missing from model -> problem, exit 1" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_bad.sql",
@@ -63,7 +63,7 @@ test "run: plan avec colonne absente du modèle -> problem, exit 1" {
     }
 }
 
-test "run: generate écrit 0001_init.sql et migrations.gen.blood, puis plan est vide" {
+test "run: generate writes 0001_init.sql and migrations.gen.blood, then plan is empty" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         let args: Vec<str> = ["generate", "init", "--dir", "/migrations", "--gen", "/migrations.gen.blood"]
@@ -82,7 +82,7 @@ test "run: generate écrit 0001_init.sql et migrations.gen.blood, puis plan est 
     }
 }
 
-test "run: generate refuse s'il y a des problems et n'écrit rien" {
+test "run: generate refuses when there are problems and writes nothing" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_bad.sql",
@@ -94,7 +94,7 @@ test "run: generate refuse s'il y a des problems et n'écrit rien" {
     }
 }
 
-test "run: verify valide, marqueur requis pour destructif" {
+test "run: verify validates, marker required for destructive" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
@@ -112,7 +112,7 @@ test "run: verify valide, marqueur requis pour destructif" {
     }
 }
 
-test "run: verify accepte le marqueur destructif" {
+test "run: verify accepts the destructive marker" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_drop.sql",
@@ -122,7 +122,7 @@ test "run: verify accepte le marqueur destructif" {
     }
 }
 
-test "run: migrate --dry-run imprime le JSON et refuse sans --allow-destructive" {
+test "run: migrate --dry-run prints JSON and refuses without --allow-destructive" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
@@ -141,7 +141,7 @@ test "run: migrate --dry-run imprime le JSON et refuse sans --allow-destructive"
     }
 }
 
-test "run: snapshot écrit schema.lock.json déterministe" {
+test "run: snapshot writes deterministic schema.lock.json" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         let a1: Vec<str> = ["snapshot", "--dir", "/out"]
         assert run_args([users_table()], a1) == 0u8
@@ -166,7 +166,7 @@ test "run: doctor -> exit 0" {
     }
 }
 
-test "run: migrate puis check sur une base sql.sqlite" {
+test "run: migrate then check on a sql.sqlite database" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
@@ -174,7 +174,7 @@ test "run: migrate puis check sur une base sql.sqlite" {
         let m: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations"]
         assert run_args([users_table()], m) == 0u8
         let mout: str = std.sys.Stdio.Capture.stdout_text()?
-        assert mout.contains("migrations appliquées: 1")
+        assert mout.contains("applied migrations: 1")
 
         let c: Vec<str> = ["check", "--db", "/app.db", "--dir", "/migrations", "--json"]
         assert run_args([users_table()], c) == 0u8
@@ -183,7 +183,7 @@ test "run: migrate puis check sur une base sql.sqlite" {
     }
 }
 
-test "run: check signale une migration en attente et migrate est idempotent" {
+test "run: check reports a pending migration and migrate is idempotent" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
@@ -198,11 +198,11 @@ test "run: check signale une migration en attente et migrate est idempotent" {
         assert run_args([users_table()], m) == 0u8
         assert run_args([users_table()], m) == 0u8
         let mout: str = std.sys.Stdio.Capture.stdout_text()?
-        assert mout.contains("migrations appliquées: 0")
+        assert mout.contains("applied migrations: 0")
     }
 }
 
-test "run: generate incrémente la version et régénère le module" {
+test "run: generate increments the version and regenerates the module" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
@@ -234,7 +234,7 @@ priv fn seed_old_name_migration() needs { std.sys.Fs } fails { std.sys.IoError }
         std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, old_name TEXT NOT NULL);\n"))?
 }
 
-test "run: plan --rename montre le step destructif et aucun Problem MissingInDb" {
+test "run: plan --rename shows the destructive step and no MissingInDb Problem" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         seed_old_name_migration()?
         let args: Vec<str> = ["plan", "--dir", "/migrations", "--rename", "users.old_name:name", "--json"]
@@ -254,7 +254,7 @@ test "run: plan --rename montre le step destructif et aucun Problem MissingInDb"
     }
 }
 
-test "run: plan sans --rename signale la colonne manquante" {
+test "run: plan without --rename reports the missing column" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         seed_old_name_migration()?
         let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
@@ -264,7 +264,7 @@ test "run: plan sans --rename signale la colonne manquante" {
     }
 }
 
-test "run: generate --rename exige --allow-destructive et n'écrit rien sinon" {
+test "run: generate --rename requires --allow-destructive and writes nothing otherwise" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         seed_old_name_migration()?
         let refused: Vec<str> = [
@@ -299,7 +299,7 @@ priv fn seed_brownfield_db() needs { std.sys.Clock, std.sys.Fs } fails { sql.Err
     }
 }
 
-test "run: introspect --db écrit le scaffold Blood sur stdout" {
+test "run: introspect --db writes the Blood scaffold to stdout" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         seed_brownfield_db()?
         let args: Vec<str> = ["introspect", "--db", "/brownfield.db"]
@@ -317,7 +317,7 @@ test "run: introspect --db écrit le scaffold Blood sur stdout" {
     }
 }
 
-test "run: introspect --out écrit un fichier, exit 2 si usage invalide, exit 1 si base illisible" {
+test "run: introspect --out writes a file, exit 2 on invalid usage, exit 1 on unreadable database" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         seed_brownfield_db()?
         let out_args: Vec<str> = ["introspect", "--db", "/brownfield.db", "--out", "/models.blood"]

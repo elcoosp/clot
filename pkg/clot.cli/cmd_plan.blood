@@ -1,4 +1,4 @@
-/// `clot plan [--json] [--dir DIR] [--rename SPEC]...` : diff modèle × rejeu des migrations.
+/// `clot plan [--json] [--dir DIR] [--rename SPEC]...`: model × migration replay diff.
 namespace clot.cli
 
 pub fn cmd_plan(tables: [clot.Table], json: bool, dir: str, renames: [clot.migrate.Rename])

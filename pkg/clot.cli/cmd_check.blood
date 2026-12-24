@@ -1,4 +1,4 @@
-/// `clot check [--db PATH] [--dir DIR] [--json]` : live DB vs rejeu vs modèle.
+/// `clot check [--db PATH] [--dir DIR] [--json]`: live DB vs replay vs model.
 namespace clot.cli
 
 pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
@@ -6,28 +6,28 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: impossible de lire les migrations dans ${dir}")
+            errln("clot: unable to read migrations in ${dir}")
             return 1u8
         },
     }
     let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
         Option.Some(c) => c,
         Option.None => {
-            errln("clot: impossible de construire le catalogue modèle")
+            errln("clot: unable to build the model catalog")
             return 1u8
         },
     }
     let target: clot.migrate.Catalog = match replay_catalog(files.view_of()) {
         Option.Some(c) => c,
         Option.None => {
-            errln("clot: impossible de rejouer les migrations de ${dir}")
+            errln("clot: unable to replay migrations from ${dir}")
             return 1u8
         },
     }
     let live: clot.migrate.Catalog = match live_catalog_of(db_path) {
         Option.Some(c) => c,
         Option.None => {
-            errln("clot: impossible d'ouvrir la base ${db_path}")
+            errln("clot: unable to open database ${db_path}")
             return 1u8
         },
     }
@@ -49,16 +49,16 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
     if json {
         write_out(json_report(ok, steps, problems))
     } else if ok {
-        write_out("ok: base, migrations et modèle sont synchronisés\n")
+        write_out("ok: database, migrations and model are in sync\n")
     } else {
         write_out("drift: ")
-        write_out(if drift.steps.len() + drift.problems.len() > 0u64 { "oui" } else { "non" })
-        write_out(", migrations en attente: ")
+        write_out(if drift.steps.len() + drift.problems.len() > 0u64 { "yes" } else { "no" })
+        write_out(", pending migrations: ")
         let pn: u64 = pending.steps.len() + pending.problems.len()
-        write_out(if pn > 0u64 { "oui" } else { "non" })
-        write_out(", migrations à générer: ")
+        write_out(if pn > 0u64 { "yes" } else { "no" })
+        write_out(", migrations to generate: ")
         let sn: u64 = stale.steps.len() + stale.problems.len()
-        write_out(if sn > 0u64 { "oui" } else { "non" })
+        write_out(if sn > 0u64 { "yes" } else { "no" })
         write_out("\n")
         write_out(text_plan(clot.Plan { steps: steps.clone(), problems: problems.clone(), notes: [] }))
     }

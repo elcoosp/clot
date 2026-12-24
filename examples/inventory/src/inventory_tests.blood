@@ -4,7 +4,7 @@ priv fn setup() -> () needs { sql.Db } fails { sql.Error } {
     let _ = sql.exec(Product.create_table_sql(), [])?
     let _ = sql.exec(Warehouse.create_table_sql(), [])?
     let _ = sql.exec(StockMove.create_table_sql(), [])?
-    let _ = Warehouse.create(.{ code: "main", name: "Dépôt principal" })?
+    let _ = Warehouse.create(.{ code: "main", name: "Main warehouse" })?
 }
 
 priv fn tx_adjust(product_id: i64, delta: i64)
@@ -12,10 +12,10 @@ priv fn tx_adjust(product_id: i64, delta: i64)
     sql.tx() { tx => adjust_stock(tx, product_id, delta)? }?
 }
 
-test "inventory: scénario complet (adjust, Conflict, rollback, pagination, soft delete, loader)" {
+test "inventory: full scenario (adjust, Conflict, rollback, pagination, soft delete, loader)" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
-        let p1 = Product.create(.{ sku: "SKU-1", name: "Clou", price: 10i64, stock: 10i64 })?
+        let p1 = Product.create(.{ sku: "SKU-1", name: "Nail", price: 10i64, stock: 10i64 })?
 
         let stock_move = tx_adjust(p1.id, 5i64)?
         assert stock_move.qty == 5i64 && stock_move.product_id == p1.id && stock_move.warehouse_id == 1i64
@@ -46,10 +46,10 @@ test "inventory: scénario complet (adjust, Conflict, rollback, pagination, soft
         assert Product.find_or_fail(p1.id)?.version == 1i64
         assert history(p1.id)?.len() == 1u64
 
-        let p2 = Product.create(.{ sku: "SKU-2", name: "Vis", price: 5i64, stock: 20i64 })?
-        let _p3 = Product.create(.{ sku: "SKU-3", name: "Écrou", price: 3i64, stock: 30i64 })?
-        let _p4 = Product.create(.{ sku: "SKU-4", name: "Rondelle", price: 2i64, stock: 40i64 })?
-        let _p5 = Product.create(.{ sku: "SKU-5", name: "Boulon", price: 8i64, stock: 50i64 })?
+        let p2 = Product.create(.{ sku: "SKU-2", name: "Screw", price: 5i64, stock: 20i64 })?
+        let _p3 = Product.create(.{ sku: "SKU-3", name: "Nut", price: 3i64, stock: 30i64 })?
+        let _p4 = Product.create(.{ sku: "SKU-4", name: "Washer", price: 2i64, stock: 40i64 })?
+        let _p5 = Product.create(.{ sku: "SKU-5", name: "Bolt", price: 8i64, stock: 50i64 })?
 
         let page1 = list_products(.None, 2u64)?
         assert page1.items.len() == 2u64 && page1.next_after is .Some(2i64)
@@ -80,11 +80,11 @@ test "inventory: scénario complet (adjust, Conflict, rollback, pagination, soft
     }
 }
 
-test "inventory: QueryBudget (pagination, loader, historique, transaction)" {
+test "inventory: QueryBudget (pagination, loader, history, transaction)" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
-        let p1 = Product.create(.{ sku: "SKU-1", name: "Clou", price: 10i64, stock: 10i64 })?
-        let _p2 = Product.create(.{ sku: "SKU-2", name: "Vis", price: 5i64, stock: 20i64 })?
+        let p1 = Product.create(.{ sku: "SKU-1", name: "Nail", price: 10i64, stock: 10i64 })?
+        let _p2 = Product.create(.{ sku: "SKU-2", name: "Screw", price: 5i64, stock: 20i64 })?
         let _ = tx_adjust(p1.id, 3i64)?
 
         provide { sql.QueryBudget(1u64) } {

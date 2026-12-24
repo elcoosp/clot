@@ -40,7 +40,7 @@ test "blog: create, find, patch, save, page, destroy" {
     }
 }
 
-test "blog: upsert sur email unique" {
+test "blog: upsert on unique email" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let first = User.upsert(.{ email: "ada@acme.dev", name: "Ada" })?
@@ -50,7 +50,7 @@ test "blog: upsert sur email unique" {
     }
 }
 
-test "blog: soft delete, alive() et restore" {
+test "blog: soft delete, alive() and restore" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let u1 = User.create(.{ email: "a@acme.dev", name: "A" })?
@@ -64,7 +64,7 @@ test "blog: soft delete, alive() et restore" {
     }
 }
 
-test "blog: version optimiste, Conflict sur expected périmé" {
+test "blog: optimistic version, Conflict on stale expected" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let u = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
@@ -115,7 +115,7 @@ test "blog: relations has_many, belongs_to, many_to_many + QueryBudget" {
     }
 }
 
-test "blog: transaction commit et rollback avec _in(tx)" {
+test "blog: transaction commit and rollback with _in(tx)" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let id = sql.tx() { tx =>
@@ -137,7 +137,7 @@ test "blog: transaction commit et rollback avec _in(tx)" {
     }
 }
 
-test "blog: CLI plan, generate, verify sous MemFs" {
+test "blog: CLI plan, generate, verify under MemFs" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("/migrations")?
         let plan: Vec<str> = ["plan", "--dir", "/migrations", "--json"]

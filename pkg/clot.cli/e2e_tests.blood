@@ -1,4 +1,4 @@
-/// Parcours production de bout en bout sur un vrai fichier SQLite (dossier temporaire).
+/// End-to-end production flow on a real SQLite file (temporary directory).
 namespace clot.cli
 
 @derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
@@ -45,7 +45,7 @@ priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys
     run(tables().view_of(), args)
 }
 
-test "e2e: parcours production sur fichier SQLite (generate, verify, migrate, check, données, idempotence, drift)" {
+test "e2e: production flow on a SQLite file (generate, verify, migrate, check, data, idempotence, drift)" {
     provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture } {
         let tmp = std.r#test.TempDir.with_prefix("clot-e2e")?
         defer std.r#test.TempDir.close_quiet(move tmp)
@@ -57,22 +57,22 @@ test "e2e: parcours production sur fichier SQLite (generate, verify, migrate, ch
         let gargs: Vec<str> = ["generate", "init", "--dir", dir.clone(), "--gen", gen.clone()]
         assert run_cli(gargs) == 0u8
         let gout: str = std.sys.Stdio.Capture.stdout_text()?
-        assert gout.contains("écrit ${dir}/0001_init.sql")
-        assert gout.contains("écrit ${gen}")
+        assert gout.contains("wrote ${dir}/0001_init.sql")
+        assert gout.contains("wrote ${gen}")
         assert std.sys.Fs.exists(std.path.join(dir, "0001_init.sql"))?
         assert std.sys.Fs.exists(gen)?
 
         let vargs: Vec<str> = ["verify", "--dir", dir.clone()]
         assert run_cli(vargs) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("ok: migrations valides")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("ok: valid migrations")
 
         let margs: Vec<str> = ["migrate", "--db", db.clone(), "--dir", dir.clone()]
         assert run_cli(margs) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("migrations appliquées: 1")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("applied migrations: 1")
 
         let cargs: Vec<str> = ["check", "--db", db.clone(), "--dir", dir.clone()]
         assert run_cli(cargs) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("ok: base, migrations et modèle sont synchronisés")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("ok: database, migrations and model are in sync")
 
         let author_id: i64 = provide { sql.sqlite.Open(db.clone(), .{}) } {
             assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
@@ -91,7 +91,7 @@ test "e2e: parcours production sur fichier SQLite (generate, verify, migrate, ch
         }
 
         assert run_cli(margs) == 0u8
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("migrations appliquées: 0")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("applied migrations: 0")
         assert run_cli(cargs) == 0u8
 
         provide { sql.sqlite.Open(db.clone(), .{}) } {
@@ -99,6 +99,6 @@ test "e2e: parcours production sur fichier SQLite (generate, verify, migrate, ch
         }
         assert run_cli(cargs) == 1u8
         let dout: str = std.sys.Stdio.Capture.stdout_text()?
-        assert dout.contains("drift: oui")
+        assert dout.contains("drift: yes")
     }
 }
