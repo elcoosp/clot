@@ -13,7 +13,8 @@ La référence exécutable est [`examples/blog`](examples/blog) (entités, relat
 > PostgreSQL existe (tests `sql.Recorder` + intégration réelle gated `PG_URL`) mais reste dev-only et non auditée.
 > Spécification : [`docs/spec.md`](docs/spec.md) · contrats : [`docs/contracts.md`](docs/contracts.md) ·
 > roadmap : [`docs/roadmap.md`](docs/roadmap.md) · état par composant : [`docs/status.md`](docs/status.md) ·
-> journal : [`CHANGELOG.md`](CHANGELOG.md) · recettes agent : [`skills/clot/SKILL.md`](skills/clot/SKILL.md).
+> journal : [`CHANGELOG.md`](CHANGELOG.md) · recettes agent : [`skills/clot/SKILL.md`](skills/clot/SKILL.md) ·
+> guide pas-à-pas : [`docs/usage.md`](docs/usage.md) · cookbook (12 recettes vérifiées) : [`docs/cookbook.md`](docs/cookbook.md).
 
 ## Ce que clot apporte
 

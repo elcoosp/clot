@@ -1,6 +1,7 @@
 # clot — recettes agent
 
 API réelle (Blood 0.0.21, SQLite). Référence : `examples/blog`, `docs/contracts.md`.
+Recettes étendues (12, exemples vérifiés) : `docs/cookbook.md` · guide CLI pas-à-pas : `docs/usage.md`.
 
 ## 1. Entité
 ```blood
@@ -117,6 +118,7 @@ Aucun `DROP`/`RENAME`/`TRUNCATE` généré : `plan`/`generate` renvoient un `Pro
 DROP TABLE legacy;
 ```
 Puis `blood run app.main -- verify` et `... migrate --allow-destructive`.
+<<<<<<< HEAD
 Renommage de colonne : `@clot.Entity(renamed_from: "ancien")` sur le champ.
 
 ## 9. Concurrence : CAS, Conflict, retries
@@ -136,3 +138,9 @@ let res = sql.tx_retry_write(3u64, |mut tx: sql.Tx| -> Result<i64, sql.Error> {
 // tout l'accès dans la tx via _in(tx, …) ou provide { sql.InTx(tx.id()) } { … }.
 // Tests de référence : pkg/clot/concurrency_tests.blood, docs/concurrency.md.
 ```
+||||||| 96fb8b5
+Renommage de colonne : `@clot.Entity(renamed_from: "ancien")` sur le champ.
+=======
+Renommage de colonne : `plan --rename users.ancien:nom`, puis
+`generate rename --allow-destructive --rename users.ancien:nom` (voir `docs/usage.md` §8).
+>>>>>>> w7-cookbook

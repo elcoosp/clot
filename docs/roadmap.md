@@ -32,6 +32,11 @@
   SQLite existante, `scaffold_sqlite(cat)`) ; WP-6.2 `examples/inventory` (version/soft-delete/pagination/tx) et
   `examples/ci` + `.github/workflows/clot.yml` ; WP-6.3 lint zéro finding sur tout le workspace ; WP-6.4 harnais
   compile-fail `refusals/` (9 cas + témoin) + `tools/check_refusals.sh` + job CI `refusals`.
+- **Vague 7** (24/12) : WP-7.1 `catalog_from_ddl` / `model_catalog_direct` (parseur DDL spatter, équivalence prouvée
+  sur 64 schémas aléatoires + cas limites ; **0,22 ms** pour 100 tables contre 35,6 ms par replay) ; WP-7.2 tests
+  concurrence/tx/retries (`concurrency_tests.blood`) + `docs/concurrency.md` ; WP-7.3 audit API (Error réduit à
+  `Conflict|Usage`, orphelins retirés, `docs/contracts.md` exact) ; WP-7.4 `docs/cookbook.md` (12 recettes) +
+  `docs/usage.md`.
 - Suite : micro-optimisations bsqlite (ou chemin DDL direct), `clot.Observer` (v1.1), `clot introspect` (v1.1),
   remote GitHub + PRs.
 
