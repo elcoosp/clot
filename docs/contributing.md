@@ -13,8 +13,8 @@ PR « contract ».
 export PATH="$HOME/.blood/bin:$PATH"
 blood --version
 blood check                                                     # type + ownership, tout le workspace
-blood lint pkg/clot pkg/clot.cli pkg/clot.test                  # 0 finding attendu
-blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench   # suite complète
+blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench   # 0 finding attendu
+blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory   # suite (hors bench)
 ```
 
 Installation de Blood si besoin :
@@ -29,8 +29,19 @@ sh tools/check_refusals.sh       # harnais compile-fail refusals/ (9 cas + témo
 ./fuzz/run.sh                    # fuzz de convergence (24 seeds, ~46 s en dev)
 ```
 
-CI : `.github/workflows/ci.yml` (job `blood` : check/lint/test ; job `refusals` ; job optionnel
-`pbt-fuzz` avec `-k P-` puis `-k convergence`) et `.github/workflows/clot.yml` (exemple `examples/ci`).
+CI : `.github/workflows/ci.yml` — tous les jobs sont bloquants :
+
+| Job | Commande | Timeout |
+|---|---|---|
+| `check` | `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` | 10 min |
+| `test` | `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (le bench a son propre job) | 20 min |
+| `pbt` | `blood test pkg/clot -k "P-"` puis `blood test pkg/clot -k convergence` | 15 min |
+| `refusals` | `sh tools/check_refusals.sh` (compile-fail `refusals/*`, 9 cas + témoin) | 10 min |
+| `pg` | service `postgres:16-alpine`, `PG_URL` sur `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"` | 10 min |
+| `bench` | `./bench/run.sh --quick` (20 itérations) | 10 min |
+
+`.github/workflows/clot.yml` couvre l'exemple `examples/ci`. Un job `docs` n'existe pas tant que
+`tools/check_docs.sh` n'est pas présent dans le dépôt.
 
 ## 2. Boucle de développement
 
@@ -53,19 +64,20 @@ blood test pkg/clot -k "<motif>"          # itération ciblée sur un nom de tes
 
 | Gate | Exigence | Où c'est vérifié |
 |---|---|---|
-| G1 | `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test` zéro finding | job CI `blood` |
-| G2 | `blood test` vert sur `pkg/clot pkg/clot.cli pkg/clot.test` (+ `examples/blog bench`) | job CI `blood` |
+| G1 | `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` zéro finding | job CI `check` |
+| G2 | `blood test` vert sur `pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (+ `bench`) | jobs CI `test` et `bench` |
 | G3 | Goldens de migration (≥ 40 scénarios) identiques au byte près | `fixtures/` (actuellement README seul) + `migrate/diff_tests`, `files_tests` — écart connu : les goldens byte-à-byte ne sont pas encore matérialisés dans `fixtures/` |
 | G4 | Aucun `DROP`/`RENAME`/`TRUNCATE`/`DELETE` dans le SQL généré hors marqueur | `migrate/diff_tests`, `props_tests`, `cli_tests`, `verify` |
 | G5 | `rg "sql\.internal\." pkg/clot` = 0 | revue / CI |
 | G6 | Un test `QueryBudget` par loader (1 req/relation, 2 pour M2M, 0 si `parents` vide) | `derive/relations_tests`, `pbt_tests` |
-| G7 | Propriétés `pkg/verify.property` vertes | `blood test pkg/clot -k P-` (job `pbt-fuzz`, `continue-on-error`) |
+| G7 | Propriétés `pkg/verify.property` vertes | `blood test pkg/clot -k P-` (job `pbt`, bloquant) |
 | G8 | Exemples du README compilés en tests | `examples/blog`, `examples/inventory`, `bench` |
-| G9 | Bench : diff 3 tables ≤ 10 ms ; 100 tables ≤ 40 ms | `./bench/run.sh` (garde-fous dans `bench_tests`) |
+| G9 | Bench : diff 3 tables ≤ 10 ms ; 100 tables ≤ 40 ms | job CI `bench` (`./bench/run.sh --quick`) + garde-fous dans `bench_tests` |
 | G10 | Toolchain `0.0.21` pinné | `workspace.blood` |
 
 Un WP n'est Done que si G1, G2, G4, G5 et les tests ajoutés sont verts ; rapporter explicitement
-tout gate non vérifié (ex. pas de serveur PostgreSQL pour `pg integration`).
+tout gate non vérifié. La CI exécute le test PostgreSQL réel (`pg integration`) dans le job `pg`
+avec un service `postgres:16-alpine` ; en local, ce test reste un no-op sans `PG_URL`.
 
 ## 4. Carte d'ownership des fichiers
 
@@ -166,8 +178,9 @@ cd ~/.capy/worktrees/w8-<slug>
   `convergence`).
 - **Capabilities de test** : `pkg/clot` n'a pas `.Scheduler` dans `test_caps` → les tests de
   concurrence utilisent `std.tasks.Tasks.Deterministic`, pas `PoolTasks`.
-- **PostgreSQL** : `pg integration` est un no-op sans `PG_URL` ; il exige un serveur 16 (recette
-  Docker dans `docs/status.md`). `sql.pg`/`pg` héritent d'une crypto non auditée → dev-only.
+- **PostgreSQL** : `pg integration` est un no-op sans `PG_URL` ; en CI il tourne contre le service
+  `postgres:16-alpine` du job `pg` (recette Docker locale dans `docs/status.md`). `sql.pg`/`pg`
+  héritent d'une crypto non auditée → dev-only.
 - **Syntaxe Blood** : `//`/`///` uniquement, pas de `;` en fin de statement, pas d'`import` (chemins
   complets), `needs { … } fails { … }`, `.clone()` explicite (`view str` → `.to_owned()`), `move` sur
   les paramètres consommés.

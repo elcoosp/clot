@@ -48,13 +48,19 @@ Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes
 
 ## Gates et CI
 
-- CI principale (`.github/workflows/ci.yml`) : `blood check`, `blood lint pkg/clot pkg/clot.cli pkg/clot.test`,
-  `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`.
-- Job `refusals` : harnais compile-fail `tools/check_refusals.sh` (9 cas `refusals/*` attendus en échec avec `rejected derive_attr` + motif, 1 témoin positif).
-- Job optionnel `pbt-fuzz` (`continue-on-error: true`) : `blood test pkg/clot -k P-` et
-  `blood test pkg/clot -k convergence` (`-k` n'accepte pas d'alternance `P-|convergence` : deux étapes).
-- Pas de job PostgreSQL live : le test `pg integration` (`pg_integration_tests.blood`) est un no-op sans `PG_URL` ;
-  avec `PG_URL`, il crée un schéma temporaire, introspecte et supprime.
+- CI principale (`.github/workflows/ci.yml`) : 6 jobs **bloquants**, tous avec `timeout-minutes`.
+  - `check` (10 min) : `blood check`, `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench`.
+  - `test` (20 min) : `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`
+    (le bench a son propre job).
+  - `pbt` (15 min) : `blood test pkg/clot -k "P-"` puis `blood test pkg/clot -k convergence`
+    (`-k` n'accepte pas d'alternance `P-|convergence` : deux étapes). Bloquant.
+  - `refusals` (10 min) : harnais compile-fail `tools/check_refusals.sh` (9 cas `refusals/*` attendus en échec avec `rejected derive_attr` + motif, 1 témoin positif).
+  - `pg` (10 min) : service `postgres:16-alpine` (port 5432, healthcheck `pg_isready`), `PG_URL` sur
+    `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"`. Le test crée un schéma temporaire,
+    introspecte et supprime. Vérifié en local (Mac mini, Docker) avec la même URL.
+  - `bench` (10 min) : `./bench/run.sh --quick` (20 itérations).
+- Pas de job `docs` : `tools/check_docs.sh` n'existe pas encore dans le dépôt.
+- Le test `pg integration` (`pg_integration_tests.blood`) reste un no-op en local sans `PG_URL`.
   Recette locale (Docker) :
   `docker run --rm -d --name clot-pg -p 5433:5432 -e POSTGRES_PASSWORD=postgres postgres:16-alpine`,
   puis `PG_URL='postgres://postgres:postgres@127.0.0.1:5433/postgres?sslmode=disable' blood test pkg/clot -k "pg integration"`,
