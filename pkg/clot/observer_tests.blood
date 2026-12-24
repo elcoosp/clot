@@ -1,0 +1,154 @@
+/// Tests for the `clot.Observer` layer (Noop / Metrics).
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp121_obs_items", strict: true)
+pub struct Wp121ObsItem {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub label: str,
+}
+
+test "observer: Noop forwards operations without recording" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp121ObsItem.create_table_sql(), [])?
+        let made_id: i64 = provide { clot.Observer(clot.ObserverMode.Noop) } {
+            let row = Wp121ObsItem.create(.{ label: "noop" })?
+            let found = Wp121ObsItem.find(row.id)?
+            assert found is .Some { value: r } && r.label == "noop"
+            assert clot.ObserverCtrl.total() == 0u64
+            assert clot.ObserverCtrl.count_kind("returning") == 0u64
+            assert clot.ObserverCtrl.count_kind("query") == 0u64
+            assert clot.ObserverCtrl.count_table("wp121_obs_items") == 0u64
+            let snap: clot.ObserverSnapshot = clot.ObserverCtrl.snapshot()
+            assert snap.total == 0u64
+            assert snap.by_kind.len() == 0u64
+            assert snap.by_table.len() == 0u64
+            row.id
+        }
+        let reloaded = Wp121ObsItem.find(made_id)?
+        assert reloaded is .Some { value: r } && r.label == "noop"
+    }
+}
+
+test "observer: Metrics counts operations by kind and table" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp121ObsItem.create_table_sql(), [])?
+
+        provide { clot.Observer(clot.ObserverMode.Metrics) } {
+            let row = Wp121ObsItem.create(.{ label: "x" })?
+            let found = Wp121ObsItem.find(row.id)?
+            assert found is .Some
+            let _ = sql.exec("INSERT INTO \"wp121_obs_items\" (\"label\") VALUES (?)", [sql.text("a")])?
+            let _ = sql.exec("UPDATE \"wp121_obs_items\" SET \"label\" = ? WHERE \"id\" = ?", [sql.text("b"), sql.int(1i64)])?
+            let _ = sql.exec("DELETE FROM \"wp121_obs_items\" WHERE \"id\" = ?", [sql.int(1i64)])?
+            let _ = sql.Db.run_batch(sql.TxScope.Auto, [
+                sql.BatchOp { kind: sql.BatchKind.Query, sql: "SELECT \"label\" FROM \"wp121_obs_items\"", params: [] },
+            ])?
+            let tx_id: u64 = sql.Db.begin(sql.TxMode.Deferred)?
+            let _ = sql.Db.run(sql.TxScope.In(tx_id), sql.BatchKind.Exec, "UPDATE \"wp121_obs_items\" SET \"label\" = 'c'", [], 0u64)?
+            let _ = sql.Db.run_savepoint(tx_id, sql.SavepointOp.Save, 1u64)?
+            sql.Db.rollback(tx_id)?
+            let tx2: u64 = sql.Db.begin(sql.TxMode.Deferred)?
+            sql.Db.commit(tx2)?
+            sql.Db.exec_script("CREATE INDEX \"wp121_obs_label_idx\" ON \"wp121_obs_items\" (\"label\")")?
+
+            assert clot.ObserverCtrl.total() == 13u64
+            assert clot.ObserverCtrl.count_kind("returning") == 1u64
+            assert clot.ObserverCtrl.count_kind("query") == 2u64
+            assert clot.ObserverCtrl.count_kind("exec") == 3u64
+            assert clot.ObserverCtrl.count_kind("begin") == 2u64
+            assert clot.ObserverCtrl.count_kind("tx_exec") == 1u64
+            assert clot.ObserverCtrl.count_kind("savepoint") == 1u64
+            assert clot.ObserverCtrl.count_kind("rollback") == 1u64
+            assert clot.ObserverCtrl.count_kind("commit") == 1u64
+            assert clot.ObserverCtrl.count_kind("exec_script") == 1u64
+            assert clot.ObserverCtrl.count_kind("tx_query") == 0u64
+            assert clot.ObserverCtrl.count_table("wp121_obs_items") == 7u64
+            assert clot.ObserverCtrl.count_table("") == 0u64
+
+            let snap: clot.ObserverSnapshot = clot.ObserverCtrl.snapshot()
+            assert snap.total == 13u64
+            assert snap.by_kind.len() == 9u64
+            assert snap.by_kind[0u64].name == "returning" && snap.by_kind[0u64].count == 1u64
+            assert snap.by_kind[1u64].name == "query" && snap.by_kind[1u64].count == 2u64
+            assert snap.by_kind[2u64].name == "exec" && snap.by_kind[2u64].count == 3u64
+            assert snap.by_kind[8u64].name == "exec_script" && snap.by_kind[8u64].count == 1u64
+            assert snap.by_table.len() == 1u64
+            assert snap.by_table[0u64].name == "wp121_obs_items" && snap.by_table[0u64].count == 7u64
+
+            clot.ObserverCtrl.reset()
+            assert clot.ObserverCtrl.total() == 0u64
+            assert clot.ObserverCtrl.snapshot().by_kind.len() == 0u64
+            assert clot.ObserverCtrl.snapshot().by_table.len() == 0u64
+        }
+
+        // Outside the layer, operations are not recorded anywhere.
+        let _ = Wp121ObsItem.find(1i64)?
+    }
+}
+
+test "observer: Metrics nests with QueryBudget and ReadOnly" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp121ObsItem.create_table_sql(), [])?
+        let base = Wp121ObsItem.create(.{ label: "base" })?
+
+        provide { sql.QueryBudget(1u64) } {
+            provide { clot.Observer(clot.ObserverMode.Metrics) } {
+                let over: Result<i64, sql.Error> = try {
+                    let first = Wp121ObsItem.create(.{ label: "one" })?
+                    let second = Wp121ObsItem.create(.{ label: "two" })?
+                    first.id + second.id
+                }
+                assert over is .Err(sql.Error.Usage)
+                assert clot.ObserverCtrl.total() == 2u64
+                assert clot.ObserverCtrl.count_kind("returning") == 2u64
+                assert clot.ObserverCtrl.count_table("wp121_obs_items") == 2u64
+            }
+        }
+
+        provide { sql.ReadOnly } {
+            provide { clot.Observer(clot.ObserverMode.Metrics) } {
+                let refused: Result<i64, sql.Error> = try {
+                    let found = Wp121ObsItem.find(base.id)?
+                    assert found is .Some
+                    let _ = sql.exec("INSERT INTO \"wp121_obs_items\" (\"label\") VALUES (?)", [sql.text("ro")])?
+                    base.id
+                }
+                assert refused is .Err(sql.Error.Usage)
+                assert clot.ObserverCtrl.total() == 2u64
+                assert clot.ObserverCtrl.count_kind("query") == 1u64
+                assert clot.ObserverCtrl.count_kind("exec") == 1u64
+                assert clot.ObserverCtrl.count_table("wp121_obs_items") == 2u64
+            }
+        }
+    }
+}
+
+test "observer: scopes are isolated and Noop has zero state" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp121ObsItem.create_table_sql(), [])?
+        let base = Wp121ObsItem.create(.{ label: "base" })?
+
+        provide { clot.Observer(clot.ObserverMode.Metrics) } {
+            let _ = Wp121ObsItem.find(base.id)?
+            assert clot.ObserverCtrl.total() == 1u64
+        }
+
+        provide { clot.Observer(clot.ObserverMode.Metrics) } {
+            let _ = Wp121ObsItem.find(base.id)?
+            assert clot.ObserverCtrl.total() == 1u64
+            assert clot.ObserverCtrl.count_table("wp121_obs_items") == 1u64
+        }
+
+        provide { clot.Observer(clot.ObserverMode.Noop) } {
+            let _ = Wp121ObsItem.find(base.id)?
+            let _ = Wp121ObsItem.create(.{ label: "ignored" })?
+            assert clot.ObserverCtrl.total() == 0u64
+            assert clot.ObserverCtrl.snapshot().by_kind.len() == 0u64
+            assert clot.ObserverCtrl.snapshot().by_table.len() == 0u64
+        }
+
+        assert Wp121ObsItem.find(base.id)? is .Some
+    }
+}

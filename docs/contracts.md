@@ -200,13 +200,40 @@ clot.migrate.check_plan(p: clot.Plan, existing: [str]) -> Vec<str> from {}
 > `clot.migrate.apply` (former contract) does not exist: the CLI applies via `sql.migrate(migrations)`.
 > `introspect_sqlite` is called by `live_catalog`; use `live_catalog`.
 
+## Observability (`pkg/clot/observer.blood` — owner WP-12.3)
+
+```blood
+@derive(Copy, Eq, Show)
+pub enum ObserverMode { Noop, Metrics }
+@derive(Eq, Show)
+pub struct ObserverCount { pub name: str, pub count: u64 }
+@derive(Eq, Show)
+pub struct ObserverSnapshot { pub total: u64, pub by_kind: Vec<ObserverCount>, pub by_table: Vec<ObserverCount> }
+
+pub service ObserverCtrl {
+    fn total() -> u64
+    fn count_kind(kind: str) -> u64
+    fn count_table(table: str) -> u64
+    fn snapshot() -> ObserverSnapshot
+    fn reset()
+}
+
+pub layer Observer(observer_mode: ObserverMode): sql.Db, ObserverCtrl needs { sql.Db }
+```
+
+- `Observer` is a per-scope `sql.Db` layer; `Noop` forwards unchanged with no state, `Metrics`
+  counts every observed call by kind and detected table (including calls rejected by an outer
+  layer or failing in the backend). Counters are thread-safe and reset with `ObserverCtrl.reset()`.
+- No clock dependency and no timing; use `sql.SlowLog` for latency.
+
 ## Stable public surface (v0.1)
 
 Exhaustive list of `pub` symbols in `pkg/clot` (excluding the internal `clot.internal.*` namespaces):
 
 - **clot**: `Error` (`Conflict`, `Usage`), `Page`, `With`, `Table`, `TableDef`, `InternalPk`, `Step`, `Problem`,
   `ProblemKind`, `Plan`, `EntityAttrs`, `SoftDeleteAttrs`, `RelationAttrs`, `Entity`, `SoftDelete`, `Relations`,
-  `MigrationFile`, `now_ms`.
+  `MigrationFile`, `now_ms`, `ObserverMode`, `ObserverCount`, `ObserverSnapshot`, `ObserverCtrl`,
+  `Observer`.
 - **derivers**: `clot.derive_entity`, `clot.derive_relations`, `clot.derive_soft_delete`.
 - **clot.migrate**: `Rename`, `ColCat`, `FkCat`, `IdxCat`, `TableCat`, `Catalog`, `diff`, `plan`, `model_catalog`,
   `live_catalog`, `canonical`, `hash`, `files`, `verify_files`, `migration_name_valid`, `file_name`, `next_version`,

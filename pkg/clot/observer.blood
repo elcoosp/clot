@@ -1,0 +1,193 @@
+/// `clot` observability: `Observer` layer (`Noop` / `Metrics`) on top of `sql.Db`.
+///
+/// `provide { clot.Observer(clot.ObserverMode.Metrics) }` counts every observed operation
+/// by kind and by table (when detectable in the SQL), inspectable via `clot.ObserverCtrl`.
+/// `provide { clot.Observer(clot.ObserverMode.Noop) }` forwards every call unchanged and
+/// records nothing. The layer is scoped, clockless, and thread-safe.
+namespace clot
+
+/// Mode of the `clot.Observer` layer.
+/// - `Noop`: forwards every call unchanged, records nothing (zero allocation).
+/// - `Metrics`: counts each observed operation by kind and by table.
+@derive(Copy, Eq, Show)
+pub enum ObserverMode {
+    Noop,
+    Metrics,
+}
+
+/// One counter in an `ObserverSnapshot`: a key (kind or table name) and its count.
+@derive(Eq, Show)
+pub struct ObserverCount {
+    pub name: str,
+    pub count: u64,
+}
+
+/// Point-in-time snapshot returned by `ObserverCtrl.snapshot()`.
+/// `by_kind` and `by_table` are in first-seen order.
+@derive(Eq, Show)
+pub struct ObserverSnapshot {
+    pub total: u64,
+    pub by_kind: Vec<ObserverCount>,
+    pub by_table: Vec<ObserverCount>,
+}
+
+/// Inspection service paired with `clot.Observer(...)`.
+pub service ObserverCtrl {
+    /// Total number of observed operations (including calls whose underlying execution failed).
+    fn total() -> u64
+    /// Count recorded for one operation kind (`query`, `exec`, `returning`, `tx_query`,
+    /// `tx_exec`, `tx_returning`, `begin`, `commit`, `rollback`, `savepoint`, `exec_script`).
+    fn count_kind(kind: str) -> u64
+    /// Count recorded for one table (detected from the SQL; `""` is never recorded).
+    fn count_table(table: str) -> u64
+    /// Full snapshot of the counters.
+    fn snapshot() -> ObserverSnapshot
+    /// Reset all counters to zero.
+    fn reset()
+}
+
+priv struct ObserverState {
+    priv total: u64,
+    priv by_kind: Vec<ObserverCount>,
+    priv by_table: Vec<ObserverCount>,
+}
+
+priv fn obs_bump(mut entries: Vec<ObserverCount>, name: str) {
+    for i in 0u64..entries.len() {
+        if entries[i].name == name {
+            entries[i].count += 1u64
+            return
+        }
+    }
+    entries.push(ObserverCount { name: name.clone(), count: 1u64 })
+}
+
+priv fn obs_count(entries: [ObserverCount], name: str) -> u64 {
+    for i in 0u64..entries.len() {
+        if entries[i].name == name { return entries[i].count }
+    }
+    0u64
+}
+
+/// `sql.Db` layer that observes each operation according to `mode`.
+/// `Metrics` counts every `run`, each operation of `run_batch`, `exec_script`, `begin`,
+/// `commit`, `rollback`, and `run_savepoint` before delegating; `Noop` forwards unchanged.
+/// Counters are per-scope, reset with `ObserverCtrl.reset()`, and cleared when the block ends.
+pub layer Observer(observer_mode: ObserverMode): sql.Db, ObserverCtrl needs { sql.Db } {
+    let state: std.sync.Mutex<ObserverState> = std.sync.Mutex.new<ObserverState>(ObserverState {
+        total: 0u64,
+        by_kind: Vec.new<ObserverCount>(),
+        by_table: Vec.new<ObserverCount>(),
+    })
+
+    fn dialect() -> sql.Dialect { sql.Db.dialect() }
+
+    fn run(tx: sql.TxScope, kind: sql.BatchKind, s: str, params: [sql.Val], stmt_id: u64) -> sql.BatchOut fails { sql.Error } {
+        if observer_mode is ObserverMode.Metrics {
+            let op_kind: str = oq_kind_name(tx, kind)
+            let table: str = oq_table_of(s)
+            state.with(|mut st: ObserverState| -> () {
+                st.total += 1u64
+                obs_bump(mut st.by_kind, op_kind)
+                if !table.is_empty() { obs_bump(mut st.by_table, table) }
+            })
+        }
+        sql.Db.run(tx, kind, s, params, stmt_id)?
+    }
+
+    fn run_batch(tx: sql.TxScope, ops: [sql.BatchOp]) -> Vec<sql.BatchOut> fails { sql.Error } {
+        if observer_mode is ObserverMode.Metrics {
+            state.with(|mut st: ObserverState| -> () {
+                for i in 0u64..ops.len() {
+                    st.total += 1u64
+                    obs_bump(mut st.by_kind, oq_kind_name(tx, ops[i].kind))
+                    let table: str = oq_table_of(ops[i].sql)
+                    if !table.is_empty() { obs_bump(mut st.by_table, table) }
+                }
+            })
+        }
+        sql.Db.run_batch(tx, ops)?
+    }
+
+    fn exec_script(s: str) fails { sql.Error } {
+        if observer_mode is ObserverMode.Metrics {
+            let table: str = oq_table_of(s)
+            state.with(|mut st: ObserverState| -> () {
+                st.total += 1u64
+                obs_bump(mut st.by_kind, "exec_script")
+                if !table.is_empty() { obs_bump(mut st.by_table, table) }
+            })
+        }
+        sql.Db.exec_script(s)?
+    }
+
+    fn begin(mode: sql.TxMode) -> u64 fails { sql.Error } {
+        if observer_mode is ObserverMode.Metrics {
+            state.with(|mut st: ObserverState| -> () {
+                st.total += 1u64
+                obs_bump(mut st.by_kind, "begin")
+            })
+        }
+        sql.Db.begin(mode)?
+    }
+
+    fn commit(tx_id: u64) fails { sql.Error } {
+        if observer_mode is ObserverMode.Metrics {
+            state.with(|mut st: ObserverState| -> () {
+                st.total += 1u64
+                obs_bump(mut st.by_kind, "commit")
+            })
+        }
+        sql.Db.commit(tx_id)?
+    }
+
+    fn rollback(tx_id: u64) fails { sql.Error } {
+        if observer_mode is ObserverMode.Metrics {
+            state.with(|mut st: ObserverState| -> () {
+                st.total += 1u64
+                obs_bump(mut st.by_kind, "rollback")
+            })
+        }
+        sql.Db.rollback(tx_id)?
+    }
+
+    fn run_savepoint(tx_id: u64, op: sql.SavepointOp, seq: u64) fails { sql.Error } {
+        if observer_mode is ObserverMode.Metrics {
+            state.with(|mut st: ObserverState| -> () {
+                st.total += 1u64
+                obs_bump(mut st.by_kind, "savepoint")
+            })
+        }
+        sql.Db.run_savepoint(tx_id, op, seq)?
+    }
+
+    fn total() -> u64 {
+        state.with(|mut st: ObserverState| -> u64 { st.total })
+    }
+
+    fn count_kind(kind: str) -> u64 {
+        state.with(|mut st: ObserverState| -> u64 { obs_count(st.by_kind.view_of(), kind) })
+    }
+
+    fn count_table(table: str) -> u64 {
+        state.with(|mut st: ObserverState| -> u64 { obs_count(st.by_table.view_of(), table) })
+    }
+
+    fn snapshot() -> ObserverSnapshot {
+        state.with(|mut st: ObserverState| -> ObserverSnapshot {
+            ObserverSnapshot {
+                total: st.total,
+                by_kind: st.by_kind.clone(),
+                by_table: st.by_table.clone(),
+            }
+        })
+    }
+
+    fn reset() {
+        state.with(|mut st: ObserverState| -> () {
+            st.total = 0u64
+            st.by_kind.clear()
+            st.by_table.clear()
+        })
+    }
+}
