@@ -1,0 +1,209 @@
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "rel_users", strict: true)
+pub struct RelUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "rel_orgs", strict: true)
+pub struct RelOrg {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "rel_posts", strict: true)
+pub struct RelPost {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub org_id: Option<i64>,
+    pub title: str,
+    pub views: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "rel_profiles", strict: true)
+pub struct RelProfile {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub user_id: i64,
+    pub bio: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "rel_tags", strict: true)
+pub struct RelTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, Eq, Show)
+@spatter.sqlite.Table(name: "rel_post_tags", strict: true)
+pub struct RelPostTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub post_id: i64,
+    pub tag_id: i64,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "RelUser")
+pub struct RelUserRels {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "views", limit: 2)
+    pub posts: Vec<RelPost>,
+    @clot.Relations(kind: "has_one", fk: "user_id", order: "id")
+    pub profile: Option<RelProfile>,
+    pub _parent: Option<RelUser> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "RelUser")
+pub struct RelUserPosts {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "id")
+    pub posts: Vec<RelPost>,
+    pub _parent: Option<RelUser> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "RelPost")
+pub struct RelPostRels {
+    @clot.Relations(kind: "belongs_to", fk: "org_id")
+    pub org: Option<RelOrg>,
+    @clot.Relations(kind: "many_to_many", via: "rel_post_tags", from: "post_id", to: "tag_id")
+    pub tags: Vec<RelTag>,
+    pub _parent: Option<RelPost> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "RelPost")
+pub struct RelPostTags {
+    @clot.Relations(kind: "many_to_many", via: "rel_post_tags", from: "post_id", to: "tag_id")
+    pub tags: Vec<RelTag>,
+    pub _parent: Option<RelPost> = .None,
+}
+
+priv fn setup_rel_tables() -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec(RelUser.create_table_sql(), [])?
+    let _ = sql.exec(RelOrg.create_table_sql(), [])?
+    let _ = sql.exec(RelPost.create_table_sql(), [])?
+    let _ = sql.exec(RelProfile.create_table_sql(), [])?
+    let _ = sql.exec(RelTag.create_table_sql(), [])?
+    let _ = sql.exec(RelPostTag.create_table_sql(), [])?
+}
+
+test "derive(clot.Relations): has_many groupé, ordonné, limité par parent" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let u1 = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
+        let u2 = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
+        let _p1 = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "a", views: 30 }).returning_one()?
+        let _p2 = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "b", views: 10 }).returning_one()?
+        let _p3 = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "c", views: 20 }).returning_one()?
+        let _p4 = spatter.insert(RelPost.table()).values(.{ author_id: u2.id, org_id: .None, title: "d", views: 5 }).returning_one()?
+        let loaded = RelUserRels.load([u1.clone(), u2.clone()])?
+        assert loaded.len() == 2u64
+        assert loaded[0].model.name == "Ada" && loaded[1].model.name == "Bob"
+        assert loaded[0].rels.posts.len() == 2u64
+        assert loaded[0].rels.posts[0].title == "b" && loaded[0].rels.posts[1].title == "c"
+        assert loaded[1].rels.posts.len() == 1u64 && loaded[1].rels.posts[0].title == "d"
+    }
+}
+
+test "derive(clot.Relations): has_one prend le premier par ordre" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let u = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
+        let other = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
+        let _ = spatter.insert(RelProfile.table()).values(.{ user_id: u.id, bio: "first" }).returning_one()?
+        let _ = spatter.insert(RelProfile.table()).values(.{ user_id: u.id, bio: "second" }).returning_one()?
+        let loaded = RelUserRels.load([u.clone(), other.clone()])?
+        assert loaded[0].rels.profile is .Some { value: p } && p.bio == "first"
+        assert loaded[1].rels.profile is .None
+    }
+}
+
+test "derive(clot.Relations): belongs_to résout par PK et clé absente" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let o1 = spatter.insert(RelOrg.table()).values(.{ name: "Acme" }).returning_one()?
+        let o2 = spatter.insert(RelOrg.table()).values(.{ name: "Beta" }).returning_one()?
+        let p1 = spatter.insert(RelPost.table()).values(.{ author_id: 1i64, org_id: .Some(o2.id), title: "a", views: 0 }).returning_one()?
+        let p2 = spatter.insert(RelPost.table()).values(.{ author_id: 1i64, org_id: .None, title: "b", views: 0 }).returning_one()?
+        let p3 = spatter.insert(RelPost.table()).values(.{ author_id: 1i64, org_id: .Some(o1.id), title: "c", views: 0 }).returning_one()?
+        let loaded = RelPostRels.load([p1.clone(), p2.clone(), p3.clone()])?
+        assert loaded[0].rels.org is .Some { value: o } && o.name == "Beta"
+        assert loaded[1].rels.org is .None
+        assert loaded[2].rels.org is .Some { value: o } && o.name == "Acme"
+    }
+}
+
+test "derive(clot.Relations): many_to_many via + cibles, ordre et doublons" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let t1 = spatter.insert(RelTag.table()).values(.{ name: "rust" }).returning_one()?
+        let t2 = spatter.insert(RelTag.table()).values(.{ name: "sql" }).returning_one()?
+        let t3 = spatter.insert(RelTag.table()).values(.{ name: "orm" }).returning_one()?
+        let p1 = spatter.insert(RelPost.table()).values(.{ author_id: 1i64, org_id: .None, title: "a", views: 0 }).returning_one()?
+        let p2 = spatter.insert(RelPost.table()).values(.{ author_id: 1i64, org_id: .None, title: "b", views: 0 }).returning_one()?
+        let _ = spatter.insert(RelPostTag.table()).values(.{ post_id: p1.id, tag_id: t1.id }).returning_one()?
+        let _ = spatter.insert(RelPostTag.table()).values(.{ post_id: p1.id, tag_id: t3.id }).returning_one()?
+        let _ = spatter.insert(RelPostTag.table()).values(.{ post_id: p1.id, tag_id: t1.id }).returning_one()?
+        let _ = spatter.insert(RelPostTag.table()).values(.{ post_id: p2.id, tag_id: t2.id }).returning_one()?
+        let loaded = RelPostTags.load([p1.clone(), p2.clone()])?
+        assert loaded[0].rels.tags.len() == 2u64
+        assert loaded[0].rels.tags[0].name == "rust" && loaded[0].rels.tags[1].name == "orm"
+        assert loaded[1].rels.tags.len() == 1u64 && loaded[1].rels.tags[0].name == "sql"
+    }
+}
+
+test "derive(clot.Relations): chunking au-delà de 500 parents (2 requêtes IN)" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let news: Vec<RelUser.ClotNew> = Vec.with_capacity(501u64)
+        for _ in 0..501u64 {
+            news.push(.{ name: "u" })
+        }
+        let parents = RelUser.create_many(news)?
+        let _p = spatter.insert(RelPost.table()).values(.{ author_id: parents[0].id, org_id: .None, title: "a", views: 0 }).returning_one()?
+        let loaded = provide { sql.QueryBudget(2u64) } {
+            RelUserPosts.load(parents.view_of())?
+        }
+        assert loaded.len() == 501u64
+        assert loaded[0].rels.posts.len() == 1u64
+        assert loaded[500].rels.posts.len() == 0u64
+    }
+}
+
+test "derive(clot.Relations): parents vide ⇒ 0 requête" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let empty: Vec<RelPost> = Vec.new<RelPost>()
+        let loaded = provide { sql.QueryBudget(0u64) } {
+            RelPostRels.load(empty.view_of())?
+        }
+        assert loaded.len() == 0u64
+    }
+}
+
+test "derive(clot.Relations): QueryBudget 1 requête par relation, 2 pour many_to_many" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let u = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
+        let p = spatter.insert(RelPost.table()).values(.{ author_id: u.id, org_id: .None, title: "a", views: 0 }).returning_one()?
+        let one = provide { sql.QueryBudget(1u64) } {
+            RelUserPosts.load([u.clone()])?
+        }
+        assert one.len() == 1u64
+        let two = provide { sql.QueryBudget(2u64) } {
+            RelPostRels.load([p.clone()])?
+        }
+        assert two.len() == 1u64
+    }
+}

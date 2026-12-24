@@ -170,6 +170,30 @@ pub struct RelationAttrs {
 pub trait Entity {}
 
 /// Marqueur porteur des attributs `@clot.Relations(...)` ; le deriver vit dans derive/relations.blood.
+@deriver(
+    clot.derive_relations,
+    attrs: clot.RelationAttrs,
+    outputs: [
+        "default",
+        "fn {T}.load",
+    ],
+    uses: [
+        sql.Db,
+        std.Option,
+        std.Vec,
+        std.Vec.with_capacity,
+        std.Vec.push,
+        clot.With,
+        clot.InternalPk,
+        std.slice.len,
+        std.Vec.len,
+        clot.internal.rel_children,
+        clot.internal.rel_group,
+        clot.internal.rel_first,
+        clot.internal.rel_belongs_to,
+        clot.internal.rel_many_to_many,
+    ],
+)
 pub trait Relations {}
 
 /// Un pas de migration rendu par le differ.
