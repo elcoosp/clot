@@ -297,14 +297,7 @@ Règles:
 ### 4.4 Types & erreurs
 
 ```blood
-pub enum clot.Error {
-    Conflict { expected: i64, actual: i64 },
-    NotFound,
-    Blocked { problems: u32 },
-    Destructive { file: str },
-    Drift { tables: u32 },
-    Usage,
-}
+pub enum clot.Error { Conflict { expected: i64, actual: i64 }, Usage }   // révision WP-7.3 : NotFound/Blocked/Destructive/Drift retirés
 pub struct clot.Page<T> { pub items: Vec<T>, pub next_after: Option<i64> }
 pub struct clot.With<M, R> { pub model: M, pub rels: R }
 pub struct clot.Table { pub name: str, pub create_sql: str }
@@ -323,8 +316,6 @@ pub enum clot.ProblemKind { MissingInDb, MissingInModel, TypeChanged, Nullabilit
 // migrations (pkg/clot/migrate)
 pub fn clot.migrate.plan(tables: [clot.Table], dialect: sql.Dialect) -> clot.Plan
       needs { sql.Db } fails { sql.Error }            // target = replay des migrations de la cible
-pub fn clot.migrate.apply(migrations: [sql.Migration]) -> u64
-      needs { sql.Db } fails { sql.Error }            // délègue à sql.migrate
 pub fn clot.migrate.files(dir: str) -> Vec<clot.MigrationFile>
       needs { std.sys.Fs } fails { std.sys.IoError, clot.Error }
 pub fn clot.migrate.verify_files(files: [clot.MigrationFile]) -> Vec<clot.Problem> from {}
