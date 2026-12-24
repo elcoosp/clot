@@ -1,0 +1,221 @@
+namespace clot.cli
+
+priv fn users_table() -> clot.Table {
+    clot.Table {
+        name: "users",
+        create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE)",
+    }
+}
+
+priv fn run_args(tables: [clot.Table], args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    run(tables.clone(), args)
+}
+
+test "run: commande inconnue -> exit 2, aide -> exit 0" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        let bad: Vec<str> = ["frobnicate"]
+        assert run_args([users_table()], bad) == 2u8
+        let help: Vec<str> = ["--help"]
+        assert run_args([users_table()], help) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("Usage:")
+    }
+}
+
+test "run: plan avec migration à jour -> exit 0, aucun step" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
+        let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert run_args([users_table()], args) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\"ok\":true")
+        assert out.contains("\"steps\":[]")
+        assert out.contains("\"problems\":[]")
+    }
+}
+
+test "run: plan sans migration -> step CREATE TABLE, exit 0" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert run_args([users_table()], args) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\"ok\":true")
+        assert out.contains("CREATE TABLE users")
+        assert out.contains("\"table\":\"users\"")
+    }
+}
+
+test "run: plan avec colonne absente du modèle -> problem, exit 1" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_bad.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, legacy TEXT);\n"))?
+        let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert run_args([users_table()], args) == 1u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\"ok\":false")
+        assert out.contains("\"kind\":\"MissingInDb\"")
+        assert out.contains("\"column\":\"legacy\"")
+    }
+}
+
+test "run: generate écrit 0001_init.sql et migrations.gen.blood, puis plan est vide" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        let args: Vec<str> = ["generate", "init", "--dir", "/migrations", "--gen", "/migrations.gen.blood"]
+        assert run_args([users_table()], args) == 0u8
+        assert std.sys.Fs.exists("/migrations/0001_init.sql")?
+        let sql: str = std.sys.Fs.read_text("/migrations/0001_init.sql")?
+        assert sql.starts_with("-- clot: generated\n")
+        assert sql.contains("CREATE TABLE users")
+        let gen: str = std.sys.Fs.read_text("/migrations.gen.blood")?
+        assert gen.starts_with("namespace app.migrations_gen\n")
+        assert gen.contains("version: 1")
+        assert gen.contains("name: \"init\"")
+
+        let plan_args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert run_args([users_table()], plan_args) == 0u8
+    }
+}
+
+test "run: generate refuse s'il y a des problems et n'écrit rien" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_bad.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, legacy TEXT);\n"))?
+        let args: Vec<str> = ["generate", "next", "--dir", "/migrations", "--gen", "/migrations.gen.blood"]
+        assert run_args([users_table()], args) == 1u8
+        assert !std.sys.Fs.exists("/migrations/0002_next.sql")?
+        assert !std.sys.Fs.exists("/migrations.gen.blood")?
+    }
+}
+
+test "run: verify valide, marqueur requis pour destructif" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY);\n"))?
+        let ok_args: Vec<str> = ["verify", "--dir", "/migrations", "--json"]
+        assert run_args([users_table()], ok_args) == 0u8
+
+        std.sys.Fs.write("/migrations/0002_drop.sql",
+            std.bytes.of_str("DROP TABLE users;\n"))?
+        let bad_args: Vec<str> = ["verify", "--dir", "/migrations", "--json"]
+        assert run_args([users_table()], bad_args) == 1u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\"ok\":false")
+        assert out.contains("0002_drop.sql")
+    }
+}
+
+test "run: verify accepte le marqueur destructif" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_drop.sql",
+            std.bytes.of_str("-- clot: destructive (raison)\nDROP TABLE old;\n"))?
+        let args: Vec<str> = ["verify", "--dir", "/migrations"]
+        assert run_args([users_table()], args) == 0u8
+    }
+}
+
+test "run: migrate --dry-run imprime le JSON et refuse sans --allow-destructive" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY);\n"))?
+        let dry: Vec<str> = ["migrate", "--dir", "/migrations", "--dry-run"]
+        assert run_args([users_table()], dry) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("[{\"version\":1,\"name\":\"init\"")
+
+        std.sys.Fs.write("/migrations/0002_drop.sql",
+            std.bytes.of_str("-- clot: destructive (raison)\nDROP TABLE users;\n"))?
+        let refused: Vec<str> = ["migrate", "--dir", "/migrations", "--dry-run"]
+        assert run_args([users_table()], refused) == 1u8
+        let allowed: Vec<str> = ["migrate", "--dir", "/migrations", "--dry-run", "--allow-destructive"]
+        assert run_args([users_table()], allowed) == 0u8
+    }
+}
+
+test "run: snapshot écrit schema.lock.json déterministe" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        let a1: Vec<str> = ["snapshot", "--dir", "/out"]
+        assert run_args([users_table()], a1) == 0u8
+        let first: str = std.sys.Fs.read_text("/out/schema.lock.json")?
+        let a2: Vec<str> = ["snapshot", "--dir", "/out"]
+        assert run_args([users_table()], a2) == 0u8
+        let second: str = std.sys.Fs.read_text("/out/schema.lock.json")?
+        assert first == second
+        assert first.starts_with("{\n  \"dialect\": \"sqlite\",\n  \"hash\": \"")
+        assert first.contains("\"name\": \"users\"")
+    }
+}
+
+test "run: doctor -> exit 0" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        let args: Vec<str> = ["doctor"]
+        assert run_args([users_table()], args) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("toolchain: 0.0.21")
+        assert out.contains("dialect: sqlite")
+        assert out.contains("tables: 1")
+    }
+}
+
+test "run: migrate puis check sur une base sql.sqlite" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
+        let m: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations"]
+        assert run_args([users_table()], m) == 0u8
+        let mout: str = std.sys.Stdio.Capture.stdout_text()?
+        assert mout.contains("migrations appliquées: 1")
+
+        let c: Vec<str> = ["check", "--db", "/app.db", "--dir", "/migrations", "--json"]
+        assert run_args([users_table()], c) == 0u8
+        let cout: str = std.sys.Stdio.Capture.stdout_text()?
+        assert cout.contains("\"ok\":true")
+    }
+}
+
+test "run: check signale une migration en attente et migrate est idempotent" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
+        let c: Vec<str> = ["check", "--db", "/app.db", "--dir", "/migrations", "--json"]
+        assert run_args([users_table()], c) == 1u8
+        let outp: str = std.sys.Stdio.Capture.stdout_text()?
+        assert outp.contains("\"ok\":false")
+        assert outp.contains("CREATE TABLE users")
+
+        let m: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations"]
+        assert run_args([users_table()], m) == 0u8
+        assert run_args([users_table()], m) == 0u8
+        let mout: str = std.sys.Stdio.Capture.stdout_text()?
+        assert mout.contains("migrations appliquées: 0")
+    }
+}
+
+test "run: generate incrémente la version et régénère le module" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
+        let posts = clot.Table {
+            name: "posts",
+            create_sql: "CREATE TABLE posts(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id))",
+        }
+        let args: Vec<str> = ["generate", "add_posts", "--dir", "/migrations", "--gen", "/migrations.gen.blood"]
+        assert run_args([users_table(), posts], args) == 0u8
+        assert std.sys.Fs.exists("/migrations/0002_add_posts.sql")?
+        let gen: str = std.sys.Fs.read_text("/migrations.gen.blood")?
+        assert gen.contains("version: 2")
+        assert gen.contains("name: \"add_posts\"")
+        assert gen.contains("version: 1")
+    }
+}

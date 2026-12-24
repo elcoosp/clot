@@ -1,0 +1,84 @@
+namespace clot.cli
+
+test "parse_args: plan par défaut et --json" {
+    let a: Vec<str> = ["plan"]
+    assert parse_args(a) == Command.Plan { json: false, dir: "migrations" }
+    let b: Vec<str> = ["plan", "--json"]
+    assert parse_args(b) == Command.Plan { json: true, dir: "migrations" }
+    let c: Vec<str> = ["plan", "--dir", "db/migrations"]
+    assert parse_args(c) == Command.Plan { json: false, dir: "db/migrations" }
+}
+
+test "parse_args: generate NAME avec flags" {
+    let a: Vec<str> = ["generate", "add_posts"]
+    assert parse_args(a) == Command.Generate {
+        name: "add_posts",
+        allow_destructive: false,
+        dir: "migrations",
+        gen_path: "migrations.gen.blood",
+    }
+    let b: Vec<str> = ["generate", "drop_old", "--allow-destructive", "--dir", "m", "--gen", "gen.blood"]
+    assert parse_args(b) == Command.Generate {
+        name: "drop_old",
+        allow_destructive: true,
+        dir: "m",
+        gen_path: "gen.blood",
+    }
+}
+
+test "parse_args: migrate, check, verify, snapshot, doctor" {
+    let a: Vec<str> = ["migrate"]
+    assert parse_args(a) == Command.Migrate {
+        db: "app.db",
+        dir: "migrations",
+        dry_run: false,
+        allow_destructive: false,
+    }
+    let b: Vec<str> = ["migrate", "--db", "x.db", "--dir", "m", "--dry-run", "--allow-destructive"]
+    assert parse_args(b) == Command.Migrate {
+        db: "x.db",
+        dir: "m",
+        dry_run: true,
+        allow_destructive: true,
+    }
+    let c: Vec<str> = ["check", "--db", "x.db", "--json"]
+    assert parse_args(c) == Command.Check { db: "x.db", dir: "migrations", json: true }
+    let d: Vec<str> = ["verify", "--json"]
+    assert parse_args(d) == Command.Verify { dir: "migrations", json: true }
+    let e: Vec<str> = ["snapshot"]
+    assert parse_args(e) == Command.Snapshot { dir: "." }
+    let f: Vec<str> = ["snapshot", "--dir", "out"]
+    assert parse_args(f) == Command.Snapshot { dir: "out" }
+    let g: Vec<str> = ["doctor"]
+    assert parse_args(g) == Command.Doctor
+}
+
+test "parse_args: aide" {
+    let a: Vec<str> = []
+    assert parse_args(a) is Command.Invalid { .. }
+    let b: Vec<str> = ["--help"]
+    assert parse_args(b) == Command.Help
+    let c: Vec<str> = ["plan", "--help"]
+    assert parse_args(c) == Command.Help
+    let d: Vec<str> = ["-h"]
+    assert parse_args(d) == Command.Help
+}
+
+test "parse_args: usages invalides" {
+    let unknown_cmd: Vec<str> = ["frobnicate"]
+    assert parse_args(unknown_cmd) is Command.Invalid { .. }
+    let unknown_flag: Vec<str> = ["plan", "--verbose"]
+    assert parse_args(unknown_flag) is Command.Invalid { .. }
+    let missing_value: Vec<str> = ["plan", "--dir"]
+    assert parse_args(missing_value) is Command.Invalid { .. }
+    let missing_name: Vec<str> = ["generate"]
+    assert parse_args(missing_name) is Command.Invalid { .. }
+    let bad_name: Vec<str> = ["generate", "Bad-Name"]
+    assert parse_args(bad_name) is Command.Invalid { .. }
+    let extra_arg: Vec<str> = ["plan", "extra"]
+    assert parse_args(extra_arg) is Command.Invalid { .. }
+    let misplaced: Vec<str> = ["verify", "--db", "x.db"]
+    assert parse_args(misplaced) is Command.Invalid { .. }
+    let doctor_flag: Vec<str> = ["doctor", "--json"]
+    assert parse_args(doctor_flag) is Command.Invalid { .. }
+}

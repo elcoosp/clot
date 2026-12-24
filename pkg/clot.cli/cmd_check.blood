@@ -1,0 +1,93 @@
+/// `clot check [--db PATH] [--dir DIR] [--json]` : live DB vs rejeu vs modèle.
+namespace clot.cli
+
+pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
+    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let files: Vec<clot.MigrationFile> = match load_files(dir.clone()) {
+        Option.Some(f) => f,
+        Option.None => {
+            errln("clot: impossible de lire les migrations dans ${dir}")
+            return 1u8
+        },
+    }
+    let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
+        Option.Some(c) => c,
+        Option.None => {
+            errln("clot: impossible de construire le catalogue modèle")
+            return 1u8
+        },
+    }
+    let target: clot.migrate.Catalog = match replay_catalog(files.view_of()) {
+        Option.Some(c) => c,
+        Option.None => {
+            errln("clot: impossible de rejouer les migrations de ${dir}")
+            return 1u8
+        },
+    }
+    let live: clot.migrate.Catalog = match live_catalog_of(db_path.clone()) {
+        Option.Some(c) => c,
+        Option.None => {
+            errln("clot: impossible d'ouvrir la base ${db_path}")
+            return 1u8
+        },
+    }
+
+    let drift: clot.Plan = clot.migrate.diff(tables.clone(), model.clone(), live.clone(), [])
+    let pending: clot.Plan = clot.migrate.diff(tables.clone(), target.clone(), live.clone(), [])
+    let stale: clot.Plan = clot.migrate.diff(tables.clone(), model.clone(), target.clone(), [])
+
+    let steps: Vec<clot.Step> = []
+    merge_steps(mut steps, drift.steps.view_of())
+    merge_steps(mut steps, pending.steps.view_of())
+    merge_steps(mut steps, stale.steps.view_of())
+    let problems: Vec<clot.Problem> = []
+    merge_problems(mut problems, drift.problems.view_of())
+    merge_problems(mut problems, pending.problems.view_of())
+    merge_problems(mut problems, stale.problems.view_of())
+
+    let ok: bool = steps.len() == 0u64 && problems.len() == 0u64
+    if json {
+        write_out(json_report(ok, steps.clone(), problems.clone()))
+    } else if ok {
+        write_out("ok: base, migrations et modèle sont synchronisés\n")
+    } else {
+        write_out("drift: ")
+        write_out(if drift.steps.len() + drift.problems.len() > 0u64 { "oui" } else { "non" })
+        write_out(", migrations en attente: ")
+        let pn: u64 = pending.steps.len() + pending.problems.len()
+        write_out(if pn > 0u64 { "oui" } else { "non" })
+        write_out(", migrations à générer: ")
+        let sn: u64 = stale.steps.len() + stale.problems.len()
+        write_out(if sn > 0u64 { "oui" } else { "non" })
+        write_out("\n")
+        write_out(text_plan(clot.Plan { steps: steps.clone(), problems: problems.clone(), notes: [] }))
+    }
+    if ok { 0u8 } else { 1u8 }
+}
+
+priv fn merge_steps(mut into: Vec<clot.Step>, add: [clot.Step]) from {} {
+    for i in 0u64..add.len() {
+        let s: clot.Step = add[i].clone()
+        let found: bool = false
+        for j in 0u64..into.len() {
+            if into[j].sql == s.sql && into[j].table == s.table && into[j].destructive == s.destructive {
+                found = true
+            }
+        }
+        if !found { into.push(s) }
+    }
+}
+
+priv fn merge_problems(mut into: Vec<clot.Problem>, add: [clot.Problem]) from {} {
+    for i in 0u64..add.len() {
+        let p: clot.Problem = add[i].clone()
+        let found: bool = false
+        for j in 0u64..into.len() {
+            if into[j].table == p.table && into[j].column == p.column
+                && into[j].kind == p.kind && into[j].message == p.message {
+                found = true
+            }
+        }
+        if !found { into.push(p) }
+    }
+}

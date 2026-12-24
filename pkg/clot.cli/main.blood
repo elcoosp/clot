@@ -1,7 +1,31 @@
-/// Point d'entrée du CLI `clot` (contrat complet dans docs/spec.md §5.6).
+/// Point d'entrée bibliothèque du CLI `clot` (contrat complet dans docs/spec.md §5.6).
+/// L'app fournit ses tables : `clot.cli.run(tables, argv)` — pas de binaire autonome.
 namespace clot.cli
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
-    let _ = std.sys.Stdio.eprintln("clot: CLI pas encore implémenté (voir docs/roadmap.md M2)")
-    1u8
+pub fn run(tables: [clot.Table], argv: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let cmd: Command = parse_args(argv)
+    match cmd {
+        Command.Help => {
+            write_out(help_text())
+            0u8
+        },
+        Command.Invalid { message } => {
+            errln("clot: ${message}")
+            errln("essayez: clot --help")
+            2u8
+        },
+        Command.Plan { json, dir } => cmd_plan(tables.clone(), json, dir),
+        Command.Generate { name, allow_destructive, dir, gen_path } =>
+            cmd_generate(tables.clone(), name, allow_destructive, dir, gen_path),
+        Command.Migrate { db, dir, dry_run, allow_destructive } =>
+            cmd_migrate(db, dir, dry_run, allow_destructive),
+        Command.Check { db, dir, json } => cmd_check(tables.clone(), db, dir, json),
+        Command.Verify { dir, json } => cmd_verify(dir, json),
+        Command.Snapshot { dir } => cmd_snapshot(tables.clone(), dir),
+        Command.Doctor => cmd_doctor(tables.clone(), "app.db", "migrations"),
+    }
+}
+
+pub fn help_text() -> str from {} {
+    "clot — ORM Blood (migrations)\n\nUsage:\n  clot plan [--json] [--dir DIR]\n  clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH]\n  clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]\n  clot check [--db PATH] [--dir DIR] [--json]\n  clot verify [--dir DIR] [--json]\n  clot snapshot [--dir DIR]\n  clot doctor\n  clot --help\n\nOptions:\n  --db PATH        base SQLite (défaut: app.db)\n  --dir DIR        dossier des migrations (défaut: migrations)\n  --gen PATH       module généré (défaut: migrations.gen.blood)\n  --json           sortie JSON déterministe\n  --dry-run        n'applique rien (imprime les migrations en JSON)\n  --allow-destructive  autorise les migrations destructives marquées\n\nExit codes: 0 ok, 1 bloqué/drift/problème, 2 usage.\n"
 }

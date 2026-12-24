@@ -1,0 +1,53 @@
+/// `clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]`.
+namespace clot.cli
+
+pub fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bool)
+    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let files: Vec<clot.MigrationFile> = match load_files(dir.clone()) {
+        Option.Some(f) => f,
+        Option.None => {
+            errln("clot: impossible de lire les migrations dans ${dir}")
+            return 1u8
+        },
+    }
+    let problems: Vec<clot.Problem> = clot.migrate.verify_files(files.view_of())
+    if problems.len() > 0u64 {
+        write_out(text_problems(problems))
+        errln("clot migrate: migrations invalides")
+        return 1u8
+    }
+    if any_destructive_file(files.view_of()) && !allow_destructive {
+        errln("clot migrate: migration destructive présente ; relancer avec --allow-destructive")
+        return 1u8
+    }
+    let migs: Vec<sql.Migration> = []
+    for i in 0u64..files.len() {
+        let f: clot.MigrationFile = files[i].clone()
+        migs.push(sql.Migration { version: f.version, name: f.name.clone(), up: f.up.clone() })
+    }
+    if dry_run {
+        write_out(json_migrations(migs.view_of()))
+        return 0u8
+    }
+    let applied: Option<u64> = try {
+        let n: u64 = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            sql.migrate(migs.clone())?
+        }
+        Option.Some(n)
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot migrate: échec SQL sur ${db_path}")
+            Option.None
+        }
+    }
+    match applied {
+        Option.Some(n) => {
+            let out: str = "migrations appliquées: "
+            out.push_u64(n)
+            out.push("\n")
+            write_out(out)
+            0u8
+        },
+        Option.None => 1u8,
+    }
+}

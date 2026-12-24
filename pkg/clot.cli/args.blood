@@ -1,0 +1,118 @@
+/// Parsing pur des arguments du CLI `clot` (argv sans le nom du programme).
+namespace clot.cli
+
+/// Commande résolue à partir de `argv`. `Invalid` porte un message d'usage (exit 2).
+@derive(Eq, Show)
+pub enum Command {
+    Help,
+    Plan { json: bool, dir: str },
+    Generate { name: str, allow_destructive: bool, dir: str, gen_path: str },
+    Migrate { db: str, dir: str, dry_run: bool, allow_destructive: bool },
+    Check { db: str, dir: str, json: bool },
+    Verify { dir: str, json: bool },
+    Snapshot { dir: str },
+    Doctor,
+    Invalid { message: str },
+}
+
+pub fn parse_args(argv: Vec<str>) -> Command from {} {
+    let n: u64 = argv.len()
+    if n == 0u64 { return invalid("commande manquante (essayez --help)") }
+    let first: str = argv[0u64].clone()
+    if first == "--help" || first == "-h" || first == "help" { return Command.Help }
+    let cmd: str = first.clone()
+
+    let json: bool = false
+    let allow: bool = false
+    let dry: bool = false
+    let db: str = ""
+    let dir: str = ""
+    let gen: str = ""
+    let name: str = ""
+    let i: u64 = 1u64
+    while i < n {
+        let a: str = argv[i].clone()
+        if a == "--help" || a == "-h" {
+            return Command.Help
+        } else if a == "--json" {
+            json = true
+        } else if a == "--allow-destructive" {
+            allow = true
+        } else if a == "--dry-run" {
+            dry = true
+        } else if a == "--db" || a == "--dir" || a == "--gen" {
+            if i + 1u64 >= n { return invalid("valeur manquante pour ${a}") }
+            let v: str = argv[i + 1u64].clone()
+            if a == "--db" {
+                db = v
+            } else if a == "--dir" {
+                dir = v
+            } else {
+                gen = v
+            }
+            i += 1u64
+        } else if a.starts_with("-") {
+            return invalid("option inconnue: ${a}")
+        } else {
+            if cmd != "generate" { return invalid("argument inattendu: ${a}") }
+            if !name.is_empty() { return invalid("argument en trop: ${a}") }
+            name = a
+        }
+        i += 1u64
+    }
+
+    let has_name: bool = !name.is_empty()
+    let has_db: bool = !db.is_empty()
+    let has_dir: bool = !dir.is_empty()
+    let has_gen: bool = !gen.is_empty()
+
+    if cmd == "plan" {
+        if allow || dry || has_db || has_gen || has_name { return invalid("usage: plan [--json] [--dir DIR]") }
+        return Command.Plan { json: json, dir: if has_dir { dir } else { "migrations" } }
+    }
+    if cmd == "generate" {
+        if json || dry || has_db { return invalid("usage: generate NAME [--allow-destructive] [--dir DIR] [--gen PATH]") }
+        if !has_name { return invalid("generate exige un NAME ([a-z0-9_]+)") }
+        if !clot.migrate.migration_name_valid(name.clone()) { return invalid("nom de migration invalide: ${name}") }
+        return Command.Generate {
+            name: name,
+            allow_destructive: allow,
+            dir: if has_dir { dir } else { "migrations" },
+            gen_path: if has_gen { gen } else { "migrations.gen.blood" },
+        }
+    }
+    if cmd == "migrate" {
+        if json || has_gen || has_name { return invalid("usage: migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]") }
+        return Command.Migrate {
+            db: if has_db { db } else { "app.db" },
+            dir: if has_dir { dir } else { "migrations" },
+            dry_run: dry,
+            allow_destructive: allow,
+        }
+    }
+    if cmd == "check" {
+        if allow || dry || has_gen || has_name { return invalid("usage: check [--db PATH] [--dir DIR] [--json]") }
+        return Command.Check {
+            db: if has_db { db } else { "app.db" },
+            dir: if has_dir { dir } else { "migrations" },
+            json: json,
+        }
+    }
+    if cmd == "verify" {
+        if allow || dry || has_db || has_gen || has_name { return invalid("usage: verify [--dir DIR] [--json]") }
+        return Command.Verify { dir: if has_dir { dir } else { "migrations" }, json: json }
+    }
+    if cmd == "snapshot" {
+        if json || allow || dry || has_db || has_gen || has_name { return invalid("usage: snapshot [--dir DIR]") }
+        return Command.Snapshot { dir: if has_dir { dir } else { "." } }
+    }
+    if cmd == "doctor" {
+        if json || allow || dry || has_db || has_dir || has_gen || has_name { return invalid("usage: doctor") }
+        return Command.Doctor
+    }
+    invalid("commande inconnue: ${cmd}")
+}
+
+priv fn invalid(message: str) -> Command {
+    Command.Invalid { message: message.clone() }
+}

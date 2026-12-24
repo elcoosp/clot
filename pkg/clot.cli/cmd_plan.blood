@@ -1,0 +1,16 @@
+/// `clot plan [--json] [--dir DIR]` : diff modèle × rejeu des migrations.
+namespace clot.cli
+
+pub fn cmd_plan(tables: [clot.Table], json: bool, dir: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let plan: clot.Plan = match plan_against_replay(tables.clone(), dir.clone()) {
+        Option.Some(p) => p,
+        Option.None => return 1u8,
+    }
+    let ok: bool = plan.problems.len() == 0u64
+    if json {
+        write_out(json_report(ok, plan.steps.clone(), plan.problems.clone()))
+    } else {
+        write_out(text_plan(plan.clone()))
+    }
+    if ok { 0u8 } else { 1u8 }
+}

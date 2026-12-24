@@ -1,0 +1,52 @@
+/// `clot verify [--dir DIR] [--json]` et `clot snapshot [--dir DIR]`.
+namespace clot.cli
+
+pub fn cmd_verify(dir: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let files: Vec<clot.MigrationFile> = match load_files(dir.clone()) {
+        Option.Some(f) => f,
+        Option.None => {
+            errln("clot: impossible de lire les migrations dans ${dir}")
+            return 1u8
+        },
+    }
+    let problems: Vec<clot.Problem> = clot.migrate.verify_files(files.view_of())
+    let ok: bool = problems.len() == 0u64
+    if json {
+        let no_steps: Vec<clot.Step> = []
+        write_out(json_report(ok, no_steps, problems.clone()))
+    } else if ok {
+        write_out("ok: migrations valides\n")
+    } else {
+        write_out(text_problems(problems.clone()))
+    }
+    if ok { 0u8 } else { 1u8 }
+}
+
+pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
+        Option.Some(c) => c,
+        Option.None => {
+            errln("clot: impossible de construire le catalogue modèle")
+            return 1u8
+        },
+    }
+    let content: str = snapshot_json(model.clone())
+    let path: str = if dir.is_empty() || dir == "." {
+        "schema.lock.json"
+    } else {
+        std.path.join(dir.clone(), "schema.lock.json")
+    }
+    try {
+        if !dir.is_empty() && dir != "." {
+            std.sys.Fs.make_dir_all(dir.clone())?
+        }
+        std.sys.Fs.write(path.clone(), std.bytes.of_str(content))?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot snapshot: écriture impossible : ${path}")
+            return 1u8
+        }
+    }
+    write_out("écrit ${path}\n")
+    0u8
+}

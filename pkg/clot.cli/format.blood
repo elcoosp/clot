@@ -1,0 +1,237 @@
+/// Rendus déterministes du CLI : texte humain et JSON écrit à la main.
+namespace clot.cli
+
+pub fn json_escape(s: str) -> str from {} {
+    let out: str = std.text.with_capacity(s.len() + 8u64)
+    let n: u64 = s.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if b == 34u8 || b == 92u8 || b < 32u8 {
+            if i > start { std.text.push(mut out, s[start..i]) }
+            if b == 34u8 {
+                std.text.push(mut out, "\\\"")
+            } else if b == 92u8 {
+                std.text.push(mut out, "\\\\")
+            } else if b == 10u8 {
+                std.text.push(mut out, "\\n")
+            } else if b == 13u8 {
+                std.text.push(mut out, "\\r")
+            } else if b == 9u8 {
+                std.text.push(mut out, "\\t")
+            } else {
+                std.text.push(mut out, "\\u00")
+                std.text.push(mut out, hex_digit(b / 16u8))
+                std.text.push(mut out, hex_digit(b % 16u8))
+            }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    if n > start { std.text.push(mut out, s[start..n]) }
+    out
+}
+
+priv fn hex_digit(v: u8) -> str {
+    let s: str = ""
+    if v < 10u8 { s.push_u64((48u8 + v).to_u64()) } else { s.push_u64((87u8 + v).to_u64()) }
+    s
+}
+
+pub fn problem_kind_name(k: clot.ProblemKind) -> str from {} {
+    match k {
+        clot.ProblemKind.MissingInDb => "MissingInDb",
+        clot.ProblemKind.MissingInModel => "MissingInModel",
+        clot.ProblemKind.TypeChanged => "TypeChanged",
+        clot.ProblemKind.NullabilityChanged => "NullabilityChanged",
+        clot.ProblemKind.DefaultChanged => "DefaultChanged",
+        clot.ProblemKind.UniqueChanged => "UniqueChanged",
+        clot.ProblemKind.ForeignKeyChanged => "ForeignKeyChanged",
+        clot.ProblemKind.PrimaryKeyChanged => "PrimaryKeyChanged",
+        clot.ProblemKind.NeedsRewrite => "NeedsRewrite",
+    }
+}
+
+priv fn json_step(s: clot.Step) -> str {
+    let out: str = std.text.with_capacity(64u64)
+    std.text.push(mut out, "{\"sql\":\"")
+    std.text.push(mut out, json_escape(s.sql))
+    std.text.push(mut out, "\",\"destructive\":")
+    let flag: str = if s.destructive { "true" } else { "false" }
+    std.text.push(mut out, flag)
+    std.text.push(mut out, ",\"table\":\"")
+    std.text.push(mut out, json_escape(s.table))
+    std.text.push(mut out, "\"}")
+    out
+}
+
+priv fn json_problem(p: clot.Problem) -> str {
+    let out: str = std.text.with_capacity(64u64)
+    std.text.push(mut out, "{\"table\":\"")
+    std.text.push(mut out, json_escape(p.table))
+    std.text.push(mut out, "\",\"column\":\"")
+    std.text.push(mut out, json_escape(p.column))
+    std.text.push(mut out, "\",\"kind\":\"")
+    std.text.push(mut out, problem_kind_name(p.kind))
+    std.text.push(mut out, "\",\"message\":\"")
+    std.text.push(mut out, json_escape(p.message))
+    std.text.push(mut out, "\"}")
+    out
+}
+
+/// JSON déterministe : `{"ok":bool,"exit":0|1,"steps":[...],"problems":[...]}` + newline.
+pub fn json_report(ok: bool, steps: Vec<clot.Step>, problems: Vec<clot.Problem>) -> str from {} {
+    let out: str = std.text.with_capacity(128u64)
+    let ok_s: str = if ok { "true" } else { "false" }
+    let code_s: str = if ok { "0" } else { "1" }
+    std.text.push(mut out, "{\"ok\":")
+    std.text.push(mut out, ok_s)
+    std.text.push(mut out, ",\"exit\":")
+    std.text.push(mut out, code_s)
+    std.text.push(mut out, ",\"steps\":[")
+    for i in 0u64..steps.len() {
+        if i > 0u64 { std.text.push(mut out, ",") }
+        std.text.push(mut out, json_step(steps[i].clone()))
+    }
+    std.text.push(mut out, "],\"problems\":[")
+    for i in 0u64..problems.len() {
+        if i > 0u64 { std.text.push(mut out, ",") }
+        std.text.push(mut out, json_problem(problems[i].clone()))
+    }
+    std.text.push(mut out, "]}\n")
+    out
+}
+
+/// Rendu humain d'un plan : steps, problèmes et notes.
+pub fn text_plan(p: clot.Plan) -> str from {} {
+    let out: str = std.text.with_capacity(128u64)
+    if p.steps.len() == 0u64 && p.problems.len() == 0u64 && p.notes.len() == 0u64 {
+        std.text.push(mut out, "aucun changement\n")
+        return out
+    }
+    std.text.push(mut out, "steps: ")
+    out.push_u64(p.steps.len())
+    std.text.push(mut out, ", problems: ")
+    out.push_u64(p.problems.len())
+    std.text.push(mut out, "\n")
+    for i in 0u64..p.steps.len() {
+        let s: clot.Step = p.steps[i].clone()
+        std.text.push(mut out, "  step [")
+        let kind: str = if s.destructive { "destructive" } else { "safe" }
+        std.text.push(mut out, kind)
+        std.text.push(mut out, "] ")
+        std.text.push(mut out, s.table)
+        std.text.push(mut out, ": ")
+        std.text.push(mut out, std.text.trim(s.sql))
+        std.text.push(mut out, "\n")
+    }
+    for i in 0u64..p.problems.len() {
+        let pr: clot.Problem = p.problems[i].clone()
+        std.text.push(mut out, "  problem ")
+        std.text.push(mut out, pr.table)
+        if !pr.column.is_empty() {
+            std.text.push(mut out, ".")
+            std.text.push(mut out, pr.column)
+        }
+        std.text.push(mut out, " ")
+        std.text.push(mut out, problem_kind_name(pr.kind))
+        std.text.push(mut out, ": ")
+        std.text.push(mut out, pr.message)
+        std.text.push(mut out, "\n")
+    }
+    for i in 0u64..p.notes.len() {
+        std.text.push(mut out, "  note: ")
+        std.text.push(mut out, p.notes[i].clone())
+        std.text.push(mut out, "\n")
+    }
+    out
+}
+
+pub fn text_problems(problems: Vec<clot.Problem>) -> str from {} {
+    let out: str = std.text.with_capacity(64u64)
+    for i in 0u64..problems.len() {
+        let pr: clot.Problem = problems[i].clone()
+        std.text.push(mut out, "  problem ")
+        std.text.push(mut out, pr.table)
+        if !pr.column.is_empty() {
+            std.text.push(mut out, ".")
+            std.text.push(mut out, pr.column)
+        }
+        std.text.push(mut out, " ")
+        std.text.push(mut out, problem_kind_name(pr.kind))
+        std.text.push(mut out, ": ")
+        std.text.push(mut out, pr.message)
+        std.text.push(mut out, "\n")
+    }
+    out
+}
+
+pub fn steps_destructive(steps: [clot.Step]) -> bool from {} {
+    for i in 0u64..steps.len() {
+        if steps[i].destructive { return true }
+    }
+    false
+}
+
+/// Contenu d'un fichier `NNNN_name.sql` : marqueurs en tête puis les steps séparés par une ligne vide.
+pub fn migration_sql(steps: Vec<clot.Step>) -> str from {} {
+    let out: str = std.text.with_capacity(128u64)
+    if steps_destructive(steps.clone()) {
+        std.text.push(mut out, "-- clot: destructive (généré par clot)\n")
+        std.text.push(mut out, "-- clot: generated\n")
+    } else {
+        std.text.push(mut out, "-- clot: generated\n")
+    }
+    for i in 0u64..steps.len() {
+        let body: str = std.text.trim(steps[i].sql.clone())
+        std.text.push(mut out, "\n")
+        std.text.push(mut out, body.clone())
+        if !body.ends_with(";") { std.text.push(mut out, ";") }
+        std.text.push(mut out, "\n")
+    }
+    out
+}
+
+/// JSON d'une liste de migrations (utilisé par `migrate --dry-run`).
+pub fn json_migrations(migs: [sql.Migration]) -> str from {} {
+    let out: str = std.text.with_capacity(128u64)
+    std.text.push(mut out, "[")
+    for i in 0u64..migs.len() {
+        if i > 0u64 { std.text.push(mut out, ",") }
+        std.text.push(mut out, "{\"version\":")
+        out.push_i64(migs[i].version)
+        std.text.push(mut out, ",\"name\":\"")
+        std.text.push(mut out, json_escape(migs[i].name.clone()))
+        std.text.push(mut out, "\",\"up\":\"")
+        std.text.push(mut out, json_escape(migs[i].up.clone()))
+        std.text.push(mut out, "\"}")
+    }
+    std.text.push(mut out, "]\n")
+    out
+}
+
+/// `schema.lock.json` : dialecte, hash global, hash par table (tables triées par nom).
+pub fn snapshot_json(model: clot.migrate.Catalog) -> str from {} {
+    let tables: Vec<clot.migrate.TableCat> = model.tables.clone()
+    tables.sort_by(|a: clot.migrate.TableCat, b: clot.migrate.TableCat| -> std.Ordering {
+        std.text.cmp(a.name, b.name)
+    })
+    let out: str = std.text.with_capacity(256u64)
+    std.text.push(mut out, "{\n  \"dialect\": \"sqlite\",\n  \"hash\": \"")
+    std.text.push(mut out, clot.migrate.hash(model.clone()))
+    std.text.push(mut out, "\",\n  \"tables\": [")
+    for i in 0u64..tables.len() {
+        if i > 0u64 { std.text.push(mut out, ",") }
+        let t: clot.migrate.TableCat = tables[i].clone()
+        let single: clot.migrate.Catalog = clot.migrate.Catalog { tables: [t.clone()] }
+        std.text.push(mut out, "\n    {\"name\": \"")
+        std.text.push(mut out, json_escape(t.name))
+        std.text.push(mut out, "\", \"hash\": \"")
+        std.text.push(mut out, clot.migrate.hash(single))
+        std.text.push(mut out, "\"}")
+    }
+    if tables.len() > 0u64 { std.text.push(mut out, "\n  ") }
+    std.text.push(mut out, "]\n}\n")
+    out
+}

@@ -1,0 +1,116 @@
+/// Chargement des catalogues (modèle, rejeu des migrations, base vivante) pour le CLI.
+namespace clot.cli
+
+/// Lit les migrations du dossier ; un dossier absent équivaut à une liste vide.
+priv fn load_files(dir: str) -> Option<Vec<clot.MigrationFile>> needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        let present: bool = std.sys.Fs.exists(dir.clone())?
+        if !present {
+            let empty: Vec<clot.MigrationFile> = []
+            return Option.Some(empty)
+        }
+        Option.Some(clot.migrate.files(dir.clone())?)
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot: lecture des migrations impossible dans ${dir}")
+            Option.None
+        }
+    }
+}
+
+/// Catalogue modèle : exécute les `create_sql` dans une base SQLite mémoire puis introspecte.
+priv fn model_catalog_of(tables: [clot.Table]) -> Option<clot.migrate.Catalog> needs { std.sys.Clock, std.sys.Stdio } {
+    try {
+        let cat: clot.migrate.Catalog = provide { sql.sqlite.Memory } {
+            clot.migrate.model_catalog(tables.clone())?
+        }
+        Option.Some(cat)
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot: construction du catalogue modèle impossible")
+            Option.None
+        }
+    }
+}
+
+/// Catalogue cible : rejoue chaque `up` dans une base SQLite mémoire puis introspecte.
+priv fn replay_catalog(files: [clot.MigrationFile]) -> Option<clot.migrate.Catalog> needs { std.sys.Clock, std.sys.Stdio } {
+    try {
+        let cat: clot.migrate.Catalog = provide { sql.sqlite.Memory } {
+            for i in 0u64..files.len() {
+                sql.exec_script(files[i].up.clone())?
+            }
+            clot.migrate.live_catalog()?
+        }
+        Option.Some(cat)
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot: rejeu des migrations impossible")
+            Option.None
+        }
+    }
+}
+
+/// Catalogue de la base vivante (`sql.sqlite.Open`).
+priv fn live_catalog_of(db_path: str) -> Option<clot.migrate.Catalog> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    try {
+        let cat: clot.migrate.Catalog = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            clot.migrate.live_catalog()?
+        }
+        Option.Some(cat)
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot: lecture de la base impossible : ${db_path}")
+            Option.None
+        }
+    }
+}
+
+priv fn any_destructive_file(files: [clot.MigrationFile]) -> bool from {} {
+    for i in 0u64..files.len() {
+        if files[i].destructive { return true }
+    }
+    false
+}
+
+/// Diff modèle × (rejeu des fichiers) : le calcul commun à `plan` et `generate`.
+priv fn plan_against_replay(tables: [clot.Table], dir: str) -> Option<clot.Plan> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let files: Vec<clot.MigrationFile> = match load_files(dir) {
+        Option.Some(f) => f,
+        Option.None => {
+            errln("clot: impossible de lire les migrations dans ${dir}")
+            return Option.None
+        },
+    }
+    let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
+        Option.Some(c) => c,
+        Option.None => {
+            errln("clot: impossible de construire le catalogue modèle")
+            return Option.None
+        },
+    }
+    let target: clot.migrate.Catalog = match replay_catalog(files.view_of()) {
+        Option.Some(c) => c,
+        Option.None => {
+            errln("clot: impossible de rejouer les migrations de ${dir}")
+            return Option.None
+        },
+    }
+    Option.Some(clot.migrate.diff(tables.clone(), model, target, []))
+}
+
+priv fn errln(msg: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(msg)
+}
+
+priv fn write_out(s: str) -> bool needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(s)?
+        true
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot: écriture stdout impossible")
+            false
+        }
+    }
+}

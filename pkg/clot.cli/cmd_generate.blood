@@ -1,0 +1,76 @@
+/// `clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH]`.
+/// Écrit `NNNN_NAME.sql` puis régénère `migrations.gen.blood` ; n'écrit rien en cas de problème.
+namespace clot.cli
+
+pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, dir: str, gen_path: str)
+    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let files: Vec<clot.MigrationFile> = match load_files(dir.clone()) {
+        Option.Some(f) => f,
+        Option.None => {
+            errln("clot: impossible de lire les migrations dans ${dir}")
+            return 1u8
+        },
+    }
+    let plan: clot.Plan = match plan_against_replay(tables.clone(), dir.clone()) {
+        Option.Some(p) => p,
+        Option.None => return 1u8,
+    }
+    if plan.problems.len() > 0u64 {
+        write_out(text_plan(plan.clone()))
+        errln("clot generate: problèmes bloquants, aucun fichier écrit")
+        return 1u8
+    }
+    if plan.steps.len() == 0u64 {
+        write_out("aucun changement\n")
+        return 1u8
+    }
+    let destructive: bool = steps_destructive(plan.steps.view_of())
+    if destructive && !allow_destructive {
+        errln("clot generate: un step est destructif ; relancer avec --allow-destructive")
+        return 1u8
+    }
+    let version: i64 = clot.migrate.next_version(files.view_of())
+    let file_name: str = clot.migrate.file_name(version, name.clone())
+    let path: str = std.path.join(dir.clone(), file_name.clone())
+    let exists: bool = try {
+        std.sys.Fs.exists(path.clone())?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot generate: état du fichier cible illisible : ${path}")
+            true
+        }
+    }
+    if exists {
+        errln("clot generate: fichier déjà présent (jamais écrasé) : ${path}")
+        return 1u8
+    }
+    let content: str = migration_sql(plan.steps.clone())
+    try {
+        std.sys.Fs.make_dir_all(dir.clone())?
+        std.sys.Fs.write(path.clone(), std.bytes.of_str(content.clone()))?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot generate: écriture impossible : ${path}")
+            return 1u8
+        }
+    }
+    let updated: Vec<clot.MigrationFile> = files.clone()
+    updated.push(clot.MigrationFile {
+        version: version,
+        name: name.clone(),
+        up: content.clone(),
+        destructive: destructive,
+    })
+    let gen_src: str = clot.migrate.render_gen("app.migrations_gen", updated.view_of())
+    try {
+        std.sys.Fs.write(gen_path.clone(), std.bytes.of_str(gen_src))?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot generate: écriture impossible : ${gen_path}")
+            return 1u8
+        }
+    }
+    write_out("écrit ${path}\n")
+    write_out("écrit ${gen_path}\n")
+    0u8
+}

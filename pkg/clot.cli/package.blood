@@ -1,10 +1,11 @@
 /// CLI `clot` : plan / generate / migrate / check / verify / snapshot / doctor.
 /// Package séparé (contrainte bloodborm : un second `main` + sql.sqlite dans le package de l'app casse les generics).
+/// Le CLI est une bibliothèque (`clot.cli.run(tables, argv)`), pas un binaire autonome : l'app fournit ses tables.
 Package {
     name: "clot.cli"
     version: "0.1.0"
-    entry: "clot.cli.main"
     caps: [.Clock, .Fs, .Stdio]
+    test_caps: [.Clock, .Fs, .Stdio]
     deps: [
         Dep { name: "clot", caps: [.Clock] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }

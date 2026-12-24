@@ -1,0 +1,32 @@
+/// `clot doctor` : toolchain, chemins et dialecte.
+namespace clot.cli
+
+pub fn cmd_doctor(tables: [clot.Table], db_path: str, dir: str)
+    -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    write_out("clot 0.1.0\n")
+    write_out("toolchain: 0.0.21\n")
+    write_out("dialect: sqlite\n")
+    write_out("dir: ${dir} (")
+    write_out(if path_exists(dir.clone()) { "présent" } else { "absent" })
+    write_out(")\n")
+    write_out("db: ${db_path} (")
+    write_out(if path_exists(db_path.clone()) { "présent" } else { "absent" })
+    write_out(")\n")
+    write_out("tables: ")
+    let count: str = ""
+    count.push_u64(tables.len())
+    write_out(count)
+    write_out("\n")
+    0u8
+}
+
+priv fn path_exists(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("clot doctor: chemina illisible : ${path}")
+            false
+        }
+    }
+}
