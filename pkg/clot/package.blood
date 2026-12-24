@@ -4,7 +4,7 @@ Package {
     name: "clot"
     version: "0.1.0"
     caps: [.Clock]
-    test_caps: [.Clock, .Fs, .Stdio]
+    test_caps: [.Clock, .Fs, .Stdio, .Env]
     deps: [
         Dep { name: "spatter", source: .Git { url: "https://github.com/rvcas/spatter", rev: "b8f8e0887ccedbe675e6743bdd0e703091c1d7c8" }, caps: [.Clock] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }

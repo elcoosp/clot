@@ -1,0 +1,207 @@
+/// Tests d'introspection PostgreSQL (Recorder, sans serveur) et test d'intégration optionnel `PG_URL`.
+namespace clot.migrate
+
+priv fn pg_rows(cols: [str], rows: [[sql.Val]]) -> sql.Rows {
+    let columns: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0u64..cols.len() { columns.push(cols[i].clone()) }
+    let items: Vec<sql.Record> = Vec.with_capacity<sql.Record>(rows.len())
+    for i in 0u64..rows.len() {
+        let vals: Vec<sql.Val> = Vec.with_capacity<sql.Val>(rows[i].len())
+        for j in 0u64..rows[i].len() { vals.push(rows[i][j].clone()) }
+        items.push(sql.Record { vals })
+    }
+    sql.Rows { columns, items }
+}
+
+priv fn pg_str_vec(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity<str>(xs.len())
+    for i in 0u64..xs.len() { out.push(xs[i].clone()) }
+    out
+}
+
+test "pg canon_pg_type normalise les types information_schema" {
+    assert canon_pg_type("integer") == "BIGINT"
+    assert canon_pg_type("bigint") == "BIGINT"
+    assert canon_pg_type("smallint") == "BIGINT"
+    assert canon_pg_type(" character varying ") == "TEXT"
+    assert canon_pg_type("text") == "TEXT"
+    assert canon_pg_type("boolean") == "BOOLEAN"
+    assert canon_pg_type("double precision") == "DOUBLE PRECISION"
+    assert canon_pg_type("numeric") == "NUMERIC"
+    assert canon_pg_type("bytea") == "BYTEA"
+    assert canon_pg_type("timestamp without time zone") == "TIMESTAMP"
+    assert canon_pg_type("timestamp with time zone") == "TIMESTAMPTZ"
+    assert canon_pg_type("jsonb") == "JSONB"
+    assert canon_pg_type("array") == "ARRAY"
+    assert canon_pg_type("citext") == "TEXT"
+    assert canon_pg_type("weird custom") == "WEIRD CUSTOM"
+}
+
+test "pg live_catalog_pg construit tables, colonnes, pk, unique, fk et index depuis le Recorder" {
+    provide { sql.Recorder(sql.Dialect.Postgres) } {
+        let cols = pg_rows(pg_str_vec(["table_name", "column_name", "data_type", "is_nullable", "column_default", "ordinal_position"]), [
+            [sql.text("orgs"), sql.text("id"), sql.text("bigint"), sql.text("NO"), sql.null(), sql.int(1i64)],
+            [sql.text("orgs"), sql.text("slug"), sql.text("character varying"), sql.text("NO"), sql.null(), sql.int(2i64)],
+            [sql.text("users"), sql.text("id"), sql.text("integer"), sql.text("NO"), sql.text("nextval('users_id_seq'::regclass)"), sql.int(1i64)],
+            [sql.text("users"), sql.text("org_id"), sql.text("bigint"), sql.text("NO"), sql.null(), sql.int(2i64)],
+            [sql.text("users"), sql.text("email"), sql.text("text"), sql.text("NO"), sql.null(), sql.int(3i64)],
+            [sql.text("users"), sql.text("bio"), sql.text("text"), sql.text("YES"), sql.null(), sql.int(4i64)],
+        ])
+        let cons = pg_rows(pg_str_vec(["table_name", "constraint_name", "constraint_type", "column_name"]), [
+            [sql.text("orgs"), sql.text("orgs_pkey"), sql.text("PRIMARY KEY"), sql.text("id")],
+            [sql.text("orgs"), sql.text("orgs_slug_key"), sql.text("UNIQUE"), sql.text("slug")],
+            [sql.text("users"), sql.text("users_pkey"), sql.text("PRIMARY KEY"), sql.text("id")],
+            [sql.text("users"), sql.text("users_email_key"), sql.text("UNIQUE"), sql.text("email")],
+            [sql.text("users"), sql.text("users_org_email_key"), sql.text("UNIQUE"), sql.text("org_id")],
+            [sql.text("users"), sql.text("users_org_email_key"), sql.text("UNIQUE"), sql.text("email")],
+        ])
+        let fks = pg_rows(pg_str_vec(["from_table", "from_col", "to_table", "to_col", "on_delete", "on_update"]), [
+            [sql.text("users"), sql.text("org_id"), sql.text("orgs"), sql.text("id"), sql.text("CASCADE"), sql.text("NO ACTION")],
+        ])
+        let idxs = pg_rows(pg_str_vec(["table_name", "indexname", "indexdef"]), [
+            [sql.text("orgs"), sql.text("orgs_pkey"), sql.text("CREATE UNIQUE INDEX orgs_pkey ON public.orgs USING btree (id)")],
+            [sql.text("orgs"), sql.text("orgs_slug_key"), sql.text("CREATE UNIQUE INDEX orgs_slug_key ON public.orgs USING btree (slug)")],
+            [sql.text("users"), sql.text("idx_users_org_email"), sql.text("CREATE INDEX idx_users_org_email ON public.users USING btree (org_id, email DESC)")],
+            [sql.text("users"), sql.text("users_email_key"), sql.text("CREATE UNIQUE INDEX users_email_key ON public.users USING btree (email)")],
+            [sql.text("users"), sql.text("users_pkey"), sql.text("CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)")],
+        ])
+        sql.RecorderCtrl.push_rows(cols)
+        sql.RecorderCtrl.push_rows(cons)
+        sql.RecorderCtrl.push_rows(fks)
+        sql.RecorderCtrl.push_rows(idxs)
+
+        let cat: Catalog = live_catalog_pg()?
+        assert cat.tables.len() == 2u64
+        let orgs: TableCat = cat.tables[0u64].clone()
+        let users: TableCat = cat.tables[1u64].clone()
+        assert orgs.name == "orgs"
+        assert users.name == "users"
+
+        assert orgs.columns.len() == 2u64
+        assert orgs.columns[0u64].name == "id"
+        assert orgs.columns[0u64].sql_type == "BIGINT"
+        assert orgs.columns[0u64].not_null
+        assert orgs.columns[0u64].pk
+        assert !orgs.columns[0u64].unique
+        assert orgs.columns[0u64].default_expr is Option.None
+        assert orgs.columns[1u64].sql_type == "TEXT"
+        assert orgs.columns[1u64].unique
+        assert !orgs.columns[1u64].pk
+
+        assert users.columns.len() == 4u64
+        assert users.columns[0u64].sql_type == "BIGINT"
+        assert users.columns[0u64].pk
+        assert users.columns[0u64].default_expr is Option.Some("nextval('users_id_seq'::regclass)")
+        assert users.columns[1u64].name == "org_id"
+        assert !users.columns[1u64].unique
+        assert users.columns[2u64].name == "email"
+        assert users.columns[2u64].unique
+        assert users.columns[3u64].name == "bio"
+        assert !users.columns[3u64].not_null
+
+        assert orgs.fks.len() == 0u64
+        assert users.fks.len() == 1u64
+        let fk: FkCat = users.fks[0u64].clone()
+        assert fk.from == "org_id"
+        assert fk.to_table == "orgs"
+        assert fk.to_col == "id"
+        assert fk.on_delete == "CASCADE"
+        assert fk.on_update == "NO ACTION"
+
+        assert orgs.indexes.len() == 2u64
+        assert orgs.indexes[0u64].name == "orgs_pkey"
+        assert orgs.indexes[0u64].unique
+        assert orgs.indexes[0u64].columns.len() == 1u64
+        assert orgs.indexes[0u64].columns[0u64] == "id"
+        assert users.indexes.len() == 3u64
+        assert users.indexes[0u64].name == "idx_users_org_email"
+        assert !users.indexes[0u64].unique
+        assert users.indexes[0u64].columns.len() == 2u64
+        assert users.indexes[0u64].columns[0u64] == "org_id"
+        assert users.indexes[0u64].columns[1u64] == "email"
+
+        let calls: Vec<sql.RecordedCall> = sql.RecorderCtrl.calls()
+        let qsqls: Vec<str> = Vec.new<str>()
+        for i in 0u64..calls.len() {
+            match calls[i].clone() {
+                sql.RecordedCall.Query { sql, params } => {
+                    assert params.len() == 0u64
+                    qsqls.push(sql.clone())
+                },
+                _ => (),
+            }
+        }
+        assert qsqls.len() == 4u64
+        assert qsqls[0u64].starts_with("SELECT table_name, column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns")
+        assert qsqls[1u64].starts_with("SELECT tc.table_name AS table_name, tc.constraint_name AS constraint_name")
+        assert qsqls[2u64].starts_with("SELECT tc.table_name AS from_table")
+        assert qsqls[3u64] == "SELECT tablename AS table_name, indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() ORDER BY tablename, indexname"
+    }
+}
+
+test "pg parsing indexdef : identifiants quotés, DESC, expression, index partiel" {
+    provide { sql.Recorder(sql.Dialect.Postgres) } {
+        let cols = pg_rows(pg_str_vec(["table_name", "column_name", "data_type", "is_nullable", "column_default", "ordinal_position"]), [
+            [sql.text("t"), sql.text("id"), sql.text("integer"), sql.text("NO"), sql.null(), sql.int(1i64)],
+            [sql.text("t"), sql.text("Email"), sql.text("text"), sql.text("NO"), sql.null(), sql.int(2i64)],
+        ])
+        let cons = pg_rows(pg_str_vec(["table_name", "constraint_name", "constraint_type", "column_name"]), [
+            [sql.text("t"), sql.text("t_pkey"), sql.text("PRIMARY KEY"), sql.text("id")],
+        ])
+        let fks = pg_rows(pg_str_vec(["from_table", "from_col", "to_table", "to_col", "on_delete", "on_update"]), [])
+        let idxs = pg_rows(pg_str_vec(["table_name", "indexname", "indexdef"]), [
+            [sql.text("t"), sql.text("Idx Email"), sql.text("CREATE UNIQUE INDEX \"Idx Email\" ON public.\"t\" USING btree (\"Email\" DESC)")],
+            [sql.text("t"), sql.text("idx_lower_email"), sql.text("CREATE INDEX idx_lower_email ON public.t USING btree (lower(\"Email\")) WHERE (\"Email\" <> '')")],
+            [sql.text("t"), sql.text("weird"), sql.text("CREATE INDEX weird ON t (id)")],
+        ])
+        sql.RecorderCtrl.push_rows(cols)
+        sql.RecorderCtrl.push_rows(cons)
+        sql.RecorderCtrl.push_rows(fks)
+        sql.RecorderCtrl.push_rows(idxs)
+
+        let cat: Catalog = live_catalog_pg()?
+        assert cat.tables.len() == 1u64
+        let t: TableCat = cat.tables[0u64].clone()
+        assert t.columns[0u64].pk
+        assert t.indexes.len() == 3u64
+        assert t.indexes[0u64].name == "Idx Email"
+        assert t.indexes[0u64].unique
+        assert t.indexes[0u64].columns == ["Email"]
+        assert t.indexes[1u64].name == "idx_lower_email"
+        assert !t.indexes[1u64].unique
+        assert t.indexes[1u64].columns == ["lower(\"Email\")"]
+        assert t.indexes[2u64].name == "weird"
+        assert t.indexes[2u64].columns.len() == 0u64
+    }
+}
+
+test "pg live_catalog_pg propage sql.Error de la première requête" {
+    provide { sql.Recorder(sql.Dialect.Postgres) } {
+        sql.RecorderCtrl.push_rows_err(sql.Error.Syntax { at: 0u64 })
+        let got: bool = try {
+            let _ = live_catalog_pg()?
+            false
+        } catch {
+            sql.Error.Syntax { at } => at == 0u64
+            _ => ?
+        }
+        assert got
+    }
+}
+
+test "pg_enabled reflète PG_URL (intégration réelle optionnelle, ne casse pas sans PG)" {
+    provide { std.sys.Host } {
+        let has_url: bool = match std.os.env_bytes("PG_URL") {
+            Option.None => false,
+            Option.Some(b) => !std.bytes.Bytes.is_empty(b),
+        }
+        let enabled: bool = pg_enabled()
+        assert enabled == has_url
+        if enabled {
+            // Un serveur PG est annoncé : le driver (sql.pg) n'est pas encore une dépendance de ce workspace,
+            // on vérifie au minimum que PG_URL est exploitable sans erreur.
+            let url: str = std.os.env("PG_URL")?
+            assert std.text.len(std.text.trim(url)) > 0u64
+        }
+    }
+}
