@@ -53,9 +53,10 @@ priv fn ddl_statement(raw: str) -> str {
     t
 }
 
-/// Construit le catalogue modèle : exécute chaque `create_sql` dans la base fournie puis l'introspecte.
-/// Les DDL sont regroupés en un seul script pour limiter les allers-retours avec le moteur.
-/// L'appelant veille à fournir une base vierge (tests : `sql.sqlite.Memory`).
+/// Construit le catalogue modèle par replay SQLite : exécute chaque `create_sql` dans la base fournie
+/// puis l'introspecte. Chemin de référence pour les tests d'équivalence (le chemin par défaut de
+/// `plan` et du CLI est `model_catalog_direct`). Les DDL sont regroupés en un seul script pour limiter
+/// les allers-retours avec le moteur. L'appelant veille à fournir une base vierge.
 pub fn model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { sql.Error } {
     let script: str = std.text.with_capacity(256u64 * tables.len())
     for i in 0u64..tables.len() {
@@ -70,6 +71,7 @@ pub fn model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { s
 
 /// Construit le catalogue modèle sans base : parse les DDL émis par spatter (voir
 /// `parse_sqlite_ddl.blood`) au lieu de les rejouer dans SQLite puis d'introspecter.
+/// Chemin par défaut de `plan` et du CLI.
 pub fn model_catalog_direct(tables: [clot.Table]) -> Catalog from {} {
     catalog_from_ddl(tables)
 }

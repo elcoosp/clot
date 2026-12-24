@@ -181,13 +181,12 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
     clot.Plan { steps: steps, problems: problems, notes: notes }
 }
 
-/// Plan contre la base vivante : `target = live_catalog()`, `model = model_catalog(tables)`.
-/// À n'utiliser que sur une base scratch vierge (`model_catalog` exécute les `create_sql`) ;
-/// le CLI appelle `diff` directement.
+/// Plan contre la base vivante : `target = live_catalog()`, `model = model_catalog_direct(tables)`
+/// (parse des DDL, aucune écriture dans la base).
 pub fn plan(tables: [clot.Table], dialect: sql.Dialect) -> clot.Plan needs { sql.Db } fails { sql.Error } {
     if sql.Db.dialect() != dialect { fail sql.Error.Usage }
     let target = live_catalog()?
-    let model = model_catalog(tables)?
+    let model = model_catalog_direct(tables)
     diff(tables, model, target, [])
 }
 
