@@ -12,24 +12,32 @@
 `@clot.Relations(kind: "has_many|has_one|belongs_to|many_to_many", fk: "author_id", order: "id", limit: 5, via: "post_tags", from: "post_id", to: "tag_id")`
 (champs ; le type cible est le type du champ `Vec<Post>` / `Option<Org>`).
 
-## Fonctions générées par `@derive(clot.Entity)` — sur `T`
+## Fonctions générées par `@derive(clot.Entity)` — sur `T`  (révision 2026-12-24, PR contract)
+
+> Changements issus de WP-1.1 (contraintes réelles de la toolchain 0.0.21) :
+> - spatter émet déjà `T.update()` et `T.delete()` (builders) → clot émet **`T.save(row)`** et **`T.destroy(id)`**.
+> - `std.meta` ne permet pas de nommer `T.New`/`T.Patch` dans le code émis → clot émet ses miroirs
+>   **`T.ClotNew`** et **`T.ClotPatch`** (mêmes champs ; `create(.{ ... })` et `patch(id, .{ ... })` inchangés à l'appel).
+> - `outputs` n'accepte que `{T}` → pas de `find_by_<champ>` généré ; utiliser
+>   `T.query().filter(T.cols().email.eq(x)).opt()?`.
+> - Le dialecte n'est pas lisible par le deriver → les helpers émis ciblent SQLite (spatter.sqlite.Sqlite)
+>   pour v1.0. PostgreSQL = WP-4.1.
 
 ```
 T.query()                                          -> spatter.Select<D, T>                 from {}
 T.find(id: i64)                                    -> Option<T>                            needs { sql.Db } fails { sql.Error }
 T.find_or_fail(id: i64)                            -> T                                     needs { sql.Db } fails { sql.Error }
-T.find_by_<champ_unique>(v: Fc)                    -> Option<T>                            needs { sql.Db } fails { sql.Error }
 T.exists(id: i64)                                  -> bool                                 needs { sql.Db } fails { sql.Error }
-T.create(new: T.New)                               -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
-T.create_many(rows: [T.New])                       -> Vec<T>                               needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
-T.update(row: T)                                   -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error[, clot.Error] }
-T.patch(id: i64, patch: T.Patch)                   -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
-T.patch_at(id: i64, expected_version: i64, patch: T.Patch) -> T                          needs { sql.Db[, std.sys.Clock] } fails { sql.Error, clot.Error }
-T.upsert(new: T.New)                               -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
-T.delete(id: i64)                                  -> i64                                   needs { sql.Db } fails { sql.Error }
+T.create(new: T.ClotNew)                           -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
+T.create_many(rows: Vec<T.ClotNew>)                -> Vec<T>                               needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
+T.save(row: T)                                     -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error[, clot.Error] }
+T.patch(id: i64, patch: T.ClotPatch)               -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
+T.patch_at(id: i64, expected_version: i64, patch: T.ClotPatch) -> T                      needs { sql.Db[, std.sys.Clock] } fails { sql.Error, clot.Error }
+T.upsert(new: T.ClotNew)                           -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
+T.destroy(id: i64)                                 -> i64                                   needs { sql.Db } fails { sql.Error }
 T.page(after: Option<i64>, limit: u64)             -> clot.Page<T>                         needs { sql.Db } fails { sql.Error }
-T.alive()                                          -> spatter.Expr<D, bool>                from {}   (si soft_delete)
-T.soft_delete(id: i64)                             -> i64                                   needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
+T.alive()                                          -> spatter.Expr<D, bool>                (soft_delete: true)
+T.soft_delete(id: i64)                             -> i64                                   needs { sql.Db, std.sys.Clock } fails { sql.Error }
 T.restore(id: i64)                                 -> i64                                   needs { sql.Db } fails { sql.Error }
 T.<fn>_in(tx: sql.Tx, ...)                         -> ...                                   wrapper provide { sql.InTx(tx.id()) }
 ```
@@ -37,10 +45,12 @@ T.<fn>_in(tx: sql.Tx, ...)                         -> ...                       
 Notes :
 - `D` = dialecte de `T.table()`, inféré — jamais nommé dans les signatures générées.
 - `[, std.sys.Clock]` : requis si et seulement si `timestamps: true`.
-- `[, clot.Error]` : requis si et seulement si `version: true`.
+- `[, clot.Error]` : requis si et seulement si `version: true` (`save`/`patch_at` en compare-and-swap).
 - `upsert` : émis si une cible de conflit est déductible (champ `unique` unique) ou fournie par `conflict:`.
 - Toute erreur de base est `sql.Error` tel quel (`NotFound`, `UniqueViolation`, `ForeignKeyViolation`, `Busy`,
   `Timeout`, `Decode`) ; jamais enveloppée.
+- État d'implémentation (main) : `query/find/find_or_fail/exists/create/create_many/patch/page/alive/soft_delete/restore/TableDef`
+  livrés (WP-1.1) ; `save/destroy/patch_at/upsert/version/_in(tx)` = WP-1.1b.
 
 ## `@derive(clot.Relations)` sur `R` (`@clot.Relations(parent: "M")`)
 
