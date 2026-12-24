@@ -1,7 +1,7 @@
 /// Harnais de test clot : installation du schéma, budget de requêtes, fixtures.
 Package {
     name: "clot.test"
-    version: "0.3.0"
+    version: "0.4.0"
     caps: [.Clock]
     test_caps: [.Clock, .Fs, .Stdio]
     deps: [

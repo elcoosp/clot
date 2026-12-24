@@ -101,3 +101,11 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Bench (quick)
         run: ./bench/run.sh --quick
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Docs convergence (no stale symbols, cited paths exist)
+        run: sh tools/check_docs.sh

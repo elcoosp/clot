@@ -45,6 +45,10 @@
   100 tables 0,217 ms vs replay 34,6 ms) ; WP-9.2 audit 12 axes (`docs/production-readiness.md`, fix `page(limit 0)`) ;
   WP-9.3 e2e fichier SQLite (WAL, generate/migrate/check, drift) ; WP-9.4 sécurité (fix injection scaffold
   `DEFAULT` multi-ligne, 17 tests adverses, `docs/security.md`). Release **v0.3.0**.
+- **Vague 10** (24/12, clôture des écarts d'audit) : WP-10.1 convergence spec ↔ code + `tools/check_docs.sh` ;
+  WP-10.2 CI 7 jobs bloquants (dont PG 16 et bench quick) ; WP-10.3 fuzz différentiel sqlite3
+  (`fuzz/differential.py`, 1000 cas × 3 seeds + 5000 cas, 0 divergence) ; WP-10.4 concurrence `PoolTasks`
+  (4 writers × 25, CAS, Busy). Release **v0.4.0**.
 - Suite : micro-optimisations bsqlite (ou chemin DDL direct), `clot.Observer` (v1.1), `clot introspect` (v1.1),
   remote GitHub + PRs.
 

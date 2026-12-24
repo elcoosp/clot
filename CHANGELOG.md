@@ -4,6 +4,24 @@ Toutes les évolutions notables de clot sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnage
 [Semantic Versioning](https://semver.org/lang/fr/) (0.x : API expérimentale).
 
+## [0.4.0] — 2026-12-24
+
+### Added
+
+- Fuzz différentiel contre `sqlite3` : `fuzz/differential.py` (stdlib Python) + sonde Blood
+  `differential_probe_tests.blood` ; 0 divergence sur 1000 cas × 3 seeds et 5000 cas seed 42.
+- Concurrence réelle `PoolTasks` : 4 writers × 25 `create_in` sous `tx_retry_write`, CAS concurrent,
+  Busy sans retry (12 tests `concurrency`) ; `.Scheduler` ajouté aux `test_caps` de `pkg/clot`.
+- CI complète et bloquante : jobs `check`, `test`, `pbt`, `refusals`, `pg` (service postgres:16),
+  `bench --quick`, `docs` (7 jobs, plus de `continue-on-error`).
+- `tools/check_docs.sh` : échoue si un motif d'API périmée réapparaît dans les docs ou si un chemin cité
+  n'existe pas.
+
+### Changed
+
+- `docs/spec.md` réaligné sur le code livré (révision 2026-12-24) ; README v0.4.0 ; `docs/contributing.md`
+  et `docs/status.md` à jour.
+
 ## [0.3.0] — 2026-12-24
 
 ### Added
