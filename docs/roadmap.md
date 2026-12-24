@@ -1,82 +1,82 @@
-# clot — Roadmap & plan de bataille (swarm d'agents)
+# clot — Roadmap & battle plan (agent swarm)
 
-> Compagnon de `spec.md` (la spec est la loi ; ce document dit **qui fait quoi, quand, dans quel ordre et avec quels gates**).
-> Hypothèse : 6 à 8 agents en parallèle, toolchain Blood 0.0.21, base `rvcas/spatter` + `pkg/sql` figés.
+> Companion to `spec.md` (the spec is the law; this document says **who does what, when, in what order and with which gates**).
+> Assumption: 6 to 8 agents in parallel, Blood toolchain 0.0.21, frozen `rvcas/spatter` + `pkg/sql` base.
 
 ---
 
-## 0. État d'avancement (mis à jour le 2026-12-24)
+## 0. Progress status (updated 2026-12-24)
 
-- **M0** fait (commit `97b32bf`, docs gelées + révisions `docs/contracts.md` datées).
-- **M1** fait : WP-1.1 derive `clot.Entity` (query/find/create/create_many/patch/page/alive/soft_delete/restore/TableDef),
-  WP-1.1b (`save/destroy/patch_at/upsert/version/_in(tx)`), WP-1.3 harness `clot.test`.
-- **M2** fait (SQLite) : WP-2.1 catalogue + hash, WP-2.2 diff + propriétés, WP-2.3 fichiers/gen/verify,
+- **M0** done (commit `97b32bf`, frozen docs + dated revisions in `docs/contracts.md`).
+- **M1** done: WP-1.1 `clot.Entity` derive (query/find/create/create_many/patch/page/alive/soft_delete/restore/TableDef),
+  WP-1.1b (`save/destroy/patch_at/upsert/version/_in(tx)`), WP-1.3 `clot.test` harness.
+- **M2** done (SQLite): WP-2.1 catalog + hash, WP-2.2 diff + properties, WP-2.3 files/gen/verify,
   WP-2.4/2.5 CLI `clot.cli.run` (plan/generate/migrate/check/verify/snapshot/doctor).
-- **M3** fait : WP-3.1 `@derive(clot.Relations)` + loaders batchés (4 kinds, chunk 500, `QueryBudget`).
-- **M4** partiel : WP-4.3/4.4 exemple `examples/blog` + README + skill 8 recettes.
-  Restent : WP-4.1 PostgreSQL (shadow schema), WP-4.5 pbt `pkg/verify` + fuzz 3000, bench.
-- **Révisions de contrat** (voir `docs/contracts.md`) : `update/delete` → `save/destroy` (collision spatter),
-  payloads `T.ClotNew`/`T.ClotPatch`, `_parent` sentinelle dans les structs de relations, cible SQLite v1.
-- **Vague 4** (24/12 matin) : WP-4.1 `introspect_pg` + tests `sql.Recorder` (PG réel à brancher via `sql.pg`),
-  WP-4.5a pbt `pkg/verify` (6 propriétés P-diff/safety/create/catalog/pagination/loader), WP-4.5b fuzz de
-  convergence (24 seeds) + bench (`bench/`, chiffres dans `bench/README.md`), WP-2.6 CLI `--rename table.from:to`
-  + lint `pkg/clot.cli` à 0 warning.
-- **Vague 5** (24/12) : WP-5.4 `@derive(clot.SoftDelete)` séparé (Entity n'émet plus alive/soft_delete/restore ;
-  `soft_delete: true` refusé sur Entity avec message de migration) ; WP-5.1 intégration PostgreSQL réelle validée
-  contre PG 16 (Docker, test gated `PG_URL`, `sql.pg` en test_dep + grants) ; WP-5.3 `CHANGELOG.md`, CI 2 jobs
-  (principal + pbt/fuzz), `docs/status.md`, README v0.1.0 ; WP-5.2 perf : bsqlite 0.0.21 ne supporte pas les
-  table-valued pragma functions → batching impossible ; coût de `model_catalog(100 tables)` dominé par les
-  `CREATE TABLE` (~30,6 ms) devant l'introspection (~4,4 ms) ; DDL regroupés en un `exec_script`, 36,8 → 35,6 ms.
-  Tag local `v0.1.0` posé sur ce commit.
-- **Vague 6** (24/12) : WP-6.1 `clot introspect --db PATH [--out FILE]` (scaffold d'entités Blood depuis une base
-  SQLite existante, `scaffold_sqlite(cat)`) ; WP-6.2 `examples/inventory` (version/soft-delete/pagination/tx) et
-  `examples/ci` + `.github/workflows/clot.yml` ; WP-6.3 lint zéro finding sur tout le workspace ; WP-6.4 harnais
-  compile-fail `refusals/` (9 cas + témoin) + `tools/check_refusals.sh` + job CI `refusals`.
-- **Vague 7** (24/12) : WP-7.1 `catalog_from_ddl` / `model_catalog_direct` (parseur DDL spatter, équivalence prouvée
-  sur 64 schémas aléatoires + cas limites ; **0,22 ms** pour 100 tables contre 35,6 ms par replay) ; WP-7.2 tests
-  concurrence/tx/retries (`concurrency_tests.blood`) + `docs/concurrency.md` ; WP-7.3 audit API (Error réduit à
-  `Conflict|Usage`, orphelins retirés, `docs/contracts.md` exact) ; WP-7.4 `docs/cookbook.md` (12 recettes) +
+- **M3** done: WP-3.1 `@derive(clot.Relations)` + batched loaders (4 kinds, chunk 500, `QueryBudget`).
+- **M4** partial: WP-4.3/4.4 `examples/blog` example + README + skill with 8 recipes.
+  Remaining: WP-4.1 PostgreSQL (shadow schema), WP-4.5 pbt `pkg/verify` + fuzz 3000, bench.
+- **Contract revisions** (see `docs/contracts.md`): `update/delete` → `save/destroy` (spatter collision),
+  `T.ClotNew`/`T.ClotPatch` payloads, `_parent` sentinel in relations structs, SQLite target for v1.
+- **Wave 4** (24/12 morning): WP-4.1 `introspect_pg` + `sql.Recorder` tests (real PG to be wired via `sql.pg`),
+  WP-4.5a pbt `pkg/verify` (6 properties P-diff/safety/create/catalog/pagination/loader), WP-4.5b convergence
+  fuzz (24 seeds) + bench (`bench/`, numbers in `bench/README.md`), WP-2.6 CLI `--rename table.from:to`
+  + `pkg/clot.cli` lint at 0 warnings.
+- **Wave 5** (24/12): WP-5.4 separate `@derive(clot.SoftDelete)` (Entity no longer emits alive/soft_delete/restore;
+  `soft_delete: true` refused on Entity with a migration message); WP-5.1 real PostgreSQL integration validated
+  against PG 16 (Docker, test gated by `PG_URL`, `sql.pg` as test_dep + grants); WP-5.3 `CHANGELOG.md`, 2-job CI
+  (main + pbt/fuzz), `docs/status.md`, README v0.1.0; WP-5.2 perf: bsqlite 0.0.21 does not support
+  table-valued pragma functions → batching impossible; `model_catalog(100 tables)` cost dominated by the
+  `CREATE TABLE` statements (~30.6 ms) ahead of introspection (~4.4 ms); DDL grouped into a single `exec_script`, 36.8 → 35.6 ms.
+  Local tag `v0.1.0` placed on this commit.
+- **Wave 6** (24/12): WP-6.1 `clot introspect --db PATH [--out FILE]` (scaffold Blood entities from an existing
+  SQLite database, `scaffold_sqlite(cat)`); WP-6.2 `examples/inventory` (version/soft-delete/pagination/tx) and
+  `examples/ci` + `.github/workflows/clot.yml`; WP-6.3 lint with zero findings across the whole workspace; WP-6.4
+  compile-fail harness `refusals/` (9 cases + control) + `tools/check_refusals.sh` + CI job `refusals`.
+- **Wave 7** (24/12): WP-7.1 `catalog_from_ddl` / `model_catalog_direct` (spatter DDL parser, equivalence proven
+  on 64 random schemas + edge cases; **0.22 ms** for 100 tables vs 35.6 ms by replay); WP-7.2
+  concurrency/tx/retry tests (`concurrency_tests.blood`) + `docs/concurrency.md`; WP-7.3 API audit (Error reduced to
+  `Conflict|Usage`, orphans removed, exact `docs/contracts.md`); WP-7.4 `docs/cookbook.md` (12 recipes) +
   `docs/usage.md`.
-- **Vague 8** (24/12) : WP-8.1 `model_catalog_direct` par défaut dans `diff.plan` et le CLI (0,22 ms / 100 tables) ;
-  WP-8.2 `docs/architecture.md` + `docs/contributing.md` + carte rapide AGENTS.md ; WP-8.3 layer `clot.LogQueries`
+- **Wave 8** (24/12): WP-8.1 `model_catalog_direct` as default in `diff.plan` and the CLI (0.22 ms / 100 tables);
+  WP-8.2 `docs/architecture.md` + `docs/contributing.md` + quick map AGENTS.md; WP-8.3 `clot.LogQueries` layer
   + `docs/observability.md`. Release **v0.2.0**.
-- **Vague 9** (24/12, « production ready ») : WP-9.1 benchmark honnête (11 scénarios, p50/p95, baselines,
-  `docs/benchmarks.md` : create 9,3 µs, find 7,0 µs, load 1000 parents 10,4 ms vs N+1 59,0 ms, catalog direct
-  100 tables 0,217 ms vs replay 34,6 ms) ; WP-9.2 audit 12 axes (`docs/production-readiness.md`, fix `page(limit 0)`) ;
-  WP-9.3 e2e fichier SQLite (WAL, generate/migrate/check, drift) ; WP-9.4 sécurité (fix injection scaffold
-  `DEFAULT` multi-ligne, 17 tests adverses, `docs/security.md`). Release **v0.3.0**.
-- **Vague 10** (24/12, clôture des écarts d'audit) : WP-10.1 convergence spec ↔ code + `tools/check_docs.sh` ;
-  WP-10.2 CI 7 jobs bloquants (dont PG 16 et bench quick) ; WP-10.3 fuzz différentiel sqlite3
-  (`fuzz/differential.py`, 1000 cas × 3 seeds + 5000 cas, 0 divergence) ; WP-10.4 concurrence `PoolTasks`
+- **Wave 9** (24/12, "production ready"): WP-9.1 honest benchmark (11 scenarios, p50/p95, baselines,
+  `docs/benchmarks.md`: create 9.3 µs, find 7.0 µs, load 1000 parents 10.4 ms vs N+1 59.0 ms, direct catalog
+  100 tables 0.217 ms vs replay 34.6 ms); WP-9.2 audit on 12 axes (`docs/production-readiness.md`, fix `page(limit 0)`);
+  WP-9.3 end-to-end SQLite file (WAL, generate/migrate/check, drift); WP-9.4 security (fix scaffold injection
+  with multi-line `DEFAULT`, 17 adversarial tests, `docs/security.md`). Release **v0.3.0**.
+- **Wave 10** (24/12, closing audit gaps): WP-10.1 spec ↔ code convergence + `tools/check_docs.sh`;
+  WP-10.2 CI with 7 blocking jobs (including PG 16 and quick bench); WP-10.3 differential fuzz with sqlite3
+  (`fuzz/differential.py`, 1000 cases × 3 seeds + 5000 cases, 0 divergence); WP-10.4 `PoolTasks` concurrency
   (4 writers × 25, CAS, Busy). Release **v0.4.0**.
-- **Vague 11** (24/12) : WP-11.1 entités dialecte-génériques (runtime `clot.internal.<op><D, T, …>`,
-  attribut `dialect: "sqlite" | "pg"`, derivers entity/soft_delete/relations, tests PG `Recorder` +
-  intégration réelle `PG_URL` ; PG reste dev-only) ; WP-11.2 golden SQL (16 tests : 13 entités + 3 relations,
-  texte exact + binds typés + valeur hostile) ; WP-11.3 fuzz DDL étendu (STRICT, WITHOUT ROWID, CHECK, PK
-  composites, AUTOINCREMENT, 0 échec sur 5000 cas) et fix réel du nommage d'index PK `WITHOUT ROWID`
-  INTEGER dans `catalog_from_ddl`. Release **v0.5.0**.
-- Suite : micro-optimisations bsqlite (ou chemin DDL direct), `clot.Observer` (v1.1), `clot introspect` (v1.1),
-  remote GitHub + PRs.
+- **Wave 11** (24/12): WP-11.1 dialect-generic entities (runtime `clot.internal.<op><D, T, …>`,
+  attribute `dialect: "sqlite" | "pg"`, entity/soft_delete/relations derivers, PG tests with `Recorder` +
+  real `PG_URL` integration; PG remains dev-only); WP-11.2 golden SQL (16 tests: 13 entities + 3 relations,
+  exact text + typed binds + hostile value); WP-11.3 extended DDL fuzz (STRICT, WITHOUT ROWID, CHECK, composite
+  PKs, AUTOINCREMENT, 0 failures over 5000 cases) and real fix for PK index naming with `WITHOUT ROWID`
+  INTEGER in `catalog_from_ddl`. Release **v0.5.0**.
+- Next: bsqlite micro-optimizations (or direct DDL path), `clot.Observer` (v1.1), `clot introspect` (v1.1),
+  GitHub remote + PRs.
 
-## 1. Principes de travail du swarm
+## 1. Swarm working principles
 
-1. **Contract-first** : les signatures de `docs/contracts.md` (spec §4) sont gelées à M0. Un agent qui veut les
-   changer ouvre une PR « contract » (revue architecte) avant de coder. Aucun agent ne modifie une signature
-   d'un fichier qui n'est pas dans sa liste de propriété.
-2. **Vertical slices** : un WP = une capacité visible de bout en bout (derive + runtime + tests + golden + doc).
-3. **Fichiers disjoints** : chaque WP possède explicitement ses fichiers (tableau §2). Aucun fichier partagé
-   n'est édité par deux agents ; les fichiers `contracts.md`, `entity.blood`, `migrate/catalog.blood`,
-   `migrate/diff.blood`, `clot.cli/main.blood` sont *single-writer*.
-4. **PR = 1 WP, ≤ 400 lignes hors tests** ; le message de PR cite le WP et la gate.
-5. **Boucle locale** : `blood check && blood lint pkg/clot && blood test pkg/clot -k <sujet>` avant push.
-6. **Définition de Done** d'un WP : code + tests + golden + doc à jour + gates G1–G10 de la spec vertes +
-   zéro `todo` non suivi. Pas de « je finis plus tard ».
-7. **Pas de fork upstream** : toute lacune de spatter est d'abord un patch proposé en PR upstream avec un
-   contournement local dans `pkg/clot/deps.blood`.
+1. **Contract-first**: the signatures in `docs/contracts.md` (spec §4) are frozen at M0. An agent that wants to
+   change them opens a "contract" PR (architect review) before coding. No agent modifies a signature
+   in a file that is not in its ownership list.
+2. **Vertical slices**: one WP = one end-to-end visible capability (derive + runtime + tests + golden + doc).
+3. **Disjoint files**: each WP explicitly owns its files (table in §2). No shared file
+   is edited by two agents; the files `contracts.md`, `entity.blood`, `migrate/catalog.blood`,
+   `migrate/diff.blood`, `clot.cli/main.blood` are *single-writer*.
+4. **PR = 1 WP, ≤ 400 lines excluding tests**; the PR message cites the WP and the gate.
+5. **Local loop**: `blood check && blood lint pkg/clot && blood test pkg/clot -k <topic>` before pushing.
+6. **Definition of Done** for a WP: code + tests + golden + up-to-date doc + spec gates G1–G10 green +
+   zero untracked `todo`. No "I'll finish it later".
+7. **No upstream fork**: any gap in spatter is first a patch proposed as an upstream PR with a
+   local workaround in `pkg/clot/deps.blood`.
 
-### Carte d'ownership des fichiers (gelée à M0)
+### File ownership map (frozen at M0)
 
-| Fichier | Owner |
+| File | Owner |
 |---|---|
 | `pkg/clot/entity.blood`, `derive/entity.blood`, `stamp.blood` | WP-1.1 |
 | `pkg/clot/relations.blood`, `derive/relations.blood` | WP-3.1 |
@@ -87,36 +87,36 @@
 | `pkg/clot.cli/main.blood` | WP-2.4 |
 | `pkg/clot.cli/cmd_*.blood` | WP-2.4 / 2.5 |
 | `pkg/clot.test/*` | WP-1.3 |
-| `docs/contracts.md`, `docs/migrations.md`, `skills/clot/SKILL.md` | architecte (M0) puis WP-4.4 |
+| `docs/contracts.md`, `docs/migrations.md`, `skills/clot/SKILL.md` | architect (M0) then WP-4.4 |
 | `examples/*`, `bench/*`, `fuzz/*` | WP-4.3 / WP-4.5 |
 
 ---
 
-## 2. Vue d'ensemble (dépendances)
+## 2. Overview (dependencies)
 
 ```mermaid
 flowchart LR
-  subgraph M0[M0 · Contrat · D0-D2]
-    A0[scaffold + CI + contracts.md + goldens vides]
+  subgraph M0[M0 · Contract · D0-D2]
+    A0[scaffold + CI + contracts.md + empty goldens]
   end
-  subgraph M1[M1 · Entité · D3-D8]
-    A1[WP-1.1 derive Entity]
+  subgraph M1[M1 · Entity · D3-D8]
+    A1[WP-1.1 Entity derive]
     A2[WP-1.2 runtime: stamp/version/soft/paginate]
-    A3[WP-1.3 harness clot.test]
+    A3[WP-1.3 clot.test harness]
   end
   subgraph M2[M2 · Migrations · D5-D11]
-    B1[WP-2.1 catalog SQLite]
+    B1[WP-2.1 SQLite catalog]
     B2[WP-2.2 diff+plan+props]
     B3[WP-2.3 files/gen/verify]
     B4[WP-2.4 CLI]
   end
   subgraph M3[M3 · Relations · D8-D13]
-    C1[WP-3.1 derive Relations + loaders]
+    C1[WP-3.1 Relations derive + loaders]
     C2[WP-3.2 pagination + QueryBudget tests]
   end
   subgraph M4[M4 · Hardening · D12-D18]
     D1[WP-4.1 PG + shadow schema]
-    D2[WP-4.2 observabilité + docs API]
+    D2[WP-4.2 observability + API docs]
     D3[WP-4.3 examples + bench]
     D4[WP-4.4 skill + llms.txt + README]
     D5[WP-4.5 fuzz + pbt + stress]
@@ -134,151 +134,151 @@ flowchart LR
 
 ---
 
-## 3. M0 — Contrat & fondations (D0–D2)
+## 3. M0 — Contract & foundations (D0–D2)
 
-**But** : que 6 agents puissent coder en parallèle sans se marcher dessus dès D3.
+**Goal**: 6 agents can code in parallel without stepping on each other as early as D3.
 
-| WP | Contenu | Sortie | Dep |
+| WP | Content | Output | Dep |
 |---|---|---|---|
-| **WP-0.1** scaffold | `pkg/clot/package.blood` (`caps: []`, deps spatter/sql), `pkg/clot.cli`, `pkg/clot.test`, `workspace.blood` (toolchain `0.0.21`), `.github/workflows/ci.yml` (check, lint, test), `Makefile`/scripts | `blood check` vert sur les coquilles | — |
-| **WP-0.2** contrats | `docs/contracts.md` (copie spec §4), `pkg/clot/entity.blood` : `Error`, `Page`, `With`, `Table`, `Plan`, `Step`, `Problem`, `ProblemKind`, `TableDef` (stubs), `entity.blood` stubs des attributs `EntityAttrs` | fichier + `blood check` vert | 0.1 |
-| **WP-0.3** fixtures | 12 mini-schémas de référence (1 table, 2 tables FK, unique, default, nullable, rename hint, colonne ajoutée…) + goldens `plan.json` attendus (vides au début, remplis en M2) | `fixtures/` versionné | 0.2 |
-| **WP-0.4** docs | `README.md` (vision + 3 exemples), `skills/clot/SKILL.md` squelette (8 titres), `docs/migrations.md` (politique) | fichiers | 0.2 |
+| **WP-0.1** scaffold | `pkg/clot/package.blood` (`caps: []`, spatter/sql deps), `pkg/clot.cli`, `pkg/clot.test`, `workspace.blood` (toolchain `0.0.21`), `.github/workflows/ci.yml` (check, lint, test), `Makefile`/scripts | `blood check` green on the shells | — |
+| **WP-0.2** contracts | `docs/contracts.md` (copy of spec §4), `pkg/clot/entity.blood`: `Error`, `Page`, `With`, `Table`, `Plan`, `Step`, `Problem`, `ProblemKind`, `TableDef` (stubs), `entity.blood` attribute stubs `EntityAttrs` | file + `blood check` green | 0.1 |
+| **WP-0.3** fixtures | 12 reference mini-schemas (1 table, 2 tables with FK, unique, default, nullable, rename hint, added column…) + expected `plan.json` goldens (empty at first, filled in M2) | versioned `fixtures/` | 0.2 |
+| **WP-0.4** docs | `README.md` (vision + 3 examples), `skills/clot/SKILL.md` skeleton (8 headings), `docs/migrations.md` (policy) | files | 0.2 |
 
-**Gate M0** : `blood check` + `blood lint` + `blood test` verts sur les stubs ; la spec et `docs/contracts.md` sont
-étiquetées `frozen` (tout changement = PR contract) ; 3 agents peuvent travailler en parallèle sans conflit de
-fichiers. **Go/No-go** : si `@derive` sur un struct déjà dérivé spatter ne compile pas → bascule de design
-(`@derive(spatter.x.Table, clot.Entity)` → `clot` en vendored spatter) **avant** M1.
-
----
-
-## 4. M1 — Entité core (D3–D8)
-
-**But** : `User.create / find / patch / update / delete / upsert / page` sur SQLite avec timestamps, version,
-soft-delete, prouvés par tests et `QueryBudget`.
-
-| WP | Contenu | Fichiers | Dep | Parallèle avec |
-|---|---|---|---|---|
-| **WP-1.1** derive `clot.Entity` | `@deriver(clot.derive_entity, attrs: clot.EntityAttrs, outputs: […], uses: […])` ; émission des 16 fonctions + `_in` variants ; validations/refus `{field, reason}` ; `impl clot.TableDef` ; les 3 flags (timestamps/version/soft_delete) | `derive/entity.blood` | M0 | 1.2, 1.3, 2.x |
-| **WP-1.2** runtime | `clot.now_ms` (`std.sys.Clock.wall().ns / 1_000_000`); helpers `clot.internal.opts_*` utilisés par le code émis (pas d'API publique non spécifiée) ; sémantique `Conflict` ; `Page` ; `upsert` colonnes exclued | `stamp.blood`, `entity.blood` (parties runtime) | 0.2 | 1.1, 1.3 |
-| **WP-1.3** harness | `pkg/clot.test` : `install(tables: [clot.Table])`, `assert_queries(n, f)` (wrapper `sql.QueryBudget`), fixtures builders | `pkg/clot.test/*` | 0.2 | 1.1 |
-| **WP-1.4** tests entité | `*_tests.blood` CRUD/patch/upsert/page/version/soft/timestamps ; cas d'erreur (`UniqueViolation`, `NotFound`, `Conflict`) ; budget de requêtes | `tests/*` | 1.1/1.2 | 2.x |
-| **WP-1.5** goldens API | tests de refus du deriver (`refusals/*`) : chaque mauvaise combinaison d'attributs doit être refusée avec le bon `field` | `tests/refusals_*` | 1.1 | — |
-
-**Gate M1** : G1/G2/G5/G6/G8 verts ; tous les scénarios CRUD de `examples/blog` passent en mémoire ;
-`rg "INSERT INTO|UPDATE |DELETE FROM" pkg/clot/derive pkg/clot/*.blood` → aucun SQL écrit à la main hors
-helpers (tout passe par spatter) ; audit : aucune fonction générée n'échoue avec autre chose que `sql.Error`
-ou `clot.Error`.
+**M0 Gate**: `blood check` + `blood lint` + `blood test` green on the stubs; the spec and `docs/contracts.md` are
+labelled `frozen` (any change = contract PR); 3 agents can work in parallel without file conflicts.
+**Go/No-go**: if `@derive` on a struct that already derives spatter does not compile → switch design
+(`@derive(spatter.x.Table, clot.Entity)` → `clot` with vendored spatter) **before** M1.
 
 ---
 
-## 5. M2 — Migrations (D5–D11, démarre dès que M0 est gelé)
+## 4. M1 — Core entity (D3–D8)
 
-**But** : `clot plan|generate|migrate|check|verify|snapshot` fonctionnels sur SQLite, zéro `DROP`/`RENAME`
-généré, goldens stables, fuzz différentiel.
+**Goal**: `User.create / find / patch / update / delete / upsert / page` on SQLite with timestamps, version,
+soft-delete, proven by tests and `QueryBudget`.
 
-| WP | Contenu | Fichiers | Dep | Parallèle avec |
+| WP | Content | Files | Dep | Parallel with |
 |---|---|---|---|---|
-| **WP-2.1** catalog SQLite | exécuter les `create_sql` en `Memory`, introspecter (`pragma table_info`, `foreign_key_list`, `index_list`, `sqlite_master`), `Catalog` canonique trié, `hash` SHA-256 | `migrate/catalog.blood`, `introspect_sqlite.blood` | M0 | M1 |
-| **WP-2.2** diff | `diff.blood` : règles §5.3, `Plan`, `Problem` ; `props.blood` : invariants purs (P1, P2, P5) testables `pkg/verify` | `migrate/diff.blood`, `migrate/props.blood` | 2.1 | M1 |
-| **WP-2.3** fichiers | parse/écriture `NNNN_name.sql`, marqueur `-- clot: destructive`, rendu `migrations.gen.blood`, `verify_files` | `migrate/files.blood`, `gen.blood`, `verify.blood` | 2.2 | 2.4 |
-| **WP-2.4** CLI | `clot.cli/main.blood` + `cmd_plan`, `cmd_migrate`, `cmd_check` ; flags `--json`, `--db`, `--dir`, `--dry-run`, `--allow-destructive`, exit 0/1/2 | `clot.cli/cmd_plan.blood`, `cmd_migrate.blood`, `cmd_check.blood`, `main.blood` | 2.2 | 2.3 |
+| **WP-1.1** `clot.Entity` derive | `@deriver(clot.derive_entity, attrs: clot.EntityAttrs, outputs: […], uses: […])`; emitting the 16 functions + `_in` variants; validations/refusals `{field, reason}`; `impl clot.TableDef`; the 3 flags (timestamps/version/soft_delete) | `derive/entity.blood` | M0 | 1.2, 1.3, 2.x |
+| **WP-1.2** runtime | `clot.now_ms` (`std.sys.Clock.wall().ns / 1_000_000`); `clot.internal.opts_*` helpers used by generated code (no unspecified public API); `Conflict` semantics; `Page`; `upsert` excluded columns | `stamp.blood`, `entity.blood` (runtime parts) | 0.2 | 1.1, 1.3 |
+| **WP-1.3** harness | `pkg/clot.test`: `install(tables: [clot.Table])`, `assert_queries(n, f)` (`sql.QueryBudget` wrapper), fixture builders | `pkg/clot.test/*` | 0.2 | 1.1 |
+| **WP-1.4** entity tests | `*_tests.blood` CRUD/patch/upsert/page/version/soft/timestamps; error cases (`UniqueViolation`, `NotFound`, `Conflict`); query budget | `tests/*` | 1.1/1.2 | 2.x |
+| **WP-1.5** API goldens | deriver refusal tests (`refusals/*`): every bad attribute combination must be refused with the right `field` | `tests/refusals_*` | 1.1 | — |
+
+**M1 Gate**: G1/G2/G5/G6/G8 green; all CRUD scenarios of `examples/blog` pass in memory;
+`rg "INSERT INTO|UPDATE |DELETE FROM" pkg/clot/derive pkg/clot/*.blood` → no hand-written SQL outside
+helpers (everything goes through spatter); audit: no generated function fails with anything other than `sql.Error`
+or `clot.Error`.
+
+---
+
+## 5. M2 — Migrations (D5–D11, starts as soon as M0 is frozen)
+
+**Goal**: `clot plan|generate|migrate|check|verify|snapshot` working on SQLite, zero generated `DROP`/`RENAME`,
+stable goldens, differential fuzz.
+
+| WP | Content | Files | Dep | Parallel with |
+|---|---|---|---|---|
+| **WP-2.1** SQLite catalog | execute `create_sql` in `Memory`, introspect (`pragma table_info`, `foreign_key_list`, `index_list`, `sqlite_master`), sorted canonical `Catalog`, SHA-256 `hash` | `migrate/catalog.blood`, `introspect_sqlite.blood` | M0 | M1 |
+| **WP-2.2** diff | `diff.blood`: §5.3 rules, `Plan`, `Problem`; `props.blood`: pure invariants (P1, P2, P5) testable with `pkg/verify` | `migrate/diff.blood`, `migrate/props.blood` | 2.1 | M1 |
+| **WP-2.3** files | parse/write `NNNN_name.sql`, `-- clot: destructive` marker, `migrations.gen.blood` rendering, `verify_files` | `migrate/files.blood`, `gen.blood`, `verify.blood` | 2.2 | 2.4 |
+| **WP-2.4** CLI | `clot.cli/main.blood` + `cmd_plan`, `cmd_migrate`, `cmd_check`; flags `--json`, `--db`, `--dir`, `--dry-run`, `--allow-destructive`, exit 0/1/2 | `clot.cli/cmd_plan.blood`, `cmd_migrate.blood`, `cmd_check.blood`, `main.blood` | 2.2 | 2.3 |
 | **WP-2.5** CLI gen/verify/snapshot | `cmd_generate`, `cmd_verify`, `cmd_snapshot`, `cmd_doctor` | `clot.cli/cmd_generate.blood`, `cmd_verify.blood`, `cmd_doctor.blood` | 2.3 | 2.4 |
-| **WP-2.6** fuzz | port de `bloodborm/fuzz/fuzz.py` en Golang? NON : réécrit en Blood (`fuzz/fuzz.blood`) — générateur de schémas + comparaison `sqlite3` CLI ; CI nocturne ≥ 3 000 cas | `fuzz/*` | 2.2 | M4 |
+| **WP-2.6** fuzz | port of `bloodborm/fuzz/fuzz.py` to Golang? NO: rewritten in Blood (`fuzz/fuzz.blood`) — schema generator + comparison against the `sqlite3` CLI; nightly CI ≥ 3000 cases | `fuzz/*` | 2.2 | M4 |
 
-**Gate M2** : G3 (≥ 40 goldens byte-identiques), G4 (aucun mot destructif hors marqueur), G9 (bench diff 3 tables
-≤ 10 ms, 100 tables ≤ 40 ms), G7 (P1/P2/P5 verts), exit codes testés, `schema.lock.json` stable sur 3 runs.
-**Go/No-go** : si l'introspection `bsqlite` manque un PRAGMA → fallback parsing `sqlite_master.sql` (documenté,
-borné au dialecte SQLite) avant M4.
+**M2 Gate**: G3 (≥ 40 byte-identical goldens), G4 (no destructive keyword outside a marker), G9 (bench diff 3 tables
+≤ 10 ms, 100 tables ≤ 40 ms), G7 (P1/P2/P5 green), exit codes tested, `schema.lock.json` stable over 3 runs.
+**Go/No-go**: if `bsqlite` introspection lacks a PRAGMA → fallback to parsing `sqlite_master.sql` (documented,
+limited to the SQLite dialect) before M4.
 
 ---
 
 ## 6. M3 — Relations (D8–D13)
 
-**But** : `UserRels.load(users)` — 1 requête par relation, jamais de N+1, 4 kinds, chunking, `QueryBudget` prouvé.
+**Goal**: `UserRels.load(users)` — 1 query per relation, never N+1, 4 kinds, chunking, `QueryBudget` proven.
 
-| WP | Contenu | Fichiers | Dep | Parallèle avec |
+| WP | Content | Files | Dep | Parallel with |
 |---|---|---|---|---|
-| **WP-3.1** derive + loaders | `@derive(clot.Relations)` ; émission de `R.load(parents)` ; 4 kinds ; chunking par `D` ; tri + limit CRUOR-side ; `With<M, R>` | `derive/relations.blood`, `relations.blood` | M1 (entités) | 3.2, M2 |
-| **WP-3.2** tests de coût | `QueryBudget` par loader (0 / 1 / 2 requêtes), parents vides, parents 1000, clés manquantes, ordre déterministe, M2M | `tests/relations_*` | 3.1 | M2 |
-| **WP-3.3** pbt loaders | `verify.property` : `len(With) == len(parents)`, équivalence avec requêtes naïves, M2M sans doublon | `tests/relations_pbt` | 3.1 | — |
+| **WP-3.1** derive + loaders | `@derive(clot.Relations)`; emitting `R.load(parents)`; 4 kinds; chunking by `D`; CRUOR-side sort + limit; `With<M, R>` | `derive/relations.blood`, `relations.blood` | M1 (entities) | 3.2, M2 |
+| **WP-3.2** cost tests | `QueryBudget` per loader (0 / 1 / 2 queries), empty parents, 1000 parents, missing keys, deterministic order, M2M | `tests/relations_*` | 3.1 | M2 |
+| **WP-3.3** loader pbt | `verify.property`: `len(With) == len(parents)`, equivalence with naive queries, M2M without duplicates | `tests/relations_pbt` | 3.1 | — |
 
-**Gate M3** : G6 verts pour les 4 kinds ; aucun `sql.load_many*` requis ; un test de non-régression échoue si
-quelqu'un ajoute une boucle de requête par parent (budget).
+**M3 Gate**: G6 green for all 4 kinds; no `sql.load_many*` needed; a non-regression test fails if
+someone adds a per-parent query loop (budget).
 
 ---
 
-## 7. M4 — Durcissement & v1.0-rc (D12–D18)
+## 7. M4 — Hardening & v1.0-rc (D12–D18)
 
-**But** : prêt pour la prod SQLite, PG dev-only, observabilité, docs, exemples, bench.
+**Goal**: ready for SQLite prod, PG dev-only, observability, docs, examples, bench.
 
-| WP | Contenu | Fichiers | Dep |
+| WP | Content | Files | Dep |
 |---|---|---|---|
-| **WP-4.1** Postgres | `introspect_pg.blood`, shadow schema (`CREATE SCHEMA …` + drop), parité testée sur `sql.pg` derrière un flag CI (`PG_URL`), avertissement non-audité partout | `migrate/introspect_pg.blood`, tests pg | M2 |
-| **WP-4.2** observabilité & API | doc que les layers `sql.SlowLog`/`QueryBudget`/`Recorder` couvrent clot ; option `clot.Observer` (Noop/Log) derrière feature (v1.1) ; `docs/contracts.md` finalisé | `observability.md`, docs | M1/M3 |
-| **WP-4.3** exemples & bench | `examples/blog`, `examples/inventory`, `examples/ci` ; `bench/` (diff 3/100 tables, CRUD, loader 1k) + README résultats | exemples, bench | M2/M3 |
-| **WP-4.4** DX agent | `skills/clot/SKILL.md` (8 recettes), `llms.txt`, `README.md` final (exemples compilés en tests) | docs | M1–M3 |
-| **WP-4.5** qualité | pbt P1–P5 complets (≥ 200 trials), stress (10k parents, 4 tasks, Busy), fuzz 3 000 cas, contrôle `@budget`, revue sécurité (identifiants, injection) | tests, `fuzz/` | M2/M3 |
+| **WP-4.1** Postgres | `introspect_pg.blood`, shadow schema (`CREATE SCHEMA …` + drop), parity tested on `sql.pg` behind a CI flag (`PG_URL`), unaudited warning everywhere | `migrate/introspect_pg.blood`, pg tests | M2 |
+| **WP-4.2** observability & API | doc that the `sql.SlowLog`/`QueryBudget`/`Recorder` layers cover clot; `clot.Observer` option (Noop/Log) behind a feature (v1.1); finalized `docs/contracts.md` | `observability.md`, docs | M1/M3 |
+| **WP-4.3** examples & bench | `examples/blog`, `examples/inventory`, `examples/ci`; `bench/` (diff 3/100 tables, CRUD, loader 1k) + results README | examples, bench | M2/M3 |
+| **WP-4.4** agent DX | `skills/clot/SKILL.md` (8 recipes), `llms.txt`, final `README.md` (examples compiled as tests) | docs | M1–M3 |
+| **WP-4.5** quality | full P1–P5 pbt (≥ 200 trials), stress (10k parents, 4 tasks, Busy), fuzz 3000 cases, `@budget` check, security review (identifiers, injection) | tests, `fuzz/` | M2/M3 |
 
-**Gate M4** : G1–G10 toutes vertes ; `blood test pkg/clot pkg/clot.cli` < 60 s ; zéro warning lint ;
-bench dans le budget ; doc relue ; 1 revue « adversariale » (un agent tente de générer un DROP via diff et de
-faire un N+1 via loader — les deux doivent être impossibles/bloqués).
+**M4 Gate**: G1–G10 all green; `blood test pkg/clot pkg/clot.cli` < 60 s; zero lint warning;
+bench within budget; doc reviewed; 1 "adversarial" review (an agent tries to generate a DROP via the diff and to
+trigger an N+1 via a loader — both must be impossible/blocked).
 
 ---
 
 ## 8. M5 — v1.0 (D19–D21)
 
 - Tag `v1.0.0`, CHANGELOG (Keep a Changelog), release notes.
-- Gel API (`docs/contracts.md` = référence), politique de compat (tiers stable/expérimental).
-- `blood pkg add github:…/clot@v1.0.0` documenté ; test d'installation propre (clean clone, `blood pkg fetch`,
+- API freeze (`docs/contracts.md` = reference), compatibility policy (stable/experimental tiers).
+- `blood pkg add github:…/clot@v1.0.0` documented; clean install test (clean clone, `blood pkg fetch`,
   `blood build clot.cli.main`).
-- Issue tracker étiqueté `good-first-task` pour 5 renards.
+- Issue tracker labelled `good-first-task` for 5 foxes.
 
-**Gate release** : un agent « fresh » clone le dépôt, lit uniquement `README.md` + `skills/clot/SKILL.md`,
-et écrit en < 30 min une app CRUD avec une migration, des relations et un test — sans poser de question.
+**Release gate**: a "fresh" agent clones the repository, reads only `README.md` + `skills/clot/SKILL.md`,
+and writes in < 30 min a CRUD app with a migration, relations and a test — without asking a question.
 
 ---
 
-## 9. Backlog post-v1 (v1.1 / v2)
+## 9. Post-v1 backlog (v1.1 / v2)
 
-| Priorité | Sujet | Pourquoi |
+| Priority | Topic | Why |
 |---|---|---|
-| P0 | `clot introspect --db app.db > models.blood` (scaffold depuis une base existante) | adoption brownfield |
-| P0 | loaders `LATERAL`/fenêtre pour `limit` par parent portable | parité SQL exacte |
-| P1 | `clot.Observer` service (Noop/Log/Metrics) | observabilité produit |
-| P1 | `clot verify-queries` (rejouer des requêtes golden contre scratch DB, façon sqlc `verify`) | anti-breaking-change CI |
-| P1 | data migrations Blood (`migrations/*.blood` appelant `sql.tx_write`) | évolution de données |
-| P2 | `clot explain <fn>` (SQL généré par une fonction dérivée) | DX agent |
-| P2 | support `sql.Row` des refined types (contribution `pkg/sql`) | `type Email = str where …` en colonne |
-| P2 | MySQL expérimental | via spatter.mysql |
-| P3 | multi-tenant (schéma par tenant) | SaaS |
+| P0 | `clot introspect --db app.db > models.blood` (scaffold from an existing database) | brownfield adoption |
+| P0 | `LATERAL`/window loaders for portable per-parent `limit` | exact SQL parity |
+| P1 | `clot.Observer` service (Noop/Log/Metrics) | product observability |
+| P1 | `clot verify-queries` (replay golden queries against a scratch DB, sqlc `verify` style) | anti-breaking-change CI |
+| P1 | Blood data migrations (`migrations/*.blood` calling `sql.tx_write`) | data evolution |
+| P2 | `clot explain <fn>` (SQL generated by a derived function) | agent DX |
+| P2 | `sql.Row` support for refined types (contribution to `pkg/sql`) | `type Email = str where …` as a column |
+| P2 | experimental MySQL | via spatter.mysql |
+| P3 | multi-tenant (schema per tenant) | SaaS |
 
 ---
 
-## 10. Risques go/no-go (par jalon)
+## 10. Go/no-go risks (per milestone)
 
-| Jalon | Risque | Décision si rouge |
+| Milestone | Risk | Decision if red |
 |---|---|---|
-| M0 | double `@derive` sur un struct spatter | vendor d'un layout spatter minimal dans `pkg/clot` ou patch upstream ; geler le design avant M1 |
-| M1 | quotas `std.meta` (budget) sur l'émission de 16 fns × entité | découpler : `clot.Entity` émet le minimum (create/find/patch/delete) ; `clot.Timestamps`/`clot.SoftDelete` = derives séparés, à choisir par l'utilisateur |
-| M2 | `bsqlite` ne répond pas aux `PRAGMA` d'introspection | parsing borné du SQL de `sqlite_master` + liste de DDL supportés |
-| M3 | `@derive(clot.Relations)` ne peut pas lire le type cible | fallback attribut `model: "Post"` + résolution par identifiant émis (même mécanique que `parent`) |
-| M4 | PG crypto non auditée bloque la prod | communiquer « v1.0 = SQLite production ; PG dev-only » dès le README |
-| M5 | adoption nulle | le succès se mesure au test « fresh agent » de la gate ; sinon focus docs/exemples |
+| M0 | double `@derive` on a spatter struct | vendor a minimal spatter layout in `pkg/clot` or upstream patch; freeze the design before M1 |
+| M1 | `std.meta` quotas (budget) on emitting 16 fns × entity | decouple: `clot.Entity` emits the minimum (create/find/patch/delete); `clot.Timestamps`/`clot.SoftDelete` = separate derives, opt-in for the user |
+| M2 | `bsqlite` does not answer introspection `PRAGMA`s | bounded parsing of `sqlite_master` SQL + supported DDL list |
+| M3 | `@derive(clot.Relations)` cannot read the target type | fallback attribute `model: "Post"` + resolution by emitted identifier (same mechanism as `parent`) |
+| M4 | unaudited PG crypto blocks prod | communicate "v1.0 = SQLite production; PG dev-only" from the README |
+| M5 | zero adoption | success is measured by the gate's "fresh agent" test; otherwise focus docs/examples |
 
 ---
 
-## 11. Estimation & staffing
+## 11. Estimates & staffing
 
-| Jalon | Durée | Agents | WP parallèles max |
+| Milestone | Duration | Agents | Max parallel WPs |
 |---|---|---|---|
-| M0 | 2 j | 2 | 2 |
-| M1 | 5 j | 4 | 4 |
-| M2 | 6 j | 4 | 4 |
-| M3 | 4 j | 3 | 3 |
-| M4 | 5 j | 5 | 5 |
-| M5 | 2 j | 1 | 1 |
-| **Total** | **≈ 4 semaines calendaires** | 6–8 | 5 |
+| M0 | 2 d | 2 | 2 |
+| M1 | 5 d | 4 | 4 |
+| M2 | 6 d | 4 | 4 |
+| M3 | 4 d | 3 | 3 |
+| M4 | 5 d | 5 | 5 |
+| M5 | 2 d | 1 | 1 |
+| **Total** | **≈ 4 calendar weeks** | 6–8 | 5 |
 
-Chemin critique : M0 → M1 → M3 → M4 → M5. M2 peut démarrer dès M0 et chevaucher M1.
-Chemin critique secondaire : `WP-2.1 catalog` → `WP-2.2 diff` → `WP-2.4 CLI`.
+Critical path: M0 → M1 → M3 → M4 → M5. M2 can start as soon as M0 and overlap M1.
+Secondary critical path: `WP-2.1 catalog` → `WP-2.2 diff` → `WP-2.4 CLI`.
