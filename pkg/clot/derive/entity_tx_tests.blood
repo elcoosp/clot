@@ -1,0 +1,104 @@
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11b_tx_users", strict: true)
+@clot.Entity()
+pub struct WpTxUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub email: str,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11b_tx_notes", strict: true)
+@clot.Entity(soft_delete: true)
+pub struct WpTxNote {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub body: str,
+    pub deleted_at: Option<i64>,
+}
+
+test "derive(clot.Entity): _in(tx) — create_in commit et find_in dans une tx suivante" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpTxUser.create_table_sql(), [])?
+        let id = sql.tx() { tx =>
+            WpTxUser.create_in(tx, .{ email: "a@x.dev", name: "A" })?.id
+        }?
+        let found = sql.tx() { tx => WpTxUser.find_in(tx, id)? }?
+        assert found is .Some { value: u } && u.email == "a@x.dev" && u.name == "A"
+        let got = sql.tx() { tx => WpTxUser.find_or_fail_in(tx, id)? }?
+        assert got.name == "A"
+        let yes = sql.tx() { tx => WpTxUser.exists_in(tx, id)? }?
+        assert yes
+    }
+}
+
+test "derive(clot.Entity): _in(tx) — un rollback défait un create_in" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpTxUser.create_table_sql(), [])?
+        let res = try sql.tx() { tx =>
+            let u = WpTxUser.create_in(tx, .{ email: "rb@x.dev", name: "RB" })?
+            if u.id > 0i64 { fail sql.Error.Usage }
+            u
+        }
+        assert res is .Err(_)
+        let gone = WpTxUser.query().filter(WpTxUser.cols().email.eq("rb@x.dev")).opt()?
+        assert gone is .None
+        assert WpTxUser.query().all()?.len() == 0u64
+    }
+}
+
+test "derive(clot.Entity): _in(tx) — un select dans la même tx voit la ligne insérée" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpTxUser.create_table_sql(), [])?
+        let seen = sql.tx() { tx =>
+            provide { sql.InTx(tx.id()) } {
+                let u = WpTxUser.create(.{ email: "in@x.dev", name: "IN" })?
+                match WpTxUser.find(u.id)? {
+                    .Some(f) => f.email == "in@x.dev" && f.id == u.id,
+                    .None => false,
+                }
+            }
+        }?
+        assert seen
+        assert WpTxUser.query().all()?.len() == 1u64
+    }
+}
+
+test "derive(clot.Entity): _in(tx) — wrappers CRUD" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpTxUser.create_table_sql(), [])?
+        let u = WpTxUser.create(.{ email: "u@x.dev", name: "U" })?
+        let p = sql.tx() { tx => WpTxUser.patch_in(tx, u.id, .{ name: .Set("P") })? }?
+        assert p.name == "P"
+        let s = sql.tx() { tx => WpTxUser.save_in(tx, WpTxUser { id: u.id, email: "u@x.dev", name: "S" })? }?
+        assert s.name == "S"
+        let many = sql.tx() { tx =>
+            WpTxUser.create_many_in(tx, [
+                .{ email: "m1@x.dev", name: "M1" },
+                .{ email: "m2@x.dev", name: "M2" },
+            ])?
+        }?
+        assert many.len() == 2u64
+        let pg = sql.tx() { tx => WpTxUser.page_in(tx, .None, 10u64)? }?
+        assert pg.items.len() == 3u64
+        let del = sql.tx() { tx => WpTxUser.destroy_in(tx, u.id)? }?
+        assert del == 1i64
+        assert WpTxUser.query().all()?.len() == 2u64
+    }
+}
+
+test "derive(clot.Entity): _in(tx) — soft_delete_in et restore_in" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpTxNote.create_table_sql(), [])?
+        let n = spatter.insert(WpTxNote.table()).values(.{ body: "n" }).returning_one()?
+        let d = sql.tx() { tx => WpTxNote.soft_delete_in(tx, n.id)? }?
+        assert d == 1i64
+        assert WpTxNote.query().filter(WpTxNote.alive()).all()?.len() == 0u64
+        let r = sql.tx() { tx => WpTxNote.restore_in(tx, n.id)? }?
+        assert r == 1i64
+        assert WpTxNote.query().filter(WpTxNote.alive()).all()?.len() == 1u64
+    }
+}

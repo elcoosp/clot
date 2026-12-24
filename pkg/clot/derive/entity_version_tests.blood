@@ -1,0 +1,126 @@
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11b_ver_items", strict: true)
+@clot.Entity(version: true)
+pub struct WpVerItem {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub version: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11b_ver_docs", strict: true)
+@clot.Entity(timestamps: true, version: true)
+pub struct WpVerDoc {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub title: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub version: i64,
+}
+
+test "derive(clot.Entity): version — save fait un CAS et incrémente version" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpVerItem.create_table_sql(), [])?
+        let it = WpVerItem.create(.{ name: "a" })?
+        assert it.version == 0i64
+        let v1 = WpVerItem.save(WpVerItem { id: it.id, name: "b", version: 0i64 })?
+        assert v1.name == "b" && v1.version == 1i64
+        let conflict: bool = try {
+            let _ = WpVerItem.save(WpVerItem { id: it.id, name: "c", version: 0i64 })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        assert conflict
+        let after = WpVerItem.find_or_fail(it.id)?
+        assert after.name == "b" && after.version == 1i64
+        let missing: bool = try {
+            let _ = WpVerItem.save(WpVerItem { id: 999i64, name: "x", version: 0i64 })?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert missing
+    }
+}
+
+test "derive(clot.Entity): version — patch_at fait un CAS et renvoie Conflict/NotFound" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpVerItem.create_table_sql(), [])?
+        let it = WpVerItem.create(.{ name: "a" })?
+        let p1 = WpVerItem.patch_at(it.id, 0i64, .{ name: .Set("b") })?
+        assert p1.name == "b" && p1.version == 1i64
+        let conflict: bool = try {
+            let _ = WpVerItem.patch_at(it.id, 0i64, .{ name: .Set("c") })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        assert conflict
+        let missing: bool = try {
+            let _ = WpVerItem.patch_at(999i64, 0i64, .{ name: .Set("x") })?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert missing
+        let after = WpVerItem.find_or_fail(it.id)?
+        assert after.name == "b" && after.version == 1i64
+    }
+}
+
+test "derive(clot.Entity): version + timestamps — save et patch_at rafraîchissent updated_at" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpVerDoc.create_table_sql(), [])?
+        let row = spatter.insert(WpVerDoc.table())
+            .values(.{ title: "t", created_at: .Some(10i64), updated_at: .Some(20i64), version: .Some(3i64) })
+            .returning_one()?
+        let saved = WpVerDoc.save(WpVerDoc {
+            id: row.id, title: "t2", created_at: 10i64, updated_at: 20i64, version: 3i64,
+        })?
+        assert saved.title == "t2" && saved.created_at == 10i64 && saved.updated_at == 0i64 && saved.version == 4i64
+        let patched = WpVerDoc.patch_at(row.id, 4i64, .{ title: .Set("t3") })?
+        assert patched.title == "t3" && patched.updated_at == 0i64 && patched.version == 5i64
+    }
+}
+
+test "derive(clot.Entity): version — save_in et patch_at_in dans une transaction" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpVerItem.create_table_sql(), [])?
+        let it = WpVerItem.create(.{ name: "a" })?
+        let saved = sql.tx() { tx =>
+            WpVerItem.save_in(tx, WpVerItem { id: it.id, name: "b", version: 0i64 })?
+        }?
+        assert saved.version == 1i64 && saved.name == "b"
+        let patched = sql.tx() { tx =>
+            WpVerItem.patch_at_in(tx, it.id, 1i64, .{ name: .Set("c") })?
+        }?
+        assert patched.version == 2i64 && patched.name == "c"
+        let rolled: bool = try {
+            let _ = sql.tx() { tx =>
+                let _ = WpVerItem.save_in(tx, WpVerItem { id: it.id, name: "d", version: 2i64 })?
+                if it.id > 0i64 { fail sql.Error.Usage }
+                saved
+            }?
+            false
+        } catch {
+            sql.Error.Usage => true
+            _ => ?
+        }
+        assert rolled
+        let after = WpVerItem.find_or_fail(it.id)?
+        assert after.name == "c" && after.version == 2i64
+    }
+}

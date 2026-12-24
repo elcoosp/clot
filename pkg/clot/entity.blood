@@ -407,10 +407,10 @@ pub fn clot.internal.version_of<T: spatter.TableMeta>(id: i64) -> Option<i64> ne
 }
 
 /// Erreur d'un CAS perdu : `Conflict { expected, actual }` si la ligne existe, `sql.Error.NotFound` sinon.
-priv fn conflict_error<T: spatter.TableMeta>(id: i64, expected: i64) -> clot.Error needs { sql.Db } fails { sql.Error } {
+priv fn conflict_error<T: spatter.TableMeta>(id: i64, expected: i64) -> clot.Error needs { sql.Db } fails { sql.Error, clot.Error } {
     match clot.internal.version_of<T>(id)? {
         .Some(actual) => clot.Error.Conflict { expected: expected, actual: actual },
-        .None => clot.Error.NotFound,
+        .None => fail sql.Error.NotFound,
     }
 }
 
