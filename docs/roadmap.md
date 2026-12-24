@@ -5,6 +5,21 @@
 
 ---
 
+## 0. État d'avancement (mis à jour le 2026-12-24)
+
+- **M0** fait (commit `97b32bf`, docs gelées + révisions `docs/contracts.md` datées).
+- **M1** fait : WP-1.1 derive `clot.Entity` (query/find/create/create_many/patch/page/alive/soft_delete/restore/TableDef),
+  WP-1.1b (`save/destroy/patch_at/upsert/version/_in(tx)`), WP-1.3 harness `clot.test`.
+- **M2** fait (SQLite) : WP-2.1 catalogue + hash, WP-2.2 diff + propriétés, WP-2.3 fichiers/gen/verify,
+  WP-2.4/2.5 CLI `clot.cli.run` (plan/generate/migrate/check/verify/snapshot/doctor).
+- **M3** fait : WP-3.1 `@derive(clot.Relations)` + loaders batchés (4 kinds, chunk 500, `QueryBudget`).
+- **M4** partiel : WP-4.3/4.4 exemple `examples/blog` + README + skill 8 recettes.
+  Restent : WP-4.1 PostgreSQL (shadow schema), WP-4.5 pbt `pkg/verify` + fuzz 3000, bench.
+- **Révisions de contrat** (voir `docs/contracts.md`) : `update/delete` → `save/destroy` (collision spatter),
+  payloads `T.ClotNew`/`T.ClotPatch`, `_parent` sentinelle dans les structs de relations, cible SQLite v1.
+- Suite immédiate : WP-1.1c (retirer/valider `alive/soft_delete/restore` sans flag), WP-4.1 PG, WP-4.5 pbt/fuzz,
+  option CLI `--rename from:to` branchée sur `diff(..., renames)`.
+
 ## 1. Principes de travail du swarm
 
 1. **Contract-first** : les signatures de `docs/contracts.md` (spec §4) sont gelées à M0. Un agent qui veut les
