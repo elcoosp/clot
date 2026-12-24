@@ -1,0 +1,81 @@
+/// PostgreSQL dialect marker, capability trait implementations, and programmatic
+/// PostgreSQL table/column constructors (`namespace spatter.pg`).
+///
+/// Query building (`spatter.select`, `spatter.insert`, `spatter.update`, `spatter.delete`)
+/// and operators (`spatter.eq`, `spatter.ilike`, `spatter.jsonb_contains`, ...) all live in
+/// the top-level `spatter` namespace and infer `Pg` automatically from `T.table()`.
+namespace spatter.pg
+
+/// Zero-sized PostgreSQL dialect marker type.
+///
+/// Parameterizes `spatter.Table<Pg, T>`, `spatter.Column<Pg, T>`, `spatter.Expr<Pg, T>`,
+/// `spatter.Select<Pg, T>`, `spatter.Insert<Pg, T>`, `spatter.Update<Pg, T>`, and
+/// `spatter.Delete<Pg, T>`.
+@derive(Copy, Eq, Show)
+pub struct Pg {}
+
+impl spatter.Dialect for Pg {
+    fn sql_dialect() -> sql.Dialect { sql.Dialect.Postgres }
+    fn dialect_name() -> str { "postgres" }
+    fn quote_ident(name: str) -> str { spatter.quote_double(name) }
+    fn placeholder(index: u64) -> str { spatter.placeholder_dollar(index) }
+    fn supports_set_default() -> bool { true }
+    fn supports_default_values() -> bool { true }
+    fn default_values_sql() -> str { " DEFAULT VALUES" }
+    fn max_bind_params() -> u64 { 32_767 }
+}
+
+impl spatter.SupportsReturning for Pg {
+    fn returning_supported() -> bool { true }
+}
+
+impl spatter.SupportsOnConflict for Pg {
+    fn on_conflict_supported() -> bool { true }
+}
+
+impl spatter.SupportsIlike for Pg {
+    fn ilike_supported() -> bool { true }
+}
+
+impl spatter.SupportsNullsOrder for Pg {
+    fn nulls_order_supported() -> bool { true }
+}
+
+impl spatter.SupportsDistinctOn for Pg {
+    fn distinct_on_supported() -> bool { true }
+}
+
+impl spatter.SupportsRowLock for Pg {
+    fn row_lock_supported() -> bool { true }
+}
+
+impl spatter.SupportsUpdateFrom for Pg {
+    fn update_from_supported() -> bool { true }
+}
+
+impl spatter.SupportsSchemaQualifier for Pg {
+    fn schema_qualifier_supported() -> bool { true }
+}
+
+impl spatter.SupportsJsonb for Pg {
+    fn jsonb_supported() -> bool { true }
+}
+
+impl spatter.SupportsRegex for Pg {
+    fn regex_supported() -> bool { true }
+}
+
+/// Construct a programmatic PostgreSQL `spatter.Table<Pg, sql.Record, NoModel, NoModel>` (e.g. for CTEs or ad-hoc tables).
+pub fn table(name: str) -> spatter.Table<Pg, sql.Record, spatter.NoModel, spatter.NoModel> from {} {
+    spatter.Table.new<Pg, sql.Record>(name)
+}
+
+/// Construct a schema-qualified programmatic PostgreSQL `spatter.Table<Pg, sql.Record, NoModel, NoModel>`.
+pub fn table_in_schema(schema: str, name: str) -> spatter.Table<Pg, sql.Record, spatter.NoModel, spatter.NoModel> from {} {
+    spatter.Table.with_schema<Pg, sql.Record>(schema, name)
+}
+
+/// Construct a typed PostgreSQL `spatter.Column<Pg, T>` for programmatic schemas or CTEs.
+pub fn col<T>(table: str, name: str) -> spatter.Column<Pg, T> from {} {
+    spatter.Column.new<Pg, T>(table, name)
+}

@@ -1,0 +1,134 @@
+/// SQLite table trait (`spatter.sqlite.Table`), attribute schema (`TableAttrs`), and
+/// compile-time `@derive(spatter.sqlite.Table)` hook.
+///
+/// Deriving `spatter.sqlite.Table` on a struct emits:
+/// - `{T}.Cols` with phantom-typed `spatter.Column<spatter.sqlite.Sqlite, FieldTy>` fields
+/// - `{T}.New` with required vs optional/defaulted/auto-increment fields (`impl spatter.InsertRow`)
+/// - `{T}.Patch` with `Field<T>` / `NullableField<T>` defaulting to `.Unchanged` (`impl spatter.PatchRow`)
+/// - `{T}.cols()` and `{T}.as_alias(alias)`
+/// - `{T}.table()` and `{T}.table_as(alias)` returning `spatter.Table<Sqlite, T, {T}.New, {T}.Patch>`
+/// - `{T}.pk()`, `{T}.table_name()`, `{T}.schema_name()`, `{T}.pk_column()`, `{T}.column_names()`
+/// - `{T}.create_table_sql()` and `{T}.drop_table_sql(opts)`
+/// - `{T}.to_values(row)` returning `Vec<spatter.Assignment<spatter.sqlite.Sqlite>>`
+/// - `impl spatter.sqlite.Table for {T}`, `impl spatter.TableMeta for {T}`, and `impl sql.Row for {T}`
+namespace spatter.sqlite
+
+/// Attribute keys accepted by `@spatter.sqlite.Table(...)` on struct headers and fields.
+///
+/// Header-only keys:
+/// - `name`: required SQL table identifier (e.g. `"users"`).
+/// - `strict`: enables SQLite 3.37+ `STRICT` typing (`CREATE TABLE ... STRICT`).
+/// - `without_rowid`: enables SQLite `WITHOUT ROWID` table organization.
+///
+/// Field-only keys:
+/// - `pk`: marks this field as the primary key (defaults to a field named `id`).
+/// - `column`: explicit SQL column name (defaults to the Blood field name).
+/// - `unique`: emits `UNIQUE` on this column in `create_table_sql`.
+/// - `auto_increment`: emits `INTEGER PRIMARY KEY AUTOINCREMENT` (optional on insert; requires an integer PK and `without_rowid: false`).
+/// - `col_type`: explicit SQLite column type override (e.g. `"INTEGER"`, `"TEXT"`, `"REAL"`, `"BLOB"`, `"NUMERIC"`).
+/// - `default_sql`: explicit SQL `DEFAULT <expr>` literal or function (optional on insert).
+/// - `references`: foreign key target `"table.column"`.
+/// - `on_delete`: foreign key `ON DELETE` action (`"CASCADE"`, `"RESTRICT"`, `"SET NULL"`, `"SET DEFAULT"`, `"NO ACTION"`).
+/// - `on_update`: foreign key `ON UPDATE` action.
+/// - `check`: column-level `CHECK (<expr>)` constraint.
+pub struct TableAttrs {
+    pub name: str = "",
+    pub strict: bool = false,
+    pub without_rowid: bool = false,
+    pub pk: bool = false,
+    pub column: str = "",
+    pub unique: bool = false,
+    pub auto_increment: bool = false,
+    pub col_type: str = "",
+    pub default_sql: str = "",
+    pub references: str = "",
+    pub on_delete: str = "",
+    pub on_update: str = "",
+    pub check: str = "",
+}
+
+/// Internal helper referenced by `@derive(spatter.sqlite.Table)` for `drop_table_sql`.
+pub fn spatter.sqlite.internal.derive_drop_table_sql(
+    _schema: Option<str>,
+    table: str,
+    opts: spatter.DropOptions,
+) -> str from {} {
+    let out = std.text.with_capacity(48)
+    out.push("DROP TABLE ")
+    if opts.if_exists { out.push("IF EXISTS ") }
+    out.push(spatter.quote_double(table))
+    out
+}
+
+/// SQLite table trait derived via `@derive(spatter.sqlite.Table)`.
+@deriver(
+    spatter.sqlite.derive_table,
+    attrs: spatter.sqlite.TableAttrs,
+    outputs: [
+        "default",
+        "struct {T}.Cols",
+        "struct {T}.New",
+        "struct {T}.Patch",
+        "fn {T}.cols",
+        "fn {T}.as_alias",
+        "fn {T}.table",
+        "fn {T}.table_as",
+        "fn {T}.select",
+        "fn {T}.insert",
+        "fn {T}.update",
+        "fn {T}.delete",
+        "fn {T}.pk",
+        "fn {T}.table_name",
+        "fn {T}.schema_name",
+        "fn {T}.pk_column",
+        "fn {T}.column_names",
+        "fn {T}.create_table_sql",
+        "fn {T}.drop_table_sql",
+        "fn {T}.to_values",
+        "impl spatter.TableMeta for {T}",
+        "impl sql.Row for {T}",
+        "impl spatter.InsertRow for {T}.New",
+        "impl spatter.PatchRow for {T}.Patch",
+    ],
+    uses: [
+        spatter.sqlite.Sqlite,
+        spatter.Column,
+        spatter.Table,
+        spatter.Select,
+        spatter.Insert,
+        spatter.Update,
+        spatter.Delete,
+        spatter.select,
+        spatter.insert,
+        spatter.update,
+        spatter.delete,
+        spatter.Assignment,
+        spatter.DropOptions,
+        spatter.TableMeta,
+        spatter.Field,
+        spatter.NullableField,
+        spatter.InsertCell,
+        spatter.InsertRow,
+        spatter.PatchCell,
+        spatter.PatchRow,
+        spatter.internal.derive_col,
+        spatter.internal.derive_col_alias,
+        spatter.internal.derive_table,
+        spatter.internal.derive_table_alias,
+        spatter.sqlite.internal.derive_drop_table_sql,
+        spatter.internal.assign_val,
+        spatter.internal.insert_req,
+        spatter.internal.insert_opt,
+        spatter.internal.patch_field,
+        spatter.internal.patch_nullable,
+        spatter.internal.collect_patch_cells,
+        sql.Row,
+        sql.internal.decode_at,
+        std.Option,
+        std.Vec,
+    ],
+)
+pub trait Table {
+    fn sqlite_create_table_sql() -> str from {}
+    fn sqlite_drop_table_sql(opts: spatter.DropOptions) -> str from {}
+}

@@ -1,0 +1,178 @@
+/// Compile-time `@derive(spatter.sqlite.Table)` implementation using `std.meta`.
+///
+/// Handles SQLite-specific header/field attributes (`strict`, `without_rowid`, `auto_increment`),
+/// SQLite storage affinity inference, rowid PK defaulting, and DDL rendering, delegating shared
+/// struct validation and AST emission to `src/derive_common.blood`.
+namespace spatter.sqlite
+
+priv const DIALECT_TRAIT: str = "spatter.sqlite.Table"
+
+/// Infer SQLite storage affinity (`INTEGER`, `REAL`, `TEXT`, `BLOB`) and nullability from a Blood type.
+priv fn infer_sqlite_type(s: std.meta.Schema, ty: std.meta.Ty) -> (str, bool) {
+    if ty.id >= s.types.len() { return ("TEXT", false) }
+    match s.types[ty.id] {
+        .Bool => ("INTEGER", false),
+        .Str => ("TEXT", false),
+        .Scalar { kind } => match kind {
+            .I8 | .I16 | .I32 | .I64 | .U8 | .U16 | .U32 | .U64 => ("INTEGER", false),
+            .F32 | .F64 => ("REAL", false),
+            _ => ("TEXT", false),
+        },
+        .Named { def, args } => {
+            let path = spatter.internal.def_canonical_path(s, def)
+            if path == "std.Vec" {
+                ("BLOB", false)
+            } else if path == "std.Option" {
+                match spatter.internal.single_type_arg(s, def, args) {
+                    .Some(inner) => {
+                        let (inner_ty, _) = infer_sqlite_type(s, inner)
+                        (inner_ty, true)
+                    },
+                    .None => ("TEXT", true),
+                }
+            } else {
+                ("TEXT", false)
+            }
+        },
+        _ => ("TEXT", false),
+    }
+}
+
+priv fn check_header_attrs(attrs: Vec<std.meta.AttrArg>, target_name: str) fails { std.meta.Refused } {
+    for k in ["pk", "column", "unique", "auto_increment", "col_type", "default_sql", "references", "on_delete", "on_update", "check"] {
+        if std.meta.has_attr(attrs, k)? {
+            fail spatter.internal.derive_refuse(target_name, "attribute `".concat(k).concat("` is only valid on struct fields"))
+        }
+    }
+}
+
+priv fn check_field_attrs(attrs: Vec<std.meta.AttrArg>, field_name: str) fails { std.meta.Refused } {
+    for k in ["name", "strict", "without_rowid"] {
+        if std.meta.has_attr(attrs, k)? {
+            fail spatter.internal.derive_refuse(field_name, "attribute `".concat(k).concat("` is only valid on the struct header"))
+        }
+    }
+}
+
+priv fn plan_field(
+    s: std.meta.Schema,
+    f: std.meta.Field,
+    without_rowid: bool,
+) -> spatter.internal.PlannedTableField fails { std.meta.Refused } {
+    check_field_attrs(f.attrs, f.name)?
+    let common = spatter.internal.parse_common_field_attrs(s, f, DIALECT_TRAIT, false)?
+
+    let auto_inc = std.meta.attr_bool(f.attrs, "auto_increment")?
+    let (inferred_ty, nullable) = infer_sqlite_type(s, f.ty)
+    let sql_type = if std.meta.has_attr(f.attrs, "col_type")? {
+        let ct = std.meta.attr_str(f.attrs, "col_type", "")?
+        if !spatter.internal.is_valid_col_type(ct, .Sqlite) {
+            fail spatter.internal.derive_refuse(f.name, "invalid SQLite col_type `".concat(ct).concat("`"))
+        }
+        ct
+    } else {
+        inferred_ty
+    }
+
+    if auto_inc {
+        if without_rowid {
+            fail spatter.internal.derive_refuse(f.name, "SQLite forbids `auto_increment: true` on `WITHOUT ROWID` tables")
+        }
+        if !sql_type.eq_ignore_ascii_case("INTEGER") {
+            fail spatter.internal.derive_refuse(f.name, "SQLite `auto_increment: true` requires an `INTEGER` primary key column")
+        }
+    }
+
+    let effective_pk = common.pk || auto_inc
+    let has_db_default = auto_inc || (common.default_sql is .Some(_))
+
+    spatter.internal.PlannedTableField {
+        field: f.clone(),
+        col_name: common.col_name.clone(),
+        schema_col: spatter.SchemaColumn {
+            name: common.col_name,
+            sql_type,
+            nullable,
+            primary_key: effective_pk,
+            unique: common.unique,
+            default_sql: common.default_sql,
+            generated_identity: false,
+            auto_increment: auto_inc,
+            unsigned: false,
+            on_update_sql: .None,
+            references: common.references,
+            check_sql: common.check_sql,
+        },
+        explicit_pk: effective_pk,
+        has_db_default,
+        inner_opt_ty: common.inner_opt_ty,
+    }
+}
+
+priv fn build_sqlite_table_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let (owner, fields) = spatter.internal.validate_target_struct(s, DIALECT_TRAIT)?
+
+    let hdr_attrs = std.meta.def_attrs(s, s.target)
+    check_header_attrs(hdr_attrs, owner)?
+
+    if !std.meta.has_attr(hdr_attrs, "name")? {
+        fail spatter.internal.derive_refuse(owner, "spatter.sqlite.Table requires @spatter.sqlite.Table(name: \"...\")")
+    }
+    let tname = std.meta.attr_str(hdr_attrs, "name", "")?
+    if !spatter.is_valid_ident(tname) {
+        fail spatter.internal.derive_refuse(owner, "invalid SQL table identifier `".concat(tname).concat("`"))
+    }
+
+    let strict = std.meta.attr_bool(hdr_attrs, "strict")?
+    let without_rowid = std.meta.attr_bool(hdr_attrs, "without_rowid")?
+
+    let planned: Vec<spatter.internal.PlannedTableField> = Vec.with_capacity<spatter.internal.PlannedTableField>(fields.len())
+    for i in 0..fields.len() {
+        planned.push(plan_field(s, fields[i].clone(), without_rowid)?)
+    }
+
+    let pk_idx = spatter.internal.resolve_table_pk(mut planned, owner, DIALECT_TRAIT)?
+    // In SQLite, any `INTEGER PRIMARY KEY` on a rowid table aliases `rowid` and auto-generates keys on INSERT.
+    if !without_rowid && planned[pk_idx].schema_col.sql_type.eq_ignore_ascii_case("INTEGER") {
+        planned[pk_idx].has_db_default = true
+    }
+
+    let schema_tbl = spatter.SchemaTable {
+        schema: .None,
+        name: tname.clone(),
+        columns: spatter.internal.extract_schema_cols(planned),
+        strict,
+        without_rowid,
+    }
+    let ddl_sql = try {
+        create_table_sql(schema_tbl, true)?
+    } catch {
+        _ => fail spatter.internal.derive_refuse(owner, "failed to render SQLite CREATE TABLE DDL"),
+    }
+
+    spatter.internal.emit_table_derive_plan(
+        s,
+        owner,
+        tname,
+        .None,
+        ddl_sql,
+        planned,
+        pk_idx,
+        spatter.internal.DialectDeriveSpec {
+            dialect_path: "spatter.sqlite.Sqlite",
+            drop_sql_path: "spatter.sqlite.internal.derive_drop_table_sql",
+            create_fn_name: "sqlite_create_table_sql",
+            drop_fn_name: "sqlite_drop_table_sql",
+        },
+    )?
+}
+
+/// Deriver entry point referenced by `@deriver(spatter.sqlite.derive_table, ...)` on `spatter.sqlite.Table`.
+@budget(max_steps: 500000)
+pub fn derive_table(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        build_sqlite_table_plan(s)?
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
+    }
+}

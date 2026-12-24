@@ -1,0 +1,232 @@
+/// Drizzle-style SQLite schema and column definition builders.
+///
+/// Covers SQLite's storage classes (`INTEGER`, `REAL`, `TEXT`, `BLOB`, `NUMERIC`),
+/// `INTEGER PRIMARY KEY AUTOINCREMENT`, `STRICT`, `WITHOUT ROWID`, foreign keys,
+/// and partial indexes (`CREATE INDEX ... WHERE ...`).
+namespace spatter.sqlite
+
+/// Fluent builder for a single SQLite column definition.
+@derive(Eq, Show)
+pub struct SqliteColumnBuilder {
+    priv inner: spatter.SchemaColumn,
+}
+
+/// Finish building `SqliteColumnBuilder` into a `spatter.SchemaColumn`.
+pub fn SqliteColumnBuilder.build(move b: SqliteColumnBuilder) -> spatter.SchemaColumn from {} {
+    let SqliteColumnBuilder { inner } = move b
+    inner
+}
+
+/// Mark the column as `PRIMARY KEY` (implies `NOT NULL`).
+pub fn SqliteColumnBuilder.primary_key(move b: SqliteColumnBuilder) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.primary_key = true
+    out.inner.nullable = false
+    out
+}
+
+/// Mark an `INTEGER` primary key column as `PRIMARY KEY AUTOINCREMENT`.
+pub fn SqliteColumnBuilder.auto_increment(move b: SqliteColumnBuilder) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.primary_key = true
+    out.inner.auto_increment = true
+    out.inner.nullable = false
+    out
+}
+
+/// Mark the column as `NOT NULL`.
+pub fn SqliteColumnBuilder.not_null(move b: SqliteColumnBuilder) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.nullable = false
+    out
+}
+
+/// Mark the column as nullable (default for non-PK columns).
+pub fn SqliteColumnBuilder.nullable(move b: SqliteColumnBuilder) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.nullable = true
+    out
+}
+
+/// Add a `UNIQUE` constraint to the column.
+pub fn SqliteColumnBuilder.unique(move b: SqliteColumnBuilder) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.unique = true
+    out
+}
+
+/// Attach a SQL `DEFAULT <expr>` expression (trusted DDL literal such as `0`, `'active'`, `(unixepoch())`).
+pub fn SqliteColumnBuilder.default_sql(move b: SqliteColumnBuilder, expr: str) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.default_sql = .Some(expr.clone())
+    out
+}
+
+/// Attach a `REFERENCES "ref_table" ("ref_column")` foreign key constraint.
+pub fn SqliteColumnBuilder.references(
+    move b: SqliteColumnBuilder,
+    ref_table: str,
+    ref_column: str,
+) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.references = .Some(spatter.ForeignKey {
+        ref_schema: .None,
+        ref_table: ref_table.clone(),
+        ref_column: ref_column.clone(),
+        on_delete: .None,
+        on_update: .None,
+    })
+    out
+}
+
+/// Attach a `REFERENCES` foreign key with explicit `ON DELETE` and `ON UPDATE` actions.
+pub fn SqliteColumnBuilder.references_with(
+    move b: SqliteColumnBuilder,
+    ref_table: str,
+    ref_column: str,
+    on_delete: Option<spatter.ForeignKeyAction>,
+    on_update: Option<spatter.ForeignKeyAction>,
+) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.references = .Some(spatter.ForeignKey {
+        ref_schema: .None,
+        ref_table: ref_table.clone(),
+        ref_column: ref_column.clone(),
+        on_delete,
+        on_update,
+    })
+    out
+}
+
+/// Attach a column-level `CHECK (<expr>)` constraint.
+pub fn SqliteColumnBuilder.check(move b: SqliteColumnBuilder, expr_sql: str) -> SqliteColumnBuilder from {} {
+    let out = move b
+    out.inner.check_sql = .Some(expr_sql.clone())
+    out
+}
+
+priv fn make_col_builder(name: str, sql_type: str) -> SqliteColumnBuilder from {} {
+    SqliteColumnBuilder {
+        inner: spatter.SchemaColumn {
+            name: name.clone(),
+            sql_type: sql_type.clone(),
+            nullable: true,
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Drizzle-style SQLite column type constructors
+// ---------------------------------------------------------------------------
+
+pub fn integer(name: str) -> SqliteColumnBuilder from {} { make_col_builder(name, "INTEGER") }
+pub fn real(name: str) -> SqliteColumnBuilder from {} { make_col_builder(name, "REAL") }
+pub fn text(name: str) -> SqliteColumnBuilder from {} { make_col_builder(name, "TEXT") }
+pub fn blob(name: str) -> SqliteColumnBuilder from {} { make_col_builder(name, "BLOB") }
+pub fn numeric(name: str) -> SqliteColumnBuilder from {} { make_col_builder(name, "NUMERIC") }
+
+/// SQLite boolean stored as `INTEGER` (`0`/`1`), matching Drizzle's `integer({ mode: 'boolean' })`.
+pub fn boolean(name: str) -> SqliteColumnBuilder from {} { make_col_builder(name, "INTEGER") }
+
+// ---------------------------------------------------------------------------
+// Table & index builders
+// ---------------------------------------------------------------------------
+
+/// Build a `spatter.SchemaTable` for SQLite from a list of `SqliteColumnBuilder`s.
+pub fn sqlite_table(name: str, move cols: Vec<SqliteColumnBuilder>) -> spatter.SchemaTable from {} {
+    let built: Vec<spatter.SchemaColumn> = Vec.with_capacity<spatter.SchemaColumn>(cols.len())
+    for c in move cols {
+        built.push(c.build())
+    }
+    spatter.SchemaTable {
+        schema: .None,
+        name: name.clone(),
+        columns: move built,
+    }
+}
+
+/// Enable SQLite 3.37+ `STRICT` typing on `tbl`.
+pub fn with_strict(move tbl: spatter.SchemaTable) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.strict = true
+    out
+}
+
+/// Enable SQLite `WITHOUT ROWID` table organization on `tbl`.
+pub fn with_without_rowid(move tbl: spatter.SchemaTable) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.without_rowid = true
+    out
+}
+
+/// Attach a composite `PRIMARY KEY` to `tbl`.
+pub fn with_primary_key(move tbl: spatter.SchemaTable, cols: [str]) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.primary_key_cols = []
+    for i in 0..cols.len() {
+        out.primary_key_cols.push(cols[i].clone())
+    }
+    out
+}
+
+/// Attach a multi-column `UNIQUE` constraint to `tbl`.
+pub fn with_unique(move tbl: spatter.SchemaTable, name: Option<str>, cols: [str]) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    let list: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0..cols.len() {
+        list.push(cols[i].clone())
+    }
+    out.unique_constraints.push(spatter.UniqueConstraint {
+        name: name.clone(),
+        columns: move list,
+    })
+    out
+}
+
+/// Attach a table-level `CHECK (<expr>)` constraint to `tbl`.
+pub fn with_check(move tbl: spatter.SchemaTable, name: Option<str>, expr_sql: str) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.check_constraints.push(spatter.CheckConstraint {
+        name: name.clone(),
+        expr_sql: expr_sql.clone(),
+    })
+    out
+}
+
+/// Attach a secondary index definition to `tbl`.
+pub fn with_index(move tbl: spatter.SchemaTable, idx: spatter.IndexDef) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.indexes.push(idx.clone())
+    out
+}
+
+/// Construct a standard SQLite `IndexDef`.
+pub fn index(name: str, table: str, cols: [str]) -> spatter.IndexDef from {} {
+    let list: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0..cols.len() {
+        list.push(cols[i].clone())
+    }
+    spatter.IndexDef {
+        name: name.clone(),
+        schema: .None,
+        table: table.clone(),
+        columns: move list,
+        unique: false,
+        method: .None,
+        where_sql: .None,
+    }
+}
+
+/// Construct a `UNIQUE` SQLite `IndexDef`.
+pub fn unique_index(name: str, table: str, cols: [str]) -> spatter.IndexDef from {} {
+    let out = index(name, table, cols)
+    out.unique = true
+    out
+}
+
+/// Construct a partial SQLite `IndexDef` (`CREATE INDEX ... WHERE <where_sql>`).
+pub fn partial_index(name: str, table: str, cols: [str], where_sql: str) -> spatter.IndexDef from {} {
+    let out = index(name, table, cols)
+    out.where_sql = .Some(where_sql.clone())
+    out
+}

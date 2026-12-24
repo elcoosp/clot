@@ -1,0 +1,22 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  blood:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Check
+        run: blood check
+      - name: Lint
+        run: blood lint pkg/clot pkg/clot.cli pkg/clot.test
+      - name: Test
+        run: blood test pkg/clot pkg/clot.cli pkg/clot.test

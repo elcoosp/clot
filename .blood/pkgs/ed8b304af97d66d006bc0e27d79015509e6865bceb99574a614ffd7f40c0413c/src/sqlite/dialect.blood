@@ -1,0 +1,65 @@
+/// SQLite dialect marker, capability trait implementations, and programmatic
+/// SQLite table/column constructors (`namespace spatter.sqlite`).
+///
+/// Targets SQLite 3.35+ (matching Blood's built-in `sql.sqlite` / `bsqlite` driver), supporting:
+/// - double-quoted identifiers (`"users"`), `?` positional placeholders, and `DEFAULT VALUES`
+/// - `RETURNING` on `INSERT`, `UPDATE`, and `DELETE` (`SupportsReturning`)
+/// - `ON CONFLICT (...) DO NOTHING / DO UPDATE` (`SupportsOnConflict`)
+/// - `INSERT OR IGNORE INTO` and `INSERT OR REPLACE INTO` (`SupportsInsertOrConflict`)
+/// - `ORDER BY ... NULLS FIRST / NULLS LAST` (`SupportsNullsOrder`)
+/// - `UPDATE ... FROM ...` (`SupportsUpdateFrom`)
+///
+/// Compile-time capability gating rejects unsupported clauses (`ILIKE`, `DISTINCT ON`,
+/// `FOR UPDATE`/`FOR SHARE`, `ON DUPLICATE KEY UPDATE`, `JSONB`, POSIX regex `~`), and
+/// `supports_set_default() == false` rejects invalid SQLite `SET col = DEFAULT` / `VALUES (..., DEFAULT)`.
+namespace spatter.sqlite
+
+/// Zero-sized SQLite dialect marker type.
+///
+/// Parameterizes `spatter.Table<Sqlite, T, N, P>`, `spatter.Column<Sqlite, T>`,
+/// `spatter.Expr<Sqlite, T>`, `spatter.Select<Sqlite, T>`, `spatter.Insert<Sqlite, T, N>`,
+/// `spatter.Update<Sqlite, T, P>`, and `spatter.Delete<Sqlite, T>`.
+@derive(Copy, Eq, Show)
+pub struct Sqlite {}
+
+impl spatter.Dialect for Sqlite {
+    fn sql_dialect() -> sql.Dialect { sql.Dialect.Sqlite }
+    fn dialect_name() -> str { "sqlite" }
+    fn quote_ident(name: str) -> str { spatter.quote_double(name) }
+    fn placeholder(_index: u64) -> str { "?" }
+    fn supports_set_default() -> bool { false }
+    fn supports_default_values() -> bool { true }
+    fn default_values_sql() -> str { " DEFAULT VALUES" }
+    fn max_bind_params() -> u64 { 32_766 }
+}
+
+impl spatter.SupportsReturning for Sqlite {
+    fn returning_supported() -> bool { true }
+}
+
+impl spatter.SupportsOnConflict for Sqlite {
+    fn on_conflict_supported() -> bool { true }
+}
+
+impl spatter.SupportsInsertOrConflict for Sqlite {
+    fn insert_or_conflict_supported() -> bool { true }
+}
+
+impl spatter.SupportsNullsOrder for Sqlite {
+    fn nulls_order_supported() -> bool { true }
+}
+
+impl spatter.SupportsUpdateFrom for Sqlite {
+    fn update_from_supported() -> bool { true }
+}
+
+/// Construct a programmatic SQLite `spatter.Table<Sqlite, sql.Record, NoModel, NoModel>`
+/// (for CTEs or ad-hoc tables).
+pub fn table(name: str) -> spatter.Table<Sqlite, sql.Record, spatter.NoModel, spatter.NoModel> from {} {
+    spatter.Table.new<Sqlite, sql.Record>(name)
+}
+
+/// Construct a typed SQLite `spatter.Column<Sqlite, T>` for programmatic schemas or CTEs.
+pub fn col<T>(table: str, name: str) -> spatter.Column<Sqlite, T> from {} {
+    spatter.Column.new<Sqlite, T>(table, name)
+}

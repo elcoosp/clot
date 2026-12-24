@@ -1,0 +1,2 @@
+/// `@derive(clot.Entity)` — deriver compile-time (à implémenter — WP-1.1).
+namespace clot

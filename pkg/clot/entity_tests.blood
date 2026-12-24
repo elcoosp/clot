@@ -1,0 +1,7 @@
+namespace clot
+
+test "now_ms is deterministic under Clock.Fixed" {
+    provide { std.sys.Clock.Fixed } {
+        assert now_ms() == 0i64
+    }
+}

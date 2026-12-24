@@ -1,0 +1,61 @@
+---
+title: Typed Projections
+description: Build compile-time checked custom SELECT DTOs with @derive(spatter.Projection).
+---
+
+When a query returns a subset of columns, joined fields, or aggregates, annotate a DTO struct with `@derive(spatter.Projection)`.
+
+```blood
+@derive(spatter.Projection, Eq, Show)
+pub struct PostSummary {
+    pub slug: str,
+    @spatter.Projection(column: "tag_count")
+    pub tags: i64,
+    pub total_views: i64,
+}
+```
+
+## Selecting into a projection
+
+Call `{Dto}.select(.{ ... }).from(Table.table())` (or `spatter.select_from(Table.table(), {Dto}.select(.{ ... }))`), lifting each column or expression with `.pick()`:
+
+```blood
+let p = Post.cols()
+let t = PostTag.cols()
+let cnt = t.id.count()
+
+let summaries: Vec<PostSummary> = PostSummary.select(.{
+    slug: p.slug.pick(),
+    tags: cnt.pick(),
+    total_views: p.views.pick(),
+})
+    .from(Post.table())
+    .inner_join(PostTag.table(), t.post_id.eq_col(p.id))
+    .filter(p.published.eq(true))
+    .group_by([p.slug.select(), p.views.select()])
+    .having(cnt.gte(1))
+    .order(cnt.desc())
+    .all()?
+```
+
+What `@derive(spatter.Projection)` handles automatically:
+
+- **Completeness:** every field in `PostSummary` is required inside `.{ ... }`.
+- **Type checking:** passing a `Column<D, i64>` into a `str` field fails at compile time.
+- **Automatic aliasing:** each expression is rendered with `AS "<col>"` matching the struct field name (or `@spatter.Projection(column: "...")`).
+- **Row decoding:** emits `impl sql.Row for PostSummary` automatically, so `.all()?`, `.one()?`, `.opt()?`, and `.first()?` decode directly into `PostSummary`.
+- **Dialect agnostic:** one `@derive(spatter.Projection)` struct works across PostgreSQL, MySQL, and SQLite. Mixing columns from a different dialect fails cleanly with `sql.Error.Usage`.
+
+## Ad-hoc `select_cols`
+
+If you already have a `@derive(sql.Row)` struct and prefer manual projections, use `spatter.select_cols(...)` with `.all_as()`, `.one_as()`, `.opt_as()`, or `.first_as()`:
+
+```blood
+let row: Option<PostSummary> = spatter.select_cols(
+    Post.table(),
+    [p.slug.select(), t.id.count().select_as("tag_count"), p.views.select_as("total_views")],
+)
+    .inner_join(PostTag.table(), t.post_id.eq_col(p.id))
+    .group_by([p.slug.select(), p.views.select()])
+    .first_as()?
+```

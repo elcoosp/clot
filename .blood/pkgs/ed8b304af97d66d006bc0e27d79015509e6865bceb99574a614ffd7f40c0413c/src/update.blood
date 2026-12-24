@@ -1,0 +1,279 @@
+/// Fluent, dialect-parameterized `UPDATE` query builder (`Update<D, T, P>`).
+///
+/// Supports Drizzle-style inferred struct-literal updates via `.set(.{ views: .Set(10), bio: .Clear })`
+/// (with compile-time nullability enforcement), plus `.set_col(...)` and `.set_expr(...)` for SQL
+/// expressions (`views = views + 1`) and programmatic tables. Rejects empty `SET` lists, duplicate
+/// `SET` columns, and unbounded `UPDATE` statements lacking a `WHERE` clause unless
+/// `.allow_unbounded()` is called explicitly.
+namespace spatter
+
+/// Fluent, compile-time typed `UPDATE` builder targeting table `T` (patch model `P`) on dialect `D`.
+@derive(Eq, Show)
+pub struct Update<D, T, P> {
+    priv table: TableRef<D>,
+    priv table_cols: Vec<str>,
+    priv sets: Vec<Assignment<D>>,
+    priv from_tables: Vec<TableRef<D>>,
+    priv wheres: Vec<SqlFragment>,
+    priv unbounded: bool,
+    priv has_default: bool,
+    priv returning: ReturningClause<D>,
+    priv err: Option<sql.Error>,
+}
+
+/// Start an `UPDATE` targeting `table` (e.g. `spatter.update(User.table()).set(.{ views: .Set(10) })`).
+pub fn update<D, T, N, P>(table: Table<D, T, N, P>) -> Update<D, T, P> from {} {
+    Update {
+        table: table.to_ref(),
+        table_cols: table.columns.clone(),
+        sets: [],
+        from_tables: [],
+        wheres: [],
+        unbounded: false,
+        has_default: false,
+        returning: .None,
+        err: .None,
+    }
+}
+
+priv fn push_update_assignment<D, T, P>(mut u: Update<D, T, P>, move a: Assignment<D>) from {} {
+    if assignment_err(a) is .Some(e) {
+        if u.err is .None { u.err = .Some(e) }
+        return
+    }
+    for i in 0..u.sets.len() {
+        if u.sets[i].col == a.col {
+            if u.err is .None { u.err = .Some(sql.Error.Usage) }
+            return
+        }
+    }
+    if a.value is .Default {
+        u.has_default = true
+    }
+    u.sets.push(move a)
+}
+
+/// Apply a typed struct-literal patch matching the table's patch model `P`
+/// (e.g. `.set(.{ views: .Set(10), bio: .Clear })`).
+///
+/// Omitted fields default to `.Unchanged` and are left out of `SET`. Can be combined with
+/// `.set_expr(...)` in the same query (for example `.set(.{ bio: .Clear }).set_expr(u.views, spatter.add_i64(u.views, 1))`).
+pub fn Update.set<D, T, P: PatchRow>(move u: Update<D, T, P>, patch: P) -> Update<D, T, P> from {} {
+    let out = move u
+    let cells = PatchRow.to_patch_cells(patch)
+    for i in 0..cells.len() {
+        let cell = cells[i].clone()
+        push_update_assignment(mut out, make_assignment<D>(cell.col, move cell.value, cell.err))
+    }
+    out
+}
+
+/// Set a single column `col = $val` (compile-time checked: `val` must match `col`'s Blood type `V`).
+pub fn Update.set_col<D, T, P, V: sql.ToVal>(move u: Update<D, T, P>, col: Column<D, V>, val: V) -> Update<D, T, P> from {} {
+    let out = move u
+    push_update_assignment(mut out, spatter.set(col, val))
+    out
+}
+
+/// Set `col = <expr>` (compile-time checked: `expr` must match `col`'s Blood type `V`).
+pub fn Update.set_expr<D, T, P, V>(move u: Update<D, T, P>, col: Column<D, V>, expr: Expr<D, V>) -> Update<D, T, P> from {} {
+    let out = move u
+    push_update_assignment(mut out, spatter.set_expr(col, expr))
+    out
+}
+
+/// Set a nullable column `Column<D, Option<V>>` to SQL `NULL`.
+pub fn Update.set_null<D, T, P, V>(move u: Update<D, T, P>, col: Column<D, Option<V>>) -> Update<D, T, P> from {} {
+    let out = move u
+    push_update_assignment(mut out, spatter.set_null(col))
+    out
+}
+
+/// Set `col = DEFAULT` (fails with `sql.Error.Usage` on dialects where `supports_set_default()` is false).
+pub fn Update.set_default<D, T, P, V>(move u: Update<D, T, P>, col: Column<D, V>) -> Update<D, T, P> from {} {
+    let out = move u
+    push_update_assignment(mut out, spatter.set_default(col))
+    out
+}
+
+/// Append a batch of explicit `Assignment<D>` entries.
+pub fn Update.set_all<D, T, P>(move u: Update<D, T, P>, items: [Assignment<D>]) -> Update<D, T, P> from {} {
+    let out = move u
+    for i in 0..items.len() {
+        push_update_assignment(mut out, items[i].clone())
+    }
+    out
+}
+
+/// Append a `FROM <table>` source table (compile-time gated to `D: SupportsUpdateFrom`).
+pub fn Update.from<D: SupportsUpdateFrom, T, P, F, FN, FP>(
+    move u: Update<D, T, P>,
+    table: Table<D, F, FN, FP>,
+) -> Update<D, T, P> from {} {
+    let out = move u
+    out.from_tables.push(table.to_ref())
+    out
+}
+
+/// Add a typed boolean predicate to `WHERE` (multiple calls compose with `AND`).
+pub fn Update.filter<D, T, P>(move u: Update<D, T, P>, cond: Expr<D, bool>) -> Update<D, T, P> from {} {
+    let out = move u
+    out.wheres.push(expr_frag(cond))
+    out
+}
+
+/// Add an optional boolean predicate to `WHERE` (no-op when `.None`).
+pub fn Update.filter_opt<D, T, P>(move u: Update<D, T, P>, cond: Option<Expr<D, bool>>) -> Update<D, T, P> from {} {
+    let out = move u
+    if cond is .Some(c) {
+        out.wheres.push(expr_frag(c))
+    }
+    out
+}
+
+/// Explicitly permit an `UPDATE` with no `WHERE` clause (updating every row in the table).
+pub fn Update.allow_unbounded<D, T, P>(move u: Update<D, T, P>) -> Update<D, T, P> from {} {
+    let out = move u
+    out.unbounded = true
+    out
+}
+
+/// Append `RETURNING` for all columns of `T` (compile-time gated to `D: SupportsReturning`).
+/// Table-qualifies columns when `FROM` tables are present so shared column names (such as `id`)
+/// are unambiguous in PostgreSQL and SQLite.
+pub fn Update.returning_all<D: SupportsReturning, T, P>(move u: Update<D, T, P>) -> Update<D, T, P> from {} {
+    let out = move u
+    if out.table_cols.is_empty() {
+        out.returning = .All
+    } else {
+        let qualify = !out.from_tables.is_empty()
+        let q = out.table.qualifier()
+        let items: Vec<SelectItem<D>> = Vec.with_capacity<SelectItem<D>>(out.table_cols.len())
+        for i in 0..out.table_cols.len() {
+            let frag = SqlFragment.empty()
+            if qualify {
+                frag.push_qualified_ident(q, out.table_cols[i])
+            } else {
+                frag.push_ident(out.table_cols[i])
+            }
+            items.push(SelectItem { frag: move frag, alias: .None })
+        }
+        out.returning = .Cols(move items)
+    }
+    out
+}
+
+/// Append `RETURNING <cols...>` (compile-time gated to `D: SupportsReturning`).
+pub fn Update.returning_cols<D: SupportsReturning, T, P>(
+    move u: Update<D, T, P>,
+    cols: [SelectItem<D>],
+) -> Update<D, T, P> from {} {
+    let out = move u
+    if cols.len() == 0 {
+        if out.err is .None { out.err = .Some(sql.Error.Usage) }
+        return out
+    }
+    let items: Vec<SelectItem<D>> = Vec.with_capacity<SelectItem<D>>(cols.len())
+    for i in 0..cols.len() {
+        items.push(cols[i].clone())
+    }
+    out.returning = .Cols(move items)
+    out
+}
+
+/// Assemble `u` into a dialect-neutral `SqlFragment`.
+pub fn Update.to_fragment<D, T, P>(u: Update<D, T, P>) -> SqlFragment from {} {
+    if u.err is .Some(e) {
+        return SqlFragment.error(e)
+    }
+    if u.sets.is_empty() {
+        return SqlFragment.error(sql.Error.Usage)
+    }
+    if u.wheres.is_empty() && !u.unbounded {
+        return SqlFragment.error(sql.Error.Usage)
+    }
+    let f = SqlFragment.lit("UPDATE ")
+    u.table.write_to(mut f)
+    f.push_lit(" SET ")
+    for i in 0..u.sets.len() {
+        if i > 0 { f.push_lit(", ") }
+        f.push_ident(u.sets[i].col)
+        f.push_lit(" = ")
+        write_assign_value(u.sets[i].value, mut f)
+    }
+    if !u.from_tables.is_empty() {
+        f.push_lit(" FROM ")
+        for i in 0..u.from_tables.len() {
+            if i > 0 { f.push_lit(", ") }
+            u.from_tables[i].write_to(mut f)
+        }
+    }
+    if !u.wheres.is_empty() {
+        f.push_lit(" WHERE ")
+        for i in 0..u.wheres.len() {
+            if i > 0 { f.push_lit(" AND ") }
+            if u.wheres.len() > 1 {
+                f.push_lit("(")
+                f.push_fragment(u.wheres[i])
+                f.push_lit(")")
+            } else {
+                f.push_fragment(u.wheres[i])
+            }
+        }
+    }
+    write_returning(u.returning, mut f)
+    f
+}
+
+/// Render `u` to dialect-native SQL and bound parameters.
+pub fn Update.to_sql<D: Dialect, T, P>(u: Update<D, T, P>) -> BuiltQuery from {} fails { sql.Error } {
+    if u.has_default && !D.supports_set_default() {
+        fail sql.Error.Usage
+    }
+    let frag = u.to_fragment()
+    let w = SqlWriter.new()
+    w.fragment<D>(frag)?
+    w.finish<D>()
+}
+
+/// Convert `u` into a Blood `sql.Query`.
+pub fn Update.to_query<D, T, P>(u: Update<D, T, P>) -> sql.Query from {} {
+    u.to_fragment().to_query()
+}
+
+/// Execute `u` and return the affected row count.
+pub fn Update.exec<D: Dialect, T, P>(u: Update<D, T, P>) -> i64 needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let built = u.to_sql()?
+    sql.exec(built.sql, built.params.view_of())?
+}
+
+/// Execute `u` with `RETURNING` and decode the single returned row into `T`.
+pub fn Update.returning_one<D: Dialect + SupportsReturning, T: sql.Row, P>(
+    u: Update<D, T, P>,
+) -> T needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let q = if u.returning is .None { u.clone().returning_all() } else { u.clone() }
+    let built = q.to_sql()?
+    sql.returning_one<T>(built.sql, built.params.view_of())?
+}
+
+/// Execute `u` with `RETURNING` and decode at most one returned row into `Option<T>`.
+pub fn Update.returning_opt<D: Dialect + SupportsReturning, T: sql.Row, P>(
+    u: Update<D, T, P>,
+) -> Option<T> needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let q = if u.returning is .None { u.clone().returning_all() } else { u.clone() }
+    let built = q.to_sql()?
+    sql.returning_opt<T>(built.sql, built.params.view_of())?
+}
+
+/// Execute `u` with `RETURNING` and decode every returned row into `Vec<T>`.
+pub fn Update.returning_rows<D: Dialect + SupportsReturning, T: sql.Row, P>(
+    u: Update<D, T, P>,
+) -> Vec<T> needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let q = if u.returning is .None { u.clone().returning_all() } else { u.clone() }
+    let built = q.to_sql()?
+    sql.returning_all<T>(built.sql, built.params.view_of())?
+}

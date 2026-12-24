@@ -1,0 +1,54 @@
+---
+title: PostgreSQL
+description: PostgreSQL dialect (spatter.pg) schema attributes, operators, and DDL.
+---
+
+The `spatter.pg` module provides the `spatter.pg.Pg` dialect marker, `@derive(spatter.pg.Table)`, and PostgreSQL column/index DDL helpers.
+
+- **Quoting:** double quotes (`"app"."users"`)
+- **Placeholders:** positional `$1, $2, ...` (with automatic rebasing across subqueries, CTEs, and raw `sql"..."` fragments)
+- **Parameter limit:** 65,535 bind parameters per statement
+
+## Connecting
+
+Pair `spatter.pg` with Blood's `sql.pg` driver (`blood pkg add sql.pg --caps Clock,Fs,Net,Random`):
+
+```blood
+let pool = sql.pg.Pool.open_url("postgres://postgres:secret@127.0.0.1:5432/app")?
+defer pool.close()
+
+provide { sql.pg.Pooled(pool) } {
+    let users = User.select().all()?
+}
+```
+
+See [Connecting to a Database](/getting-started/connecting/) for custom `PoolConfig` sizing, PgBouncer settings, and migrations.
+
+## Table definition
+
+```blood
+@derive(spatter.pg.Table, Eq, Show)
+@spatter.pg.Table(name: "users", schema: "app")
+pub struct User {
+    @spatter.pg.Table(pk: true, serial: true)
+    pub id: i64,
+    @spatter.pg.Table(unique: true, col_type: "varchar(255)")
+    pub email: str,
+    pub bio: Option<str>,
+    @spatter.pg.Table(col_type: "jsonb", default_sql: "'{}'::jsonb")
+    pub meta: str,
+    @spatter.pg.Table(default_sql: "0")
+    pub views: i64,
+}
+```
+
+## PostgreSQL-specific features
+
+- **Schemas:** `@spatter.pg.Table(schema: "app")` qualifies table references (`"app"."users"`) and `DROP TABLE ... CASCADE`.
+- **Serial & Identity:** `serial: true` (`SMALLSERIAL`/`SERIAL`/`BIGSERIAL`) or `identity: true` (`GENERATED ALWAYS AS IDENTITY`).
+- **Case-insensitive search:** `u.email.ilike("%@acme.com")` and `.not_ilike(...)`.
+- **`DISTINCT ON`:** `.distinct_on([u.email.select()])`.
+- **JSONB & regex:** `.jsonb_contains(...)`, `.jsonb_has_key(...)`, `.jsonb_field_text(...)`, `.regex_match(...)`, `.regex_imatch(...)`.
+- **Row locking:** `.for_update()`, `.for_update_nowait()`, `.for_update_skip_locked()`, `.for_share()`.
+- **Upserts & `RETURNING`:** `.on_conflict_do_nothing(...)`, `.on_conflict_do_update(...)`, `.returning_one()`, `.returning_opt()`, `.returning_rows()`.
+- **Programmatic indexes:** `spatter.pg.btree_index`, `spatter.pg.gin_index`, `spatter.pg.partial_index`, `spatter.pg.unique_index`.

@@ -1,0 +1,169 @@
+/// Fluent, dialect-parameterized `DELETE` query builder (`Delete<D, T>`).
+///
+/// Rejects unbounded `DELETE` statements lacking a `WHERE` clause unless
+/// `.allow_unbounded()` is called explicitly. Supports `RETURNING` on dialects implementing
+/// `SupportsReturning`.
+namespace spatter
+
+/// Fluent, compile-time typed `DELETE` builder targeting table `T` on dialect `D`.
+@derive(Eq, Show)
+pub struct Delete<D, T> {
+    priv table: TableRef<D>,
+    priv table_cols: Vec<str>,
+    priv wheres: Vec<SqlFragment>,
+    priv unbounded: bool,
+    priv returning: ReturningClause<D>,
+    priv err: Option<sql.Error>,
+}
+
+/// Start a `DELETE FROM` targeting `table` (e.g. `spatter.delete(User.table())`).
+pub fn delete<D, T, N, P>(table: Table<D, T, N, P>) -> Delete<D, T> from {} {
+    Delete {
+        table: table.to_ref(),
+        table_cols: table.columns.clone(),
+        wheres: [],
+        unbounded: false,
+        returning: .None,
+        err: .None,
+    }
+}
+
+/// Add a typed boolean predicate to `WHERE` (multiple calls compose with `AND`).
+pub fn Delete.filter<D, T>(move d: Delete<D, T>, cond: Expr<D, bool>) -> Delete<D, T> from {} {
+    let out = move d
+    out.wheres.push(expr_frag(cond))
+    out
+}
+
+/// Add an optional boolean predicate to `WHERE` (no-op when `.None`).
+pub fn Delete.filter_opt<D, T>(move d: Delete<D, T>, cond: Option<Expr<D, bool>>) -> Delete<D, T> from {} {
+    let out = move d
+    if cond is .Some(c) {
+        out.wheres.push(expr_frag(c))
+    }
+    out
+}
+
+/// Explicitly permit a `DELETE` with no `WHERE` clause (deleting every row in the table).
+pub fn Delete.allow_unbounded<D, T>(move d: Delete<D, T>) -> Delete<D, T> from {} {
+    let out = move d
+    out.unbounded = true
+    out
+}
+
+/// Append `RETURNING` for all columns of `T` (compile-time gated to `D: SupportsReturning`).
+pub fn Delete.returning_all<D: SupportsReturning, T>(move d: Delete<D, T>) -> Delete<D, T> from {} {
+    let out = move d
+    if out.table_cols.is_empty() {
+        out.returning = .All
+    } else {
+        let items: Vec<SelectItem<D>> = Vec.with_capacity<SelectItem<D>>(out.table_cols.len())
+        for i in 0..out.table_cols.len() {
+            items.push(SelectItem { frag: SqlFragment.ident(out.table_cols[i]), alias: .None })
+        }
+        out.returning = .Cols(move items)
+    }
+    out
+}
+
+/// Append `RETURNING <cols...>` (compile-time gated to `D: SupportsReturning`).
+pub fn Delete.returning_cols<D: SupportsReturning, T>(move d: Delete<D, T>, cols: [SelectItem<D>]) -> Delete<D, T> from {} {
+    let out = move d
+    if cols.len() == 0 {
+        if out.err is .None { out.err = .Some(sql.Error.Usage) }
+        return out
+    }
+    let items: Vec<SelectItem<D>> = Vec.with_capacity<SelectItem<D>>(cols.len())
+    for i in 0..cols.len() {
+        items.push(cols[i].clone())
+    }
+    out.returning = .Cols(move items)
+    out
+}
+
+/// Assemble `d` into a dialect-neutral `SqlFragment`.
+pub fn Delete.to_fragment<D, T>(d: Delete<D, T>) -> SqlFragment from {} {
+    if d.err is .Some(e) {
+        return SqlFragment.error(e)
+    }
+    if d.wheres.is_empty() && !d.unbounded {
+        return SqlFragment.error(sql.Error.Usage)
+    }
+    let f = SqlFragment.lit("DELETE FROM ")
+    d.table.write_to(mut f)
+    if !d.wheres.is_empty() {
+        f.push_lit(" WHERE ")
+        for i in 0..d.wheres.len() {
+            if i > 0 { f.push_lit(" AND ") }
+            if d.wheres.len() > 1 {
+                f.push_lit("(")
+                f.push_fragment(d.wheres[i])
+                f.push_lit(")")
+            } else {
+                f.push_fragment(d.wheres[i])
+            }
+        }
+    }
+    write_returning(d.returning, mut f)
+    f
+}
+
+/// Render `d` to dialect-native SQL and bound parameters.
+pub fn Delete.to_sql<D: Dialect, T>(d: Delete<D, T>) -> BuiltQuery from {} fails { sql.Error } {
+    let frag = d.to_fragment()
+    let w = SqlWriter.new()
+    w.fragment<D>(frag)?
+    w.finish<D>()
+}
+
+/// Convert `d` into a Blood `sql.Query`.
+pub fn Delete.to_query<D, T>(d: Delete<D, T>) -> sql.Query from {} {
+    d.to_fragment().to_query()
+}
+
+/// Execute `d` and return the affected row count.
+pub fn Delete.exec<D: Dialect, T>(d: Delete<D, T>) -> i64 needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let built = d.to_sql()?
+    sql.exec(built.sql, built.params.view_of())?
+}
+
+/// Execute `d` with `RETURNING` and decode the single returned row into `T`.
+pub fn Delete.returning_one<D: Dialect + SupportsReturning, T: sql.Row>(
+    d: Delete<D, T>,
+) -> T needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let q = if d.returning is .None { d.clone().returning_all() } else { d.clone() }
+    let built = q.to_sql()?
+    sql.returning_one<T>(built.sql, built.params.view_of())?
+}
+
+/// Execute `d` with `RETURNING` and decode at most one returned row into `Option<T>`.
+pub fn Delete.returning_opt<D: Dialect + SupportsReturning, T: sql.Row>(
+    d: Delete<D, T>,
+) -> Option<T> needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let q = if d.returning is .None { d.clone().returning_all() } else { d.clone() }
+    let built = q.to_sql()?
+    sql.returning_opt<T>(built.sql, built.params.view_of())?
+}
+
+/// Execute `d` with `RETURNING` and decode every returned row into `Vec<T>`.
+pub fn Delete.returning_rows<D: Dialect + SupportsReturning, T: sql.Row>(
+    d: Delete<D, T>,
+) -> Vec<T> needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let q = if d.returning is .None { d.clone().returning_all() } else { d.clone() }
+    let built = q.to_sql()?
+    sql.returning_all<T>(built.sql, built.params.view_of())?
+}
+
+/// Execute `d` with custom `RETURNING` columns decoded into a projection type `R`.
+pub fn Delete.returning_rows_as<D: Dialect + SupportsReturning, T, R: sql.Row>(
+    d: Delete<D, T>,
+) -> Vec<R> needs { sql.Db } fails { sql.Error } {
+    check_db_dialect<D>()?
+    let q = if d.returning is .None { d.clone().returning_all() } else { d.clone() }
+    let built = q.to_sql()?
+    sql.returning_all<R>(built.sql, built.params.view_of())?
+}

@@ -1,0 +1,185 @@
+/// Compile-time `@derive(spatter.pg.Table)` implementation using `std.meta`.
+///
+/// Handles PostgreSQL-specific header/field attributes, type inference (`SERIAL` / `BIGSERIAL` /
+/// `IDENTITY` / `BYTEA`), and DDL rendering, delegating shared struct validation and AST emission
+/// to `src/derive_common.blood`.
+namespace spatter.pg
+
+priv const DIALECT_TRAIT: str = "spatter.pg.Table"
+
+priv fn infer_pg_type(s: std.meta.Schema, ty: std.meta.Ty, serial: bool) -> (str, bool) {
+    if ty.id >= s.types.len() { return ("TEXT", false) }
+    match s.types[ty.id] {
+        .Bool => ("BOOLEAN", false),
+        .Str => ("TEXT", false),
+        .Scalar { kind } => {
+            let sql_ty = match kind {
+                .I8 | .I16 | .U8 => if serial { "SMALLSERIAL" } else { "SMALLINT" },
+                .I32 | .U16 => if serial { "SERIAL" } else { "INTEGER" },
+                .I64 | .U32 | .U64 => if serial { "BIGSERIAL" } else { "BIGINT" },
+                .F32 => "REAL",
+                .F64 => "DOUBLE PRECISION",
+                _ => "TEXT",
+            }
+            (sql_ty, false)
+        },
+        .Named { def, args } => {
+            let path = spatter.internal.def_canonical_path(s, def)
+            if path == "std.Vec" {
+                ("BYTEA", false)
+            } else if path == "std.Option" {
+                match spatter.internal.single_type_arg(s, def, args) {
+                    .Some(inner) => {
+                        let (inner_ty, _) = infer_pg_type(s, inner, serial)
+                        (inner_ty, true)
+                    },
+                    .None => ("TEXT", true),
+                }
+            } else {
+                ("TEXT", false)
+            }
+        },
+        _ => ("TEXT", false),
+    }
+}
+
+priv struct HeaderMeta {
+    priv table_name: str,
+    priv schema_name: Option<str>,
+}
+
+priv fn parse_header_meta(s: std.meta.Schema) -> HeaderMeta fails { std.meta.Refused } {
+    let attrs = std.meta.def_attrs(s, s.target)
+    for i in 0..attrs.len() {
+        let .Some(a) = attrs.get_view(i) else { continue }
+        if a.key != "name" && a.key != "schema" {
+            fail spatter.internal.derive_refuse("", "only `name` and `schema` are supported on @spatter.pg.Table struct header")
+        }
+    }
+    if !std.meta.has_attr(attrs, "name")? {
+        fail spatter.internal.derive_refuse("", "@derive(spatter.pg.Table) requires @spatter.pg.Table(name: \"...\") on the struct header")
+    }
+    let table_name = std.meta.attr_str(attrs, "name", "")?
+    if !spatter.is_valid_ident(table_name) {
+        fail spatter.internal.derive_refuse("", "invalid @spatter.pg.Table table name `".concat(table_name).concat("`"))
+    }
+    let schema_name: Option<str> = if std.meta.has_attr(attrs, "schema")? {
+        let sch = std.meta.attr_str(attrs, "schema", "")?
+        if !spatter.is_valid_ident(sch) {
+            fail spatter.internal.derive_refuse("", "invalid @spatter.pg.Table schema name `".concat(sch).concat("`"))
+        }
+        .Some(sch)
+    } else {
+        .None
+    }
+    HeaderMeta { table_name, schema_name }
+}
+
+priv fn parse_field_meta(
+    s: std.meta.Schema,
+    f: std.meta.Field,
+) -> spatter.internal.PlannedTableField fails { std.meta.Refused } {
+    for i in 0..f.attrs.len() {
+        let .Some(a) = f.attrs.get_view(i) else { continue }
+        let k = a.key
+        if k == "name" || k == "schema" {
+            fail spatter.internal.derive_refuse(
+                f.name,
+                "@spatter.pg.Table(".concat(k).concat(": ...) must be on the struct header, not a field"),
+            )
+        }
+        let known = k == "pk" || k == "column" || k == "unique" || k == "serial"
+            || k == "identity" || k == "col_type" || k == "default_sql"
+            || k == "references" || k == "on_delete" || k == "on_update" || k == "check"
+        if !known {
+            fail spatter.internal.derive_refuse(f.name, "unknown @spatter.pg.Table attribute key `".concat(k).concat("`"))
+        }
+    }
+
+    let common = spatter.internal.parse_common_field_attrs(s, f, DIALECT_TRAIT, true)?
+    let serial = std.meta.attr_bool(f.attrs, "serial")?
+    let identity = std.meta.attr_bool(f.attrs, "identity")?
+    if serial && identity {
+        fail spatter.internal.derive_refuse(f.name, "cannot set both `serial: true` and `identity: true`")
+    }
+
+    let (inferred_ty, nullable) = infer_pg_type(s, f.ty, serial)
+    let sql_type = if std.meta.has_attr(f.attrs, "col_type")? {
+        let ct = std.meta.attr_str(f.attrs, "col_type", "")?
+        if !spatter.internal.is_valid_col_type(ct, .Pg) {
+            fail spatter.internal.derive_refuse(f.name, "invalid PostgreSQL col_type `".concat(ct).concat("`"))
+        }
+        ct
+    } else {
+        inferred_ty
+    }
+
+    let has_db_default = serial || identity || (common.default_sql is .Some(_))
+
+    spatter.internal.PlannedTableField {
+        field: f.clone(),
+        col_name: common.col_name.clone(),
+        schema_col: spatter.SchemaColumn {
+            name: common.col_name,
+            sql_type,
+            nullable,
+            primary_key: common.pk,
+            unique: common.unique,
+            default_sql: common.default_sql,
+            generated_identity: identity,
+            references: common.references,
+            check_sql: common.check_sql,
+        },
+        explicit_pk: common.pk,
+        has_db_default,
+        inner_opt_ty: common.inner_opt_ty,
+    }
+}
+
+priv fn build_pg_table_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let (owner, fields) = spatter.internal.validate_target_struct(s, DIALECT_TRAIT)?
+    let hdr = parse_header_meta(s)?
+
+    let planned: Vec<spatter.internal.PlannedTableField> = Vec.with_capacity<spatter.internal.PlannedTableField>(fields.len())
+    for i in 0..fields.len() {
+        planned.push(parse_field_meta(s, fields[i].clone())?)
+    }
+
+    let pk_idx = spatter.internal.resolve_table_pk(mut planned, owner, DIALECT_TRAIT)?
+    let schema_tbl = spatter.SchemaTable {
+        schema: hdr.schema_name.clone(),
+        name: hdr.table_name.clone(),
+        columns: spatter.internal.extract_schema_cols(planned),
+    }
+    let ddl_sql = try {
+        create_table_sql(schema_tbl, true)?
+    } catch {
+        _ => fail spatter.internal.derive_refuse("", "failed to render PostgreSQL CREATE TABLE DDL"),
+    }
+
+    spatter.internal.emit_table_derive_plan(
+        s,
+        owner,
+        hdr.table_name,
+        hdr.schema_name,
+        ddl_sql,
+        planned,
+        pk_idx,
+        spatter.internal.DialectDeriveSpec {
+            dialect_path: "spatter.pg.Pg",
+            drop_sql_path: "spatter.pg.internal.derive_drop_table_sql",
+            create_fn_name: "pg_create_table_sql",
+            drop_fn_name: "pg_drop_table_sql",
+        },
+    )?
+}
+
+/// Deriver entry point referenced by `@deriver(spatter.pg.derive_table, ...)` on `spatter.pg.Table`.
+@budget(max_steps: 500000)
+pub fn derive_table(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        build_pg_table_plan(s)?
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
+    }
+}

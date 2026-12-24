@@ -1,0 +1,67 @@
+---
+title: Update & Patches
+description: Apply compile-time null-checked patches, SQL expressions, and guarded UPDATE statements.
+---
+
+Start an `UPDATE` with `User.update()` or `spatter.update(User.table())`.
+
+## Typed `.{ ... }` patches
+
+Every table's `{T}.Patch` struct models field updates with explicit intent:
+
+- **Non-null column `T`** → `spatter.Field<T>`: `.Unchanged` (default), `.Set(val)`, or `.Default`.
+- **Nullable column `Option<T>`** → `spatter.NullableField<T>`: `.Unchanged` (default), `.Set(val)`, `.Clear` (`NULL`), or `.Default`.
+
+Writing `.Clear` on a `NOT NULL` column fails at compile time.
+
+```blood
+let u = User.cols()
+
+let changed = User.update()
+    .set(.{ bio: .Clear, views: .Set(10) })
+    .filter(u.id.eq(42))
+    .exec()?
+```
+
+## Combining patches with SQL expressions
+
+Pair `.set(.{ ... })` with `.set_expr(...)` to run atomic in-database updates like incrementing a counter:
+
+```blood
+let bumped = User.update()
+    .set(.{ bio: .Set("active") })
+    .set_expr(u.views, u.views.add_i64(1))
+    .filter(u.id.eq(42))
+    .returning_one()?
+```
+
+## Unbounded update guard
+
+Spatter rejects an `UPDATE` with no `.filter(...)` clause at render time (`sql.Error.Usage`) so you cannot accidentally rewrite every row in a table. Call `.allow_unbounded()` when a full-table update is intentional:
+
+```blood
+let n = User.update()
+    .set(.{ views: .Set(0) })
+    .allow_unbounded()
+    .exec()?
+```
+
+## `UPDATE ... FROM`
+
+On PostgreSQL and SQLite (`SupportsUpdateFrom`), join source tables with `.from(...)`:
+
+```blood
+let n = Note.cols()
+let t = NoteTag.cols()
+
+let updated = Note.update()
+    .set(.{ pinned: .Set(true) })
+    .from(NoteTag.table())
+    .filter(t.note_id.eq_col(n.id).and(t.tag.eq("important")))
+    .returning_all()
+    .to_sql()?
+```
+
+<Aside type="caution" title="SQLite SET col = DEFAULT">
+  SQLite does not support `SET col = DEFAULT`. Passing `.Default` in a SQLite update patch or calling `.set_default(...)` fails cleanly with `sql.Error.Usage`.
+</Aside>

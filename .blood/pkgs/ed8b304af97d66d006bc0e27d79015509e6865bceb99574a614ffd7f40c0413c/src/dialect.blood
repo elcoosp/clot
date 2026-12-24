@@ -1,0 +1,191 @@
+/// Dialect abstraction and compile-time capability traits for Spatter.
+///
+/// Every query builder, column handle, and expression in Spatter is parameterized by a
+/// zero-sized dialect marker type `D` implementing `spatter.Dialect` (starting with
+/// `spatter.pg.Pg`, and designed for future `spatter.mysql.Mysql` and `spatter.sqlite.Sqlite`).
+///
+/// Dialect-specific SQL features are gated by capability marker traits so unsupported syntax
+/// (for example `RETURNING` or `ILIKE` on MySQL, or `FOR UPDATE` on SQLite) is rejected at
+/// compile time rather than failing at runtime.
+namespace spatter
+
+/// Maximum allowed byte length of a SQL identifier (matching `pkg/sql`).
+pub const MAX_IDENT_LEN: u64 = 128
+
+/// Base trait implemented by every SQL dialect supported by Spatter.
+///
+/// Implementing `Dialect` on a zero-sized marker struct (such as `spatter.pg.Pg`, or future
+/// `spatter.mysql.Mysql` / `spatter.sqlite.Sqlite`) unlocks all portable Spatter query builders
+/// and expressions for that dialect.
+pub trait Dialect {
+    /// Underlying `sql.Dialect` enum value for `sql.Db` compatibility checks and `sql.Query` rendering.
+    fn sql_dialect() -> sql.Dialect from {}
+
+    /// Human-readable dialect name (e.g. `"postgres"`, `"mysql"`, `"sqlite"`).
+    fn dialect_name() -> str from {}
+
+    /// Quote a pre-validated SQL identifier using the dialect's delimiter
+    /// (`"name"` for PostgreSQL/SQLite, `` `name` `` for MySQL).
+    fn quote_ident(name: str) -> str from {}
+
+    /// Render the 1-based positional bind parameter placeholder
+    /// (`$1`, `$2`, ... for PostgreSQL; `?` for MySQL/SQLite).
+    fn placeholder(index: u64) -> str from {}
+
+    /// Whether the dialect supports `SET col = DEFAULT` in `UPDATE` statements.
+    fn supports_set_default() -> bool from {}
+
+    /// Whether the dialect supports empty-row default insertion (`DEFAULT VALUES` or `() VALUES ()`).
+    fn supports_default_values() -> bool from {}
+
+    /// SQL clause appended after `INSERT INTO <table>` for an all-default row
+    /// (`" DEFAULT VALUES"` for PostgreSQL/SQLite; `" () VALUES ()"` for MySQL).
+    fn default_values_sql() -> str from {}
+
+    /// Maximum bound parameters supported per statement on this dialect.
+    fn max_bind_params() -> u64 from {}
+}
+
+/// Marker trait for dialects supporting `RETURNING` on `INSERT`, `UPDATE`, and `DELETE`
+/// (PostgreSQL, SQLite; not MySQL).
+pub trait SupportsReturning {
+    fn returning_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting `ON CONFLICT ... DO NOTHING / DO UPDATE`
+/// (PostgreSQL, SQLite; not MySQL).
+pub trait SupportsOnConflict {
+    fn on_conflict_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting `ON DUPLICATE KEY UPDATE`
+/// (MySQL; not PostgreSQL or SQLite).
+pub trait SupportsOnDuplicateKey {
+    fn on_duplicate_key_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting `INSERT IGNORE INTO ...` (MySQL).
+pub trait SupportsInsertIgnore {
+    fn insert_ignore_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting SQLite `INSERT OR IGNORE INTO ...` / `INSERT OR REPLACE INTO ...`.
+pub trait SupportsInsertOrConflict {
+    fn insert_or_conflict_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting case-insensitive `ILIKE` / `NOT ILIKE`
+/// (PostgreSQL; not MySQL or SQLite).
+pub trait SupportsIlike {
+    fn ilike_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting explicit `NULLS FIRST` / `NULLS LAST` in `ORDER BY`
+/// (PostgreSQL, SQLite; not MySQL).
+pub trait SupportsNullsOrder {
+    fn nulls_order_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting `SELECT DISTINCT ON (...)`
+/// (PostgreSQL; not MySQL or SQLite).
+pub trait SupportsDistinctOn {
+    fn distinct_on_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting `FOR UPDATE` / `FOR SHARE` row locking clauses
+/// (PostgreSQL, MySQL; not SQLite).
+pub trait SupportsRowLock {
+    fn row_lock_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting `UPDATE ... FROM ...`
+/// (PostgreSQL, SQLite; not MySQL).
+pub trait SupportsUpdateFrom {
+    fn update_from_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting schema-qualified table names (`"schema"."table"`)
+/// (PostgreSQL; MySQL uses database qualifiers; SQLite uses attached database names).
+pub trait SupportsSchemaQualifier {
+    fn schema_qualifier_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting PostgreSQL-style JSONB operators (`@>`, `jsonb_exists`, `->>`).
+pub trait SupportsJsonb {
+    fn jsonb_supported() -> bool from {}
+}
+
+/// Marker trait for dialects supporting POSIX regex match operators (`~`, `~*`).
+pub trait SupportsRegex {
+    fn regex_supported() -> bool from {}
+}
+
+/// Return true if `name` is a valid unquoted SQL identifier (`^[A-Za-z_][A-Za-z0-9_]*$`,
+/// length 1..=128 bytes). Rejects quotes, spaces, semicolons, dots, NULs, comment markers,
+/// and non-ASCII bytes.
+pub fn is_valid_ident(name: str) -> bool from {} {
+    let bs: [u8] = name
+    let n = bs.len()
+    if n == 0 || n > MAX_IDENT_LEN {
+        return false
+    }
+    let first = bs[0]
+    let valid_first = (first >= 'A' && first <= 'Z')
+        || (first >= 'a' && first <= 'z')
+        || first == '_'
+    if !valid_first {
+        return false
+    }
+    for i in 1..n {
+        let b = bs[i]
+        let ok = (b >= 'A' && b <= 'Z')
+            || (b >= 'a' && b <= 'z')
+            || (b >= '0' && b <= '9')
+            || b == '_'
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+/// Validate `name` as a SQL identifier, failing with `sql.Error.Usage` if invalid.
+pub fn validate_ident(name: str) from {} fails { sql.Error } {
+    if !is_valid_ident(name) {
+        fail sql.Error.Usage
+    }
+}
+
+/// Quote a validated SQL identifier with double quotes (`"name"`), suitable for
+/// PostgreSQL and SQLite dialects.
+pub fn quote_double(name: str) -> str from {} {
+    let out = std.text.with_capacity(name.len() + 2)
+    out.push("\"")
+    out.push(name)
+    out.push("\"")
+    out
+}
+
+/// Quote a validated SQL identifier with backticks (`` `name` ``), suitable for MySQL.
+pub fn quote_backtick(name: str) -> str from {} {
+    let out = std.text.with_capacity(name.len() + 2)
+    out.push("`")
+    out.push(name)
+    out.push("`")
+    out
+}
+
+/// Format a 1-based PostgreSQL positional placeholder (`$1`, `$2`, ...).
+pub fn placeholder_dollar(index: u64) -> str from {} {
+    let out = std.text.with_capacity(8)
+    out.push("$")
+    std.text.push_u64(mut out, index)
+    out
+}
+
+/// Verify that the active `sql.Db` service matches the query's compile-time dialect `D`.
+pub fn check_db_dialect<D: Dialect>() needs { sql.Db } fails { sql.Error } {
+    if sql.Db.dialect() != D.sql_dialect() {
+        fail sql.Error.Usage
+    }
+}

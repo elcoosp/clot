@@ -1,0 +1,195 @@
+/// SQLite DDL renderer (`CREATE TABLE`, `DROP TABLE`, `CREATE INDEX`, `DROP INDEX`).
+///
+/// Validates all table, column, constraint, and index identifiers before emitting
+/// double-quoted SQLite 3.35+ DDL (including `INTEGER PRIMARY KEY AUTOINCREMENT`,
+/// `WITHOUT ROWID`, `STRICT`, inline `REFERENCES`, and partial `WHERE` indexes).
+namespace spatter.sqlite
+
+priv fn push_sqlite_ident(mut out: str, name: str) from {} fails { sql.Error } {
+    spatter.validate_ident(name)?
+    out.push(spatter.quote_double(name))
+}
+
+/// Render `CREATE TABLE [IF NOT EXISTS] "table" (...) [WITHOUT ROWID] [STRICT]` for SQLite.
+pub fn create_table_sql(tbl: spatter.SchemaTable, if_not_exists: bool = true) -> str from {} fails { sql.Error } {
+    if tbl.columns.is_empty() {
+        fail sql.Error.Usage
+    }
+    let out = std.text.with_capacity(128 + tbl.columns.len() * 48)
+    out.push("CREATE TABLE ")
+    if if_not_exists {
+        out.push("IF NOT EXISTS ")
+    }
+    push_sqlite_ident(mut out, tbl.name)?
+    out.push(" (")
+
+    for i in 0..tbl.columns.len() {
+        if i > 0 { out.push(", ") }
+        let c = tbl.columns[i]
+        if c.auto_increment {
+            if !c.primary_key || tbl.without_rowid || !c.sql_type.eq_ignore_ascii_case("INTEGER") {
+                // SQLite only allows AUTOINCREMENT on an INTEGER PRIMARY KEY in a rowid table.
+                fail sql.Error.Usage
+            }
+        }
+        push_sqlite_ident(mut out, c.name)?
+        out.push(" ")
+        out.push(c.sql_type)
+        if c.primary_key {
+            out.push(" PRIMARY KEY")
+            if c.auto_increment {
+                out.push(" AUTOINCREMENT")
+            }
+        }
+        if !c.nullable && !c.primary_key {
+            out.push(" NOT NULL")
+        }
+        if c.unique {
+            out.push(" UNIQUE")
+        }
+        if c.default_sql is .Some(def) {
+            out.push(" DEFAULT ")
+            out.push(def)
+        }
+        if c.references is .Some(fk) {
+            out.push(" REFERENCES ")
+            push_sqlite_ident(mut out, fk.ref_table)?
+            out.push(" (")
+            push_sqlite_ident(mut out, fk.ref_column)?
+            out.push(")")
+            if fk.on_delete is .Some(act) {
+                out.push(" ON DELETE ")
+                out.push(act.to_sql())
+            }
+            if fk.on_update is .Some(act) {
+                out.push(" ON UPDATE ")
+                out.push(act.to_sql())
+            }
+        }
+        if c.check_sql is .Some(chk) {
+            out.push(" CHECK (")
+            out.push(chk)
+            out.push(")")
+        }
+    }
+
+    // Composite PRIMARY KEY
+    if !tbl.primary_key_cols.is_empty() {
+        out.push(", PRIMARY KEY (")
+        for i in 0..tbl.primary_key_cols.len() {
+            if i > 0 { out.push(", ") }
+            push_sqlite_ident(mut out, tbl.primary_key_cols[i])?
+        }
+        out.push(")")
+    }
+
+    // Multi-column UNIQUE constraints
+    for i in 0..tbl.unique_constraints.len() {
+        let u = tbl.unique_constraints[i]
+        if u.columns.is_empty() { fail sql.Error.Usage }
+        out.push(", ")
+        if u.name is .Some(cname) {
+            out.push("CONSTRAINT ")
+            push_sqlite_ident(mut out, cname)?
+            out.push(" ")
+        }
+        out.push("UNIQUE (")
+        for j in 0..u.columns.len() {
+            if j > 0 { out.push(", ") }
+            push_sqlite_ident(mut out, u.columns[j])?
+        }
+        out.push(")")
+    }
+
+    // Table-level CHECK constraints
+    for i in 0..tbl.check_constraints.len() {
+        let ck = tbl.check_constraints[i]
+        out.push(", ")
+        if ck.name is .Some(cname) {
+            out.push("CONSTRAINT ")
+            push_sqlite_ident(mut out, cname)?
+            out.push(" ")
+        }
+        out.push("CHECK (")
+        out.push(ck.expr_sql)
+        out.push(")")
+    }
+
+    out.push(")")
+
+    if tbl.without_rowid && tbl.strict {
+        out.push(" WITHOUT ROWID, STRICT")
+    } else if tbl.without_rowid {
+        out.push(" WITHOUT ROWID")
+    } else if tbl.strict {
+        out.push(" STRICT")
+    }
+
+    out
+}
+
+/// Render `DROP TABLE [IF EXISTS] "table"` for SQLite.
+pub fn drop_table_sql(
+    table: str,
+    opts: spatter.DropOptions = spatter.DropOptions {},
+) -> str from {} fails { sql.Error } {
+    let out = std.text.with_capacity(48)
+    out.push("DROP TABLE ")
+    if opts.if_exists { out.push("IF EXISTS ") }
+    push_sqlite_ident(mut out, table)?
+    out
+}
+
+/// Render `CREATE [UNIQUE] INDEX [IF NOT EXISTS] "idx" ON "table" ("c1", ...) [WHERE ...]` for SQLite.
+///
+/// Fails with `sql.Error.Usage` if an explicit index `method` (`USING ...`) is set.
+pub fn create_index_sql(idx: spatter.IndexDef, if_not_exists: bool = true) -> str from {} fails { sql.Error } {
+    if idx.columns.is_empty() {
+        fail sql.Error.Usage
+    }
+    if idx.method is .Some(_) {
+        // SQLite does not support explicit USING <method> clauses on indexes.
+        fail sql.Error.Usage
+    }
+    let out = std.text.with_capacity(96)
+    out.push("CREATE ")
+    if idx.unique { out.push("UNIQUE ") }
+    out.push("INDEX ")
+    if if_not_exists { out.push("IF NOT EXISTS ") }
+    push_sqlite_ident(mut out, idx.name)?
+    out.push(" ON ")
+    push_sqlite_ident(mut out, idx.table)?
+    out.push(" (")
+    for i in 0..idx.columns.len() {
+        if i > 0 { out.push(", ") }
+        push_sqlite_ident(mut out, idx.columns[i])?
+    }
+    out.push(")")
+    if idx.where_sql is .Some(w) {
+        out.push(" WHERE ")
+        out.push(w)
+    }
+    out
+}
+
+/// Render `DROP INDEX [IF EXISTS] "idx"` for SQLite.
+pub fn drop_index_sql(
+    name: str,
+    opts: spatter.DropOptions = spatter.DropOptions {},
+) -> str from {} fails { sql.Error } {
+    let out = std.text.with_capacity(48)
+    out.push("DROP INDEX ")
+    if opts.if_exists { out.push("IF EXISTS ") }
+    push_sqlite_ident(mut out, name)?
+    out
+}
+
+/// Emit `CREATE TABLE` followed by every `CREATE INDEX` attached to `tbl`.
+pub fn table_ddl_statements(tbl: spatter.SchemaTable, if_not_exists: bool = true) -> Vec<str> from {} fails { sql.Error } {
+    let stmts: Vec<str> = Vec.with_capacity<str>(1 + tbl.indexes.len())
+    stmts.push(create_table_sql(tbl, if_not_exists)?)
+    for i in 0..tbl.indexes.len() {
+        stmts.push(create_index_sql(tbl.indexes[i], if_not_exists)?)
+    }
+    stmts
+}

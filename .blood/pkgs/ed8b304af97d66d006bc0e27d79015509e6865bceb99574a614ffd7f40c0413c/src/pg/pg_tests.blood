@@ -1,0 +1,137 @@
+/// Tests for PostgreSQL `@derive(spatter.pg.Table)`, programmatic schema builders, DDL,
+/// and PostgreSQL-specific operators.
+namespace spatter.pg.tests
+
+@derive(spatter.pg.Table, Eq, Show)
+@spatter.pg.Table(name: "orgs")
+pub struct Org {
+    @spatter.pg.Table(pk: true, serial: true)
+    pub id: i64,
+    @spatter.pg.Table(unique: true, col_type: "varchar(120)")
+    pub slug: str,
+}
+
+@derive(spatter.pg.Table, Eq, Show)
+@spatter.pg.Table(name: "users", schema: "app")
+pub struct User {
+    @spatter.pg.Table(pk: true, identity: true)
+    pub id: i64,
+    @spatter.pg.Table(references: "orgs.id", on_delete: "CASCADE")
+    pub org_id: i64,
+    @spatter.pg.Table(unique: true, col_type: "varchar(255)")
+    pub email: str,
+    pub bio: Option<str>,
+    @spatter.pg.Table(column: "display_name", default_sql: "'Anonymous'")
+    pub name: str,
+    @spatter.pg.Table(check: "age >= 0")
+    pub age: i32,
+    pub active: bool,
+}
+
+test "derive(spatter.pg.Table) emits metadata, typed columns, aliases, and DDL" {
+    assert Org.table_name() == "orgs"
+    assert Org.schema_name() is .None
+    assert Org.pk_column() == "id"
+    assert Org.create_table_sql() == "CREATE TABLE IF NOT EXISTS \"orgs\" (\"id\" BIGSERIAL PRIMARY KEY, \"slug\" varchar(120) NOT NULL UNIQUE)"
+    assert Org.drop_table_sql(spatter.DropOptions { if_exists: true, cascade: true }) == "DROP TABLE IF EXISTS \"orgs\" CASCADE"
+
+    assert User.table_name() == "users"
+    assert User.schema_name() == .Some("app")
+    assert User.pk_column() == "id"
+    let cols = User.column_names()
+    assert cols.len() == 7
+    assert cols[4] == "display_name"
+
+    let ddl = User.create_table_sql()
+    assert ddl == "CREATE TABLE IF NOT EXISTS \"app\".\"users\" (\"id\" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, \"org_id\" BIGINT NOT NULL REFERENCES \"orgs\" (\"id\") ON DELETE CASCADE, \"email\" varchar(255) NOT NULL UNIQUE, \"bio\" TEXT, \"display_name\" TEXT NOT NULL DEFAULT 'Anonymous', \"age\" INTEGER NOT NULL CHECK (age >= 0), \"active\" BOOLEAN NOT NULL)"
+
+    assert User.drop_table_sql(spatter.DropOptions { if_exists: false, cascade: false }) == "DROP TABLE \"app\".\"users\""
+
+    // Typed column handles & alias handles — notice zero `pg.` prefix in query building!
+    let u = User.cols()
+    assert u.id.col_name() == "id"
+    assert u.name.col_name() == "display_name"
+    assert User.pk().col_name() == "id"
+
+    let alias_cols = User.as_alias("u2")
+    let q = spatter.select(User.table_as("u2"))
+        .left_join(Org.table_as("o"), spatter.eq_col(alias_cols.org_id, Org.as_alias("o").id))
+        .filter(alias_cols.email.ilike("%@blood-lang.org"))
+        .to_sql()?
+    assert q.sql == "SELECT \"u2\".\"id\", \"u2\".\"org_id\", \"u2\".\"email\", \"u2\".\"bio\", \"u2\".\"display_name\", \"u2\".\"age\", \"u2\".\"active\" FROM \"app\".\"users\" AS \"u2\" LEFT JOIN \"orgs\" AS \"o\" ON \"u2\".\"org_id\" = \"o\".\"id\" WHERE \"u2\".\"email\" ILIKE $1"
+    assert q.params.len() == 1
+    assert q.params[0] == sql.text("%@blood-lang.org")
+}
+
+test "programmatic Drizzle-style PostgreSQL schema and index DDL builders" {
+    let posts_tbl = spatter.pg.schema_table("blog", "posts", [
+        spatter.pg.bigserial("id").primary_key(),
+        spatter.pg.bigint("author_id").not_null().references_with(
+            .Some("app"),
+            "users",
+            "id",
+            .Some(.Cascade),
+            .Some(.NoAction),
+        ),
+        spatter.pg.varchar("slug", 200).not_null().unique(),
+        spatter.pg.text("title").not_null(),
+        spatter.pg.jsonb("meta").not_null().default_sql("'{}'::jsonb"),
+        spatter.pg.array("tags", "TEXT").not_null().default_sql("'{}'"),
+        spatter.pg.numeric("rating", 4, 2).nullable(),
+        spatter.pg.timestamptz("created_at").not_null().default_sql("now()"),
+    ])
+    let idx = spatter.IndexDef {
+        name: "idx_posts_meta_gin",
+        schema: .Some("blog"),
+        table: "posts",
+        columns: ["meta"],
+        unique: false,
+        method: .Some(.Gin),
+        where_sql: .Some("meta <> '{}'::jsonb"),
+    }
+    let posts_full = spatter.pg.with_index(
+        spatter.pg.with_unique(
+            spatter.pg.with_check(move posts_tbl, .Some("chk_slug_nonempty"), "length(slug) > 0"),
+            .Some("uq_author_slug"),
+            ["author_id", "slug"],
+        ),
+        idx,
+    )
+
+    let stmts = spatter.pg.table_ddl_statements(posts_full, true)?
+    assert stmts.len() == 2
+    assert stmts[0] == "CREATE TABLE IF NOT EXISTS \"blog\".\"posts\" (\"id\" BIGSERIAL PRIMARY KEY, \"author_id\" BIGINT NOT NULL REFERENCES \"app\".\"users\" (\"id\") ON DELETE CASCADE ON UPDATE NO ACTION, \"slug\" VARCHAR(200) NOT NULL UNIQUE, \"title\" TEXT NOT NULL, \"meta\" JSONB NOT NULL DEFAULT '{}'::jsonb, \"tags\" TEXT[] NOT NULL DEFAULT '{}', \"rating\" NUMERIC(4, 2), \"created_at\" TIMESTAMPTZ NOT NULL DEFAULT now(), CONSTRAINT \"uq_author_slug\" UNIQUE (\"author_id\", \"slug\"), CONSTRAINT \"chk_slug_nonempty\" CHECK (length(slug) > 0))"
+    assert stmts[1] == "CREATE INDEX IF NOT EXISTS \"idx_posts_meta_gin\" ON \"blog\".\"posts\" USING gin (\"meta\") WHERE meta <> '{}'::jsonb"
+    assert spatter.pg.create_schema_sql("blog", true)? == "CREATE SCHEMA IF NOT EXISTS \"blog\""
+    assert spatter.pg.drop_index_sql(.Some("blog"), "idx_posts_meta_gin", spatter.DropOptions { if_exists: true, cascade: true })? == "DROP INDEX IF EXISTS \"blog\".\"idx_posts_meta_gin\" CASCADE"
+}
+
+test "PostgreSQL-specific JSONB, regex, DISTINCT ON, NULLS ordering, and row locking" {
+    let t = spatter.pg.table("docs")
+    let id = spatter.pg.col<i64>("docs", "id")
+    let tenant = spatter.pg.col<i64>("docs", "tenant_id")
+    let body = spatter.pg.col<str>("docs", "body")
+    let title = spatter.pg.col<str>("docs", "title")
+
+    let q = spatter.select_cols(t, [
+        id.select(),
+        spatter.jsonb_field_text(body, "author").select_as("author_name"),
+    ])
+        .distinct_on([tenant.select()])
+        .filter(spatter.jsonb_contains(body, "{\"published\":true}"))
+        .filter(spatter.jsonb_has_key(body, "author"))
+        .filter(spatter.regex_imatch(title, "^blood"))
+        .order_by([
+            spatter.asc_nulls_first(tenant),
+            spatter.desc_nulls_last(id),
+        ])
+        .for_update_skip_locked()
+        .to_sql()?
+
+    assert q.sql == "SELECT DISTINCT ON (\"docs\".\"tenant_id\") \"docs\".\"id\", (\"docs\".\"body\" ->> $1) AS \"author_name\" FROM \"docs\" WHERE (\"docs\".\"body\" @> $2::jsonb) AND (jsonb_exists(\"docs\".\"body\", $3)) AND (\"docs\".\"title\" ~* $4) ORDER BY \"docs\".\"tenant_id\" ASC NULLS FIRST, \"docs\".\"id\" DESC NULLS LAST FOR UPDATE SKIP LOCKED"
+    assert q.params.len() == 4
+    assert q.params[0] == sql.text("author")
+    assert q.params[1] == sql.text("{\"published\":true}")
+    assert q.params[2] == sql.text("author")
+    assert q.params[3] == sql.text("^blood")
+}

@@ -1,0 +1,67 @@
+---
+title: Transactions & Execution
+description: Execute Spatter queries against sql.Db, inside transactions, or inspect rendered SQL.
+---
+
+Every Spatter builder executes directly through Blood's `sql.Db` service and verifies at runtime that `sql.Db.dialect()` matches the builder's compile-time dialect `D` (returning `sql.Error.Usage` on mismatch).
+
+## Transactions
+
+Wrap Spatter calls inside Blood's `sql.tx()` + `provide { sql.InTx(tx.id()) }` block. All queries inside the scope automatically route through the active transaction and roll back on any failure:
+
+```blood
+let p = Post.cols()
+
+let post_id = sql.tx() { tx =>
+    provide { sql.InTx(tx.id()) } {
+        let row = Post.insert()
+            .values(.{ slug: "transactional" })
+            .returning_one()?
+        let _ = PostTag.insert()
+            .values(.{ post_id: row.id, tag: "blood" })
+            .exec()?
+        row.id
+    }
+}?
+```
+
+## Inspecting rendered SQL (`BuiltQuery`)
+
+Call `.to_sql()?` on any builder to inspect the rendered SQL string and bound `sql.Val` parameters without executing it:
+
+```blood
+let built = User.select()
+    .filter(u.id.eq(42))
+    .to_sql()?
+
+assert built.sql == "SELECT \"users\".\"id\", \"users\".\"email\", \"users\".\"bio\", \"users\".\"views\" FROM \"app\".\"users\" WHERE \"users\".\"id\" = $1"
+assert built.params.len() == 1
+```
+
+You can also execute a `BuiltQuery` directly via `.all<R>()`, `.one<R>()`, `.opt<R>()`, `.scalar<R>()`, `.exec()`, or `.returning_*<R>()`.
+
+## Raw SQL escape hatch
+
+Use `spatter.raw<D, T>(sql"...")` to embed a safe Blood `sql.Query` inside any expression, or call `.to_query()` on any builder to obtain a `sql.Query` for `sql.Batch`:
+
+```blood
+let expr: spatter.Expr<spatter.pg.Pg, bool> = spatter.raw(sql"\"users\".\"views\" > ${10}")
+let users = User.select().filter(expr).all()?
+```
+
+## Unit testing without a database
+
+Use Blood's `sql.Recorder` service to queue fixture rows and assert exact SQL statements in pure unit tests:
+
+```blood
+provide { sql.Recorder(sql.Dialect.Postgres) } {
+    sql.RecorderCtrl.push_rows(sql.Rows {
+        columns: ["id", "email", "bio", "views"],
+        items: [
+            sql.Record { vals: [sql.int(1), sql.text("ada@acme.com"), sql.null(), sql.int(0)] },
+        ],
+    })
+    let user = User.select().filter(u.id.eq(1)).one()?
+    assert user.email == "ada@acme.com"
+}
+```

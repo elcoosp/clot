@@ -1,0 +1,7 @@
+/// Point d'entrée du CLI `clot` (contrat complet dans docs/spec.md §5.6).
+namespace clot.cli
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.eprintln("clot: CLI pas encore implémenté (voir docs/roadmap.md M2)")
+    1u8
+}

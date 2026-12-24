@@ -1,0 +1,16 @@
+# Blood build artifacts
+*.o
+*.a
+*.so
+*.dylib
+*.wasm
+/out/
+/target/
+# Runtime DB & scratch
+*.db
+*.db-wal
+*.db-shm
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/

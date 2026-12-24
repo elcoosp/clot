@@ -1,0 +1,59 @@
+---
+title: SQLite
+description: SQLite 3.35+ dialect (spatter.sqlite) schema attributes, STRICT tables, and upserts.
+---
+
+The `spatter.sqlite` module targets SQLite 3.35+ and pairs directly with Blood's embedded `sql.sqlite` driver (`sql.sqlite.Memory` and on-disk SQLite files).
+
+- **Quoting:** double quotes (`"notes"`)
+- **Placeholders:** `?`
+- **Parameter limit:** 32,766 bind parameters per statement
+
+## Connecting
+
+Pair `spatter.sqlite` with Blood's embedded `sql.sqlite` driver (`blood pkg add sql.sqlite --caps Clock,Fs,Stdio`):
+
+```blood
+provide { sql.sqlite.Open("app.db", .{ readers: 4, busy_ms: 5_000 }) } {
+    let notes = Note.select().all()?
+}
+```
+
+For zero-filesystem tests, swap `sql.sqlite.Open` for `sql.sqlite.Memory` or `sql.sqlite.MemoryWith`. See [Connecting to a Database](/getting-started/connecting/) for details.
+
+## Table definition
+
+```blood
+@derive(spatter.sqlite.Table, Eq, Show)
+@spatter.sqlite.Table(name: "notes", strict: true)
+pub struct Note {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub slug: str,
+    pub body: Option<str>,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub pinned: bool,
+}
+```
+
+## SQLite-specific features
+
+- **Table options:** `strict: true` (SQLite 3.37+ `STRICT`) and `without_rowid: true` (`WITHOUT ROWID`). Combining `auto_increment: true` with `without_rowid: true` or a non-`INTEGER` column is refused at compile time.
+- **Auto-generated rowid keys:** any `INTEGER PRIMARY KEY` on a rowid table is optional in `{T}.New`.
+- **Upserts & `INSERT OR`:**
+  ```blood
+  let n = Note.cols()
+
+  let saved = Note.insert()
+      .values(.{ slug: "hello-sqlite", body: .Some("fast") })
+      .on_conflict_do_update(["slug"], [spatter.set_excluded(n.body)])
+      .returning_one()?
+
+  let replaced = Note.insert()
+      .or_replace()
+      .values(.{ slug: "hello-sqlite", body: .Some("updated") })
+      .returning_one()?
+  ```
+- **SQLite 3.35+ clauses:** `RETURNING`, `NULLS FIRST`/`LAST`, `UPDATE ... FROM`, inline `REFERENCES ... ON DELETE CASCADE`, and partial indexes (`spatter.sqlite.partial_index`).
+- **Dialect guards:** `FOR UPDATE`, `ILIKE`, `DISTINCT ON`, and `ON DUPLICATE KEY UPDATE` fail at compile time. `SET col = DEFAULT` and heterogeneous batch inserts requiring `VALUES (..., DEFAULT)` fail cleanly with `sql.Error.Usage`.

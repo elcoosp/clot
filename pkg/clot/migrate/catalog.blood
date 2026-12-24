@@ -1,0 +1,2 @@
+/// Catalogue canonique d'un schéma SQL (à implémenter — WP-2.1).
+namespace clot.migrate

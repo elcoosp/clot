@@ -1,0 +1,88 @@
+---
+title: Defining Tables
+description: Derive typed table handles, columns, insert/patch models, and DDL from Blood structs.
+---
+
+Every dialect exposes a compile-time `Table` derive macro:
+
+- `@derive(spatter.pg.Table)` — PostgreSQL (`spatter.pg.Pg`)
+- `@derive(spatter.mysql.Table)` — MySQL (`spatter.mysql.Mysql`)
+- `@derive(spatter.sqlite.Table)` — SQLite 3.35+ (`spatter.sqlite.Sqlite`)
+
+## Generated items
+
+Deriving `Table` on a struct `User` emits:
+
+| Generated item | Purpose |
+|---|---|
+| `User.Cols` | Struct of phantom-typed `spatter.Column<D, FieldTy>` handles |
+| `User.cols()` / `User.as_alias("u")` | Constructors for table- or alias-qualified columns |
+| `User.table()` / `User.table_as("u")` | `spatter.Table<D, User, User.New, User.Patch>` handle |
+| `User.select()` / `User.insert()` / `User.update()` / `User.delete()` | Shortcuts for `spatter.select(User.table())`, etc. |
+| `User.New` | Typed insert struct (`impl spatter.InsertRow`) used by `.values(.{ ... })` |
+| `User.Patch` | Typed update patch (`impl spatter.PatchRow`) used by `.set(.{ ... })` |
+| `User.pk()`, `User.table_name()`, `User.schema_name()`, `User.pk_column()`, `User.column_names()` | Schema metadata helpers |
+| `User.create_table_sql()`, `User.drop_table_sql(opts)` | Dialect-native DDL helpers |
+| `impl spatter.TableMeta`, `impl sql.Row` | Automatic row decoding and table reflection |
+
+## Primary keys
+
+Spatter resolves a table's primary key in two ways:
+
+1. An explicit `pk: true` attribute on one field, or
+2. A field named `id` when no explicit `pk: true` is set.
+
+Primary key fields cannot be `Option<T>`. For composite primary keys, use the [Programmatic DDL](/schema/ddl/) builders.
+
+## Common attributes
+
+These attributes work across all three dialects:
+
+| Attribute | Target | Description |
+|---|---|---|
+| `name: "users"` | Struct (required) | SQL table name |
+| `pk: true` | Field | Marks the primary key column |
+| `column: "col_name"` | Field | Explicit SQL column name (defaults to the Blood field name) |
+| `unique: true` | Field | Emits `UNIQUE` constraint |
+| `col_type: "..."` | Field | Explicit SQL type override (e.g. `"varchar(255)"`, `"jsonb"`, `"DATETIME(6)"`) |
+| `default_sql: "..."` | Field | SQL `DEFAULT <expr>` clause; makes the field optional in `{T}.New` |
+| `references: "table.col"` | Field | Foreign key target (`"schema.table.col"` also supported on PostgreSQL) |
+| `on_delete: "CASCADE"` | Field | Foreign key `ON DELETE` action (`CASCADE`, `RESTRICT`, `SET NULL`, `SET DEFAULT`, `NO ACTION`) |
+| `on_update: "RESTRICT"` | Field | Foreign key `ON UPDATE` action |
+| `check: "score >= 0"` | Field | Column-level `CHECK (...)` constraint |
+
+### Dialect-specific attributes
+
+<Tabs>
+  <TabItem label="PostgreSQL">
+    - **Struct:** `schema: "app"`
+    - **Field:** `serial: true` (`SMALLSERIAL`/`SERIAL`/`BIGSERIAL`), `identity: true` (`GENERATED ALWAYS AS IDENTITY`)
+  </TabItem>
+  <TabItem label="MySQL">
+    - **Struct:** `engine: "InnoDB"`, `charset: "utf8mb4"`, `collation: "utf8mb4_unicode_ci"`
+    - **Field:** `auto_increment: true`, `unsigned: true`, `on_update_sql: "CURRENT_TIMESTAMP"`
+  </TabItem>
+  <TabItem label="SQLite">
+    - **Struct:** `strict: true`, `without_rowid: true`
+    - **Field:** `auto_increment: true` (`INTEGER PRIMARY KEY AUTOINCREMENT`)
+  </TabItem>
+</Tabs>
+
+## Type mapping
+
+| Blood type | PostgreSQL | MySQL | SQLite |
+|---|---|---|---|
+| `bool` | `BOOLEAN` | `TINYINT(1)` | `INTEGER` |
+| `i8`, `i16` | `SMALLINT` | `TINYINT` / `SMALLINT` | `INTEGER` |
+| `i32` | `INTEGER` | `INT` | `INTEGER` |
+| `i64` | `BIGINT` | `BIGINT` | `INTEGER` |
+| `u8`..`u64` | `SMALLINT` / `INTEGER` / `BIGINT` | `TINYINT`..`BIGINT UNSIGNED` | `INTEGER` |
+| `f32`, `f64` | `REAL` / `DOUBLE PRECISION` | `FLOAT` / `DOUBLE` | `REAL` |
+| `str` | `TEXT` | `TEXT` (`VARCHAR(255)` if indexed) | `TEXT` |
+| `Vec<u8>` | `BYTEA` | `LONGBLOB` (`VARBINARY(255)` if indexed) | `BLOB` |
+| `Option<T>` | Nullable `T` | Nullable `T` | Nullable `T` |
+
+## Insert and patch models (`{T}.New` and `{T}.Patch`)
+
+- **`{T}.New`**: non-null columns without a database default are **required** fields. Columns with `serial`, `identity`, `auto_increment`, `default_sql`, SQLite `INTEGER PRIMARY KEY`, or `Option<T>` default to `.None` and can be omitted in `.values(.{ ... })`.
+- **`{T}.Patch`**: non-null columns have type `spatter.Field<T>` (`.Unchanged`, `.Set(v)`, `.Default`). Nullable `Option<T>` columns have type `spatter.NullableField<T>`, which adds `.Clear` (`SET col = NULL`). Omitted fields default to `.Unchanged`.

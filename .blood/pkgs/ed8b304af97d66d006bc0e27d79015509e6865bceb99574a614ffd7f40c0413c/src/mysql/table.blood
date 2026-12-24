@@ -1,0 +1,140 @@
+/// MySQL table trait (`spatter.mysql.Table`), attribute schema (`TableAttrs`), and
+/// compile-time `@derive(spatter.mysql.Table)` hook.
+///
+/// Deriving `spatter.mysql.Table` on a struct emits:
+/// - `{T}.Cols` with phantom-typed `spatter.Column<spatter.mysql.Mysql, FieldTy>` fields
+/// - `{T}.New` with required vs optional/defaulted/auto-increment fields (`impl spatter.InsertRow`)
+/// - `{T}.Patch` with `Field<T>` / `NullableField<T>` defaulting to `.Unchanged` (`impl spatter.PatchRow`)
+/// - `{T}.cols()` and `{T}.as_alias(alias)`
+/// - `{T}.table()` and `{T}.table_as(alias)` returning `spatter.Table<Mysql, T, {T}.New, {T}.Patch>`
+/// - `{T}.pk()`, `{T}.table_name()`, `{T}.schema_name()`, `{T}.pk_column()`, `{T}.column_names()`
+/// - `{T}.create_table_sql()` and `{T}.drop_table_sql(opts)`
+/// - `{T}.to_values(row)` returning `Vec<spatter.Assignment<spatter.mysql.Mysql>>`
+/// - `impl spatter.mysql.Table for {T}`, `impl spatter.TableMeta for {T}`, and `impl sql.Row for {T}`
+namespace spatter.mysql
+
+/// Attribute keys accepted by `@spatter.mysql.Table(...)` on struct headers and fields.
+///
+/// Header-only keys:
+/// - `name`: required SQL table identifier (e.g. `"users"`).
+/// - `engine`: optional MySQL storage engine (e.g. `"InnoDB"`).
+/// - `charset`: optional MySQL default character set (e.g. `"utf8mb4"`).
+/// - `collation`: optional MySQL collation (e.g. `"utf8mb4_unicode_ci"`).
+///
+/// Field-only keys:
+/// - `pk`: marks this field as the primary key (defaults to a field named `id`).
+/// - `column`: explicit SQL column name (defaults to the Blood field name).
+/// - `unique`: emits `UNIQUE` on this column in `create_table_sql`.
+/// - `auto_increment`: emits `AUTO_INCREMENT` on integer columns (optional on insert).
+/// - `unsigned`: emits `UNSIGNED` on numeric columns (e.g. `BIGINT UNSIGNED`).
+/// - `col_type`: explicit MySQL column type override (e.g. `"VARCHAR(255)"`, `"JSON"`, `"DATETIME(6)"`).
+/// - `default_sql`: explicit SQL `DEFAULT <expr>` literal or function (optional on insert).
+/// - `on_update_sql`: explicit MySQL `ON UPDATE <expr>` clause (e.g. `"CURRENT_TIMESTAMP"`).
+/// - `references`: foreign key target `"table.column"` (emitted as table-level `FOREIGN KEY` for InnoDB).
+/// - `on_delete`: foreign key `ON DELETE` action (`"CASCADE"`, `"RESTRICT"`, `"SET NULL"`, `"SET DEFAULT"`, `"NO ACTION"`).
+/// - `on_update`: foreign key `ON UPDATE` action.
+/// - `check`: column-level `CHECK (<expr>)` constraint (MySQL 8.0.16+).
+pub struct TableAttrs {
+    pub name: str = "",
+    pub engine: str = "",
+    pub charset: str = "",
+    pub collation: str = "",
+    pub pk: bool = false,
+    pub column: str = "",
+    pub unique: bool = false,
+    pub auto_increment: bool = false,
+    pub unsigned: bool = false,
+    pub col_type: str = "",
+    pub default_sql: str = "",
+    pub on_update_sql: str = "",
+    pub references: str = "",
+    pub on_delete: str = "",
+    pub on_update: str = "",
+    pub check: str = "",
+}
+
+/// Internal helper referenced by `@derive(spatter.mysql.Table)` for `drop_table_sql`.
+pub fn spatter.mysql.internal.derive_drop_table_sql(
+    _schema: Option<str>,
+    table: str,
+    opts: spatter.DropOptions,
+) -> str from {} {
+    let out = std.text.with_capacity(48)
+    out.push("DROP TABLE ")
+    if opts.if_exists { out.push("IF EXISTS ") }
+    out.push(spatter.quote_backtick(table))
+    out
+}
+
+/// MySQL table trait derived via `@derive(spatter.mysql.Table)`.
+@deriver(
+    spatter.mysql.derive_table,
+    attrs: spatter.mysql.TableAttrs,
+    outputs: [
+        "default",
+        "struct {T}.Cols",
+        "struct {T}.New",
+        "struct {T}.Patch",
+        "fn {T}.cols",
+        "fn {T}.as_alias",
+        "fn {T}.table",
+        "fn {T}.table_as",
+        "fn {T}.select",
+        "fn {T}.insert",
+        "fn {T}.update",
+        "fn {T}.delete",
+        "fn {T}.pk",
+        "fn {T}.table_name",
+        "fn {T}.schema_name",
+        "fn {T}.pk_column",
+        "fn {T}.column_names",
+        "fn {T}.create_table_sql",
+        "fn {T}.drop_table_sql",
+        "fn {T}.to_values",
+        "impl spatter.TableMeta for {T}",
+        "impl sql.Row for {T}",
+        "impl spatter.InsertRow for {T}.New",
+        "impl spatter.PatchRow for {T}.Patch",
+    ],
+    uses: [
+        spatter.mysql.Mysql,
+        spatter.Column,
+        spatter.Table,
+        spatter.Select,
+        spatter.Insert,
+        spatter.Update,
+        spatter.Delete,
+        spatter.select,
+        spatter.insert,
+        spatter.update,
+        spatter.delete,
+        spatter.Assignment,
+        spatter.DropOptions,
+        spatter.TableMeta,
+        spatter.Field,
+        spatter.NullableField,
+        spatter.InsertCell,
+        spatter.InsertRow,
+        spatter.PatchCell,
+        spatter.PatchRow,
+        spatter.internal.derive_col,
+        spatter.internal.derive_col_alias,
+        spatter.internal.derive_table,
+        spatter.internal.derive_table_alias,
+        spatter.mysql.internal.derive_drop_table_sql,
+        spatter.internal.assign_val,
+        spatter.internal.insert_req,
+        spatter.internal.insert_opt,
+        spatter.internal.patch_field,
+        spatter.internal.patch_nullable,
+        spatter.internal.collect_patch_cells,
+        sql.Row,
+        sql.internal.decode_at,
+        std.Option,
+        std.Vec,
+    ],
+)
+pub trait Table {
+    fn mysql_create_table_sql() -> str from {}
+    fn mysql_drop_table_sql(opts: spatter.DropOptions) -> str from {}
+}

@@ -1,0 +1,341 @@
+/// Drizzle-style MySQL schema and column definition builders.
+///
+/// Use these builders to construct `spatter.SchemaTable`, `spatter.SchemaColumn`, and
+/// `spatter.IndexDef` metadata programmatically for MySQL 8.0+ (or pair them with
+/// `@derive(spatter.mysql.Table)`).
+namespace spatter.mysql
+
+/// Fluent builder for a single MySQL column definition.
+@derive(Eq, Show)
+pub struct MysqlColumnBuilder {
+    priv inner: spatter.SchemaColumn,
+}
+
+/// Finish building `MysqlColumnBuilder` into a `spatter.SchemaColumn`.
+pub fn MysqlColumnBuilder.build(move b: MysqlColumnBuilder) -> spatter.SchemaColumn from {} {
+    let MysqlColumnBuilder { inner } = move b
+    inner
+}
+
+/// Mark the column as `PRIMARY KEY` (implies `NOT NULL`).
+pub fn MysqlColumnBuilder.primary_key(move b: MysqlColumnBuilder) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.primary_key = true
+    out.inner.nullable = false
+    out
+}
+
+/// Mark the column as `NOT NULL`.
+pub fn MysqlColumnBuilder.not_null(move b: MysqlColumnBuilder) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.nullable = false
+    out
+}
+
+/// Mark the column as nullable (default for non-PK columns).
+pub fn MysqlColumnBuilder.nullable(move b: MysqlColumnBuilder) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.nullable = true
+    out
+}
+
+/// Add a `UNIQUE` constraint to the column.
+pub fn MysqlColumnBuilder.unique(move b: MysqlColumnBuilder) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.unique = true
+    out
+}
+
+/// Add `AUTO_INCREMENT` to an integer column (implies `NOT NULL`).
+pub fn MysqlColumnBuilder.auto_increment(move b: MysqlColumnBuilder) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.auto_increment = true
+    out.inner.nullable = false
+    out
+}
+
+/// Add `UNSIGNED` to a numeric column (e.g. `BIGINT UNSIGNED`).
+pub fn MysqlColumnBuilder.unsigned(move b: MysqlColumnBuilder) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.unsigned = true
+    out
+}
+
+/// Attach a SQL `DEFAULT <expr>` expression (trusted DDL literal such as `0`, `'member'`, `CURRENT_TIMESTAMP`).
+pub fn MysqlColumnBuilder.default_sql(move b: MysqlColumnBuilder, expr: str) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.default_sql = .Some(expr.clone())
+    out
+}
+
+/// Attach a MySQL `ON UPDATE <expr>` clause (e.g. `ON UPDATE CURRENT_TIMESTAMP`).
+pub fn MysqlColumnBuilder.on_update_sql(move b: MysqlColumnBuilder, expr: str) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.on_update_sql = .Some(expr.clone())
+    out
+}
+
+/// Shorthand for `ON UPDATE CURRENT_TIMESTAMP` on `TIMESTAMP` / `DATETIME` columns.
+pub fn MysqlColumnBuilder.on_update_now(move b: MysqlColumnBuilder) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.on_update_sql = .Some("CURRENT_TIMESTAMP")
+    out
+}
+
+/// Attach a foreign key reference (emitted as table-level `FOREIGN KEY (...) REFERENCES ...` for InnoDB).
+pub fn MysqlColumnBuilder.references(
+    move b: MysqlColumnBuilder,
+    ref_table: str,
+    ref_column: str,
+) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.references = .Some(spatter.ForeignKey {
+        ref_schema: .None,
+        ref_table: ref_table.clone(),
+        ref_column: ref_column.clone(),
+        on_delete: .None,
+        on_update: .None,
+    })
+    out
+}
+
+/// Attach a foreign key reference with explicit `ON DELETE` and `ON UPDATE` actions.
+pub fn MysqlColumnBuilder.references_with(
+    move b: MysqlColumnBuilder,
+    ref_table: str,
+    ref_column: str,
+    on_delete: Option<spatter.ForeignKeyAction>,
+    on_update: Option<spatter.ForeignKeyAction>,
+) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.references = .Some(spatter.ForeignKey {
+        ref_schema: .None,
+        ref_table: ref_table.clone(),
+        ref_column: ref_column.clone(),
+        on_delete,
+        on_update,
+    })
+    out
+}
+
+/// Attach a column-level `CHECK (<expr>)` constraint (MySQL 8.0.16+).
+pub fn MysqlColumnBuilder.check(move b: MysqlColumnBuilder, expr_sql: str) -> MysqlColumnBuilder from {} {
+    let out = move b
+    out.inner.check_sql = .Some(expr_sql.clone())
+    out
+}
+
+priv fn make_col_builder(name: str, sql_type: str) -> MysqlColumnBuilder from {} {
+    MysqlColumnBuilder {
+        inner: spatter.SchemaColumn {
+            name: name.clone(),
+            sql_type: sql_type.clone(),
+            nullable: true,
+        },
+    }
+}
+
+priv fn format_precision_scale(base: str, precision: u32, scale: u32) -> str from {} {
+    let out = std.text.with_capacity(base.len() + 12)
+    out.push(base)
+    out.push("(")
+    std.text.push_u64(mut out, precision.to_u64())
+    out.push(", ")
+    std.text.push_u64(mut out, scale.to_u64())
+    out.push(")")
+    out
+}
+
+priv fn format_len_type(base: str, len: u32) -> str from {} {
+    let out = std.text.with_capacity(base.len() + 12)
+    out.push(base)
+    out.push("(")
+    std.text.push_u64(mut out, len.to_u64())
+    out.push(")")
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Drizzle-style MySQL column type constructors
+// ---------------------------------------------------------------------------
+
+/// MySQL `BIGINT UNSIGNED NOT NULL AUTO_INCREMENT` (Drizzle `serial`).
+pub fn serial(name: str) -> MysqlColumnBuilder from {} {
+    make_col_builder(name, "BIGINT").unsigned().auto_increment()
+}
+
+pub fn tinyint(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "TINYINT") }
+pub fn smallint(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "SMALLINT") }
+pub fn mediumint(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "MEDIUMINT") }
+pub fn int_col(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "INT") }
+pub fn bigint(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "BIGINT") }
+
+pub fn boolean(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "TINYINT(1)") }
+pub fn float_col(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "FLOAT") }
+pub fn double_col(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "DOUBLE") }
+
+pub fn decimal(name: str, precision: u32, scale: u32) -> MysqlColumnBuilder from {} {
+    make_col_builder(name, format_precision_scale("DECIMAL", precision, scale))
+}
+
+pub fn varchar(name: str, max_len: u32) -> MysqlColumnBuilder from {} {
+    make_col_builder(name, format_len_type("VARCHAR", max_len))
+}
+
+pub fn char_col(name: str, len: u32) -> MysqlColumnBuilder from {} {
+    make_col_builder(name, format_len_type("CHAR", len))
+}
+
+pub fn tinytext(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "TINYTEXT") }
+pub fn text(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "TEXT") }
+pub fn mediumtext(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "MEDIUMTEXT") }
+pub fn longtext(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "LONGTEXT") }
+
+pub fn binary_col(name: str, len: u32) -> MysqlColumnBuilder from {} {
+    make_col_builder(name, format_len_type("BINARY", len))
+}
+
+pub fn varbinary(name: str, max_len: u32) -> MysqlColumnBuilder from {} {
+    make_col_builder(name, format_len_type("VARBINARY", max_len))
+}
+
+pub fn blob(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "BLOB") }
+pub fn mediumblob(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "MEDIUMBLOB") }
+pub fn longblob(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "LONGBLOB") }
+
+pub fn date(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "DATE") }
+pub fn time(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "TIME") }
+pub fn datetime(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "DATETIME") }
+pub fn timestamp(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "TIMESTAMP") }
+pub fn year(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "YEAR") }
+
+pub fn json(name: str) -> MysqlColumnBuilder from {} { make_col_builder(name, "JSON") }
+
+/// MySQL `ENUM('a', 'b', ...)` column type (safely single-quote escaping each label).
+pub fn mysql_enum(name: str, values: [str]) -> MysqlColumnBuilder from {} {
+    let out = std.text.with_capacity(16 + values.len() * 12)
+    out.push("ENUM(")
+    for i in 0..values.len() {
+        if i > 0 { out.push(", ") }
+        out.push("'")
+        let v = values[i]
+        let bs: [u8] = v
+        let start: u64 = 0
+        for j in 0..bs.len() {
+            if bs[j] == '\'' {
+                if j > start { out.push(v[start..j]) }
+                out.push("''")
+                start = j + 1
+            }
+        }
+        if start < bs.len() {
+            out.push(v[start..bs.len()])
+        }
+        out.push("'")
+    }
+    out.push(")")
+    make_col_builder(name, out)
+}
+
+// ---------------------------------------------------------------------------
+// Table & index builders
+// ---------------------------------------------------------------------------
+
+/// Build a `spatter.SchemaTable` for MySQL from a list of `MysqlColumnBuilder`s.
+pub fn mysql_table(name: str, move cols: Vec<MysqlColumnBuilder>) -> spatter.SchemaTable from {} {
+    let built: Vec<spatter.SchemaColumn> = Vec.with_capacity<spatter.SchemaColumn>(cols.len())
+    for c in move cols {
+        built.push(c.build())
+    }
+    spatter.SchemaTable {
+        schema: .None,
+        name: name.clone(),
+        columns: move built,
+    }
+}
+
+/// Set the MySQL storage engine on `tbl` (e.g. `"InnoDB"`).
+pub fn with_engine(move tbl: spatter.SchemaTable, engine: str) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.engine = .Some(engine.clone())
+    out
+}
+
+/// Set the MySQL `DEFAULT CHARSET` on `tbl` (e.g. `"utf8mb4"`).
+pub fn with_charset(move tbl: spatter.SchemaTable, charset: str) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.charset = .Some(charset.clone())
+    out
+}
+
+/// Set the MySQL `COLLATE` on `tbl` (e.g. `"utf8mb4_unicode_ci"`).
+pub fn with_collation(move tbl: spatter.SchemaTable, collation: str) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.collation = .Some(collation.clone())
+    out
+}
+
+/// Attach a composite `PRIMARY KEY` to `tbl`.
+pub fn with_primary_key(move tbl: spatter.SchemaTable, cols: [str]) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.primary_key_cols = []
+    for i in 0..cols.len() {
+        out.primary_key_cols.push(cols[i].clone())
+    }
+    out
+}
+
+/// Attach a multi-column `UNIQUE` constraint to `tbl`.
+pub fn with_unique(move tbl: spatter.SchemaTable, name: Option<str>, cols: [str]) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    let list: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0..cols.len() {
+        list.push(cols[i].clone())
+    }
+    out.unique_constraints.push(spatter.UniqueConstraint {
+        name: name.clone(),
+        columns: move list,
+    })
+    out
+}
+
+/// Attach a table-level `CHECK (<expr>)` constraint to `tbl` (MySQL 8.0.16+).
+pub fn with_check(move tbl: spatter.SchemaTable, name: Option<str>, expr_sql: str) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.check_constraints.push(spatter.CheckConstraint {
+        name: name.clone(),
+        expr_sql: expr_sql.clone(),
+    })
+    out
+}
+
+/// Attach a secondary index definition to `tbl`.
+pub fn with_index(move tbl: spatter.SchemaTable, idx: spatter.IndexDef) -> spatter.SchemaTable from {} {
+    let out = move tbl
+    out.indexes.push(idx.clone())
+    out
+}
+
+/// Construct a standard MySQL B-Tree `IndexDef`.
+pub fn index(name: str, table: str, cols: [str]) -> spatter.IndexDef from {} {
+    let list: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0..cols.len() {
+        list.push(cols[i].clone())
+    }
+    spatter.IndexDef {
+        name: name.clone(),
+        schema: .None,
+        table: table.clone(),
+        columns: move list,
+        unique: false,
+        method: .None,
+        where_sql: .None,
+    }
+}
+
+/// Construct a `UNIQUE` MySQL `IndexDef`.
+pub fn unique_index(name: str, table: str, cols: [str]) -> spatter.IndexDef from {} {
+    let out = index(name, table, cols)
+    out.unique = true
+    out
+}

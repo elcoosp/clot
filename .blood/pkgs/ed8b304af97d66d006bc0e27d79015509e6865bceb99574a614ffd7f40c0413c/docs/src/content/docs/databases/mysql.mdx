@@ -1,0 +1,58 @@
+---
+title: MySQL
+description: MySQL 8.0 dialect (spatter.mysql) schema attributes, upserts, and InnoDB DDL.
+---
+
+The `spatter.mysql` module provides the `spatter.mysql.Mysql` dialect marker, `@derive(spatter.mysql.Table)`, and MySQL 8.0 DDL builders.
+
+- **Quoting:** backticks (`` `customers` ``)
+- **Placeholders:** `?`
+- **Empty-row insert:** `INSERT INTO `table` () VALUES ()`
+
+## Connecting
+
+Blood does not ship a first-party `sql.mysql` driver yet. Use `spatter.mysql` either through a custom `layer ...: sql.Db` returning `sql.Dialect.Mysql`, or by calling `.to_sql()?` to pass `built.sql` and `built.params` to your client (and `sql.Recorder(sql.Dialect.Mysql)` in unit tests). See [Connecting to a Database](/getting-started/connecting/) for examples.
+
+## Table definition
+
+```blood
+@derive(spatter.mysql.Table, Eq, Show)
+@spatter.mysql.Table(name: "customers", engine: "InnoDB", charset: "utf8mb4")
+pub struct Customer {
+    @spatter.mysql.Table(pk: true, auto_increment: true, unsigned: true)
+    pub id: i64,
+    @spatter.mysql.Table(unique: true)
+    pub email: str,
+    pub note: Option<str>,
+    @spatter.mysql.Table(default_sql: "0")
+    pub credits: i64,
+}
+```
+
+<Aside type="note" title="Indexed text columns">
+  MySQL cannot index unbounded `TEXT` or `LONGBLOB` columns without a key prefix. `@derive(spatter.mysql.Table)` automatically infers `VARCHAR(255)` / `VARBINARY(255)` for `str` / `Vec<u8>` fields marked `pk` or `unique`.
+</Aside>
+
+## MySQL-specific features
+
+- **Table options:** `engine`, `charset`, and `collation` on the struct header (`ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).
+- **Column modifiers:** `auto_increment: true`, `unsigned: true`, and `on_update_sql: "CURRENT_TIMESTAMP"`.
+- **InnoDB foreign keys:** `references` emits table-level `FOREIGN KEY (`col`) REFERENCES `parent` (`id`)` constraints (required by InnoDB, which ignores inline `REFERENCES`).
+- **Upserts & `INSERT IGNORE`:**
+  ```blood
+  let c = Customer.cols()
+
+  let n = Customer.insert()
+      .values_many([
+          .{ email: "ada@shop.dev" },
+          .{ email: "grace@shop.dev", note: .Some("vip"), credits: .Some(50) },
+      ])
+      .on_duplicate_key_update([spatter.set_values(c.note), spatter.set(c.credits, 100)])
+      .exec()?
+
+  let ignored = Customer.insert()
+      .ignore()
+      .values(.{ email: "ada@shop.dev" })
+      .exec()?
+  ```
+- **Compile-time guards:** `RETURNING`, `ILIKE`, `NULLS FIRST/LAST`, `DISTINCT ON`, `ON CONFLICT`, and `UPDATE ... FROM` are rejected at compile time on `Mysql`.

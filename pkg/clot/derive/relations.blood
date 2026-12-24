@@ -1,0 +1,2 @@
+/// `@derive(clot.Relations)` — deriver compile-time (à implémenter — WP-3.1).
+namespace clot

@@ -1,0 +1,176 @@
+/// Dialect-agnostic schema and DDL metadata model.
+///
+/// Dialect modules (`spatter.pg`, and future `spatter.mysql` / `spatter.sqlite`) build
+/// `SchemaTable`, `SchemaColumn`, `ForeignKey`, and `IndexDef` records and render them into
+/// dialect-native DDL (`CREATE TABLE`, `DROP TABLE`, `CREATE INDEX`).
+namespace spatter
+
+/// Referential action for foreign key `ON DELETE` / `ON UPDATE` clauses.
+@derive(Copy, Eq, Show)
+pub enum ForeignKeyAction {
+    NoAction,
+    Restrict,
+    Cascade,
+    SetNull,
+    SetDefault,
+}
+
+/// Render a `ForeignKeyAction` as standard SQL keywords.
+pub fn ForeignKeyAction.to_sql(a: ForeignKeyAction) -> str from {} {
+    match a {
+        .NoAction => "NO ACTION",
+        .Restrict => "RESTRICT",
+        .Cascade => "CASCADE",
+        .SetNull => "SET NULL",
+        .SetDefault => "SET DEFAULT",
+    }
+}
+
+/// Foreign key reference attached to a column or table.
+@derive(Eq, Show)
+pub struct ForeignKey {
+    pub ref_schema: Option<str> = .None,
+    pub ref_table: str,
+    pub ref_column: str,
+    pub on_delete: Option<ForeignKeyAction> = .None,
+    pub on_update: Option<ForeignKeyAction> = .None,
+}
+
+/// Index access method (primarily used by PostgreSQL; MySQL/SQLite use B-Tree by default).
+@derive(Copy, Eq, Show)
+pub enum IndexMethod {
+    Btree,
+    Hash,
+    Gin,
+    Gist,
+    Brin,
+}
+
+/// Render an `IndexMethod` as its SQL keyword.
+pub fn IndexMethod.to_sql(m: IndexMethod) -> str from {} {
+    match m {
+        .Btree => "btree",
+        .Hash => "hash",
+        .Gin => "gin",
+        .Gist => "gist",
+        .Brin => "brin",
+    }
+}
+
+/// Definition of a single column within a `SchemaTable`.
+@derive(Eq, Show)
+pub struct SchemaColumn {
+    pub name: str,
+    pub sql_type: str,
+    pub nullable: bool = false,
+    pub primary_key: bool = false,
+    pub unique: bool = false,
+    pub default_sql: Option<str> = .None,
+    pub generated_identity: bool = false,
+    pub auto_increment: bool = false,
+    pub unsigned: bool = false,
+    pub on_update_sql: Option<str> = .None,
+    pub references: Option<ForeignKey> = .None,
+    pub check_sql: Option<str> = .None,
+}
+
+/// Table-level multi-column unique constraint.
+@derive(Eq, Show)
+pub struct UniqueConstraint {
+    pub name: Option<str> = .None,
+    pub columns: Vec<str>,
+}
+
+/// Table-level check constraint.
+@derive(Eq, Show)
+pub struct CheckConstraint {
+    pub name: Option<str> = .None,
+    pub expr_sql: str,
+}
+
+/// Secondary index definition for a table.
+@derive(Eq, Show)
+pub struct IndexDef {
+    pub name: str,
+    pub schema: Option<str> = .None,
+    pub table: str,
+    pub columns: Vec<str>,
+    pub unique: bool = false,
+    pub method: Option<IndexMethod> = .None,
+    pub where_sql: Option<str> = .None,
+}
+
+/// Options controlling `DROP TABLE` and `DROP INDEX` DDL emission.
+@derive(Copy, Eq, Show)
+pub struct DropOptions {
+    pub if_exists: bool = true,
+    pub cascade: bool = false,
+}
+
+/// Full declarative schema definition for one SQL table.
+@derive(Eq, Show)
+pub struct SchemaTable {
+    pub schema: Option<str> = .None,
+    pub name: str,
+    pub columns: Vec<SchemaColumn>,
+    pub primary_key_cols: Vec<str> = [],
+    pub unique_constraints: Vec<UniqueConstraint> = [],
+    pub check_constraints: Vec<CheckConstraint> = [],
+    pub indexes: Vec<IndexDef> = [],
+    pub engine: Option<str> = .None,
+    pub charset: Option<str> = .None,
+    pub collation: Option<str> = .None,
+    pub strict: bool = false,
+    pub without_rowid: bool = false,
+}
+
+/// Parse a `"table.column"` or `"schema.table.column"` reference string into a `ForeignKey`.
+/// Fails with `sql.Error.Usage` if any segment is missing or invalid.
+pub fn parse_foreign_key_ref(
+    spec: str,
+    on_delete: Option<ForeignKeyAction>,
+    on_update: Option<ForeignKeyAction>,
+) -> ForeignKey from {} fails { sql.Error } {
+    let parts = spec.split(".")
+    if parts.len() == 2 {
+        let tbl = parts[0].clone()
+        let col = parts[1].clone()
+        validate_ident(tbl)?
+        validate_ident(col)?
+        return ForeignKey {
+            ref_schema: .None,
+            ref_table: tbl,
+            ref_column: col,
+            on_delete,
+            on_update,
+        }
+    }
+    if parts.len() == 3 {
+        let sch = parts[0].clone()
+        let tbl = parts[1].clone()
+        let col = parts[2].clone()
+        validate_ident(sch)?
+        validate_ident(tbl)?
+        validate_ident(col)?
+        return ForeignKey {
+            ref_schema: .Some(sch),
+            ref_table: tbl,
+            ref_column: col,
+            on_delete,
+            on_update,
+        }
+    }
+    fail sql.Error.Usage
+}
+
+/// Parse a foreign key action keyword (case-insensitive: `"CASCADE"`, `"RESTRICT"`,
+/// `"SET NULL"`, `"SET DEFAULT"`, `"NO ACTION"`).
+pub fn parse_fk_action(raw: str) -> ForeignKeyAction from {} fails { sql.Error } {
+    let s = raw.trim()
+    if s.eq_ignore_ascii_case("CASCADE") { return .Cascade }
+    if s.eq_ignore_ascii_case("RESTRICT") { return .Restrict }
+    if s.eq_ignore_ascii_case("SET NULL") { return .SetNull }
+    if s.eq_ignore_ascii_case("SET DEFAULT") { return .SetDefault }
+    if s.eq_ignore_ascii_case("NO ACTION") { return .NoAction }
+    fail sql.Error.Usage
+}

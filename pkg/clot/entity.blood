@@ -1,0 +1,105 @@
+/// clot — contrats publics gelés (voir docs/contracts.md).
+namespace clot
+
+/// Erreurs propres à clot. Les erreurs de base restent `sql.Error`, jamais enveloppées.
+@derive(Eq, Show)
+pub enum Error {
+    Conflict { expected: i64, actual: i64 },
+    NotFound,
+    Blocked { problems: u32 },
+    Destructive { file: str },
+    Drift { tables: u32 },
+    Usage,
+}
+
+/// Une page keyset : `next_after` est la clé primaire à passer au `after` de la page suivante.
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub next_after: Option<i64>,
+}
+
+/// Un parent accompagné de ses relations chargées explicitement par `R.load(parents)`.
+pub struct With<M, R> {
+    pub model: M,
+    pub rels: R,
+}
+
+/// Spécification de table lue par le CLI : nom SQL + DDL `CREATE TABLE` rendu par spatter.
+pub struct Table {
+    pub name: str,
+    pub create_sql: str,
+}
+
+/// Implémenté par `@derive(clot.Entity)` pour exposer la table au CLI de migration.
+pub trait TableDef {
+    fn table_name() -> str from {}
+    fn create_sql() -> str from {}
+}
+
+/// Attributs acceptés par `@clot.Entity(...)` (header et champs).
+pub struct EntityAttrs {
+    pub timestamps: bool = false,
+    pub version: bool = false,
+    pub soft_delete: bool = false,
+    pub conflict: str = "",
+    pub renamed_from: str = "",
+}
+
+/// Attributs acceptés par `@clot.Relations(...)` (header et champs).
+pub struct RelationAttrs {
+    pub parent: str = "",
+    pub kind: str = "",
+    pub fk: str = "",
+    pub order: str = "",
+    pub limit: i64 = 0,
+    pub via: str = "",
+    pub from: str = "",
+    pub to: str = "",
+}
+
+/// Marqueur porteur des attributs `@clot.Entity(...)` ; le deriver vit dans derive/entity.blood.
+pub trait Entity {}
+
+/// Marqueur porteur des attributs `@clot.Relations(...)` ; le deriver vit dans derive/relations.blood.
+pub trait Relations {}
+
+/// Un pas de migration rendu par le differ.
+pub struct Step {
+    pub sql: str,
+    pub destructive: bool,
+    pub table: str,
+}
+
+/// Nature d'un blocage de migration.
+@derive(Copy, Eq, Show)
+pub enum ProblemKind {
+    MissingInDb,
+    MissingInModel,
+    TypeChanged,
+    NullabilityChanged,
+    DefaultChanged,
+    UniqueChanged,
+    ForeignKeyChanged,
+    PrimaryKeyChanged,
+    NeedsRewrite,
+}
+
+/// Un problème de migration bloquant : aucun SQL n'est émis tant qu'il en reste.
+pub struct Problem {
+    pub table: str,
+    pub column: str,
+    pub kind: ProblemKind,
+    pub message: str,
+}
+
+/// Résultat d'un diff modèle × cible.
+pub struct Plan {
+    pub steps: Vec<Step>,
+    pub problems: Vec<Problem>,
+    pub notes: Vec<str>,
+}
+
+/// Uploadé par `@derive(clot.Entity)` : `clot.TableDef for T`.
+pub fn TableDef.as_table<T: TableDef>() -> Table from {} {
+    Table { name: T.table_name(), create_sql: T.create_sql() }
+}

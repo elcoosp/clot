@@ -1,0 +1,75 @@
+---
+title: Select & Filtering
+description: Query rows with typed joins, CTEs, ordering, pagination, and single-row helpers.
+---
+
+Start a `SELECT` with either the table shortcut (`User.select()`) or `spatter.select(User.table())`. Both produce a `spatter.Select<D, User>` that infers the SQL dialect and decoded row type automatically.
+
+```blood
+let u = User.cols()
+
+let users = User.select()
+    .filter(u.views.gte(10))
+    .filter(u.email.ilike("%@acme.com"))
+    .order(u.views.desc_nulls_last())
+    .limit(20)
+    .offset(0)
+    .all()?
+```
+
+Multiple `.filter(...)` calls compose with `AND`. Use `.filter_opt(cond)` to conditionally apply an `Option<Expr<D, bool>>` without branching.
+
+## Single-row and scalar execution
+
+| Method | Return type | Behavior |
+|---|---|---|
+| `.all()?` | `Vec<T>` | Decodes all matching rows |
+| `.one()?` | `T` | Expects strictly 1 row (`NotFound` on 0, `Decode` on >1) |
+| `.opt()?` | `Option<T>` | Expects 0 or 1 row (`Decode` on >1) |
+| `.first()?` | `Option<T>` | Applies `LIMIT 1` automatically (preserves explicit `LIMIT 0`) |
+| `.scalar()?` | `T` | Decodes a single cell from `spatter.select_scalar(...)` |
+| `.scalar_opt()?` | `Option<T>` | Decodes an optional single cell (`.None` on 0 rows or `NULL`) |
+
+```blood
+let by_id: User = User.select().filter(u.id.eq(42)).one()?
+let maybe: Option<User> = User.select().filter(u.email.eq("ada@acme.com")).opt()?
+let top: Option<User> = User.select().order(u.views.desc()).first()?
+
+let total: i64 = spatter.select_scalar(User.table(), spatter.count_all()).scalar()?
+```
+
+## Joins and aliases
+
+All standard join types are supported (`inner_join`, `left_join`, `right_join`, `full_join`, `cross_join`), and self-joins use `User.table_as("alias")` + `User.as_alias("alias")`:
+
+```blood
+let p = Post.cols()
+let t = PostTag.cols()
+
+let posts = Post.select()
+    .inner_join(PostTag.table(), t.post_id.eq_col(p.id))
+    .filter(t.tag.eq("blood"))
+    .distinct()
+    .all()?
+```
+
+## Grouping, CTEs, and subqueries
+
+```blood
+let popular = Post.select().filter(p.views.gte(40))
+let tagged_blood = spatter.select_scalar(PostTag.table(), t.post_id.to_expr())
+    .filter(t.tag.eq("blood"))
+
+let cte_tbl = spatter.sqlite.table("popular_posts")
+let cte_id = spatter.sqlite.col<i64>("popular_posts", "id")
+
+let count = spatter.select_scalar(cte_tbl, spatter.count_all())
+    .with_cte("popular_posts", popular)
+    .filter(cte_id.in_subquery(tagged_blood))
+    .scalar()?
+```
+
+## Dialect-gated clauses
+
+- `.distinct_on([u.email.select()])` — compile-time gated to `D: SupportsDistinctOn` (PostgreSQL).
+- `.for_update()`, `.for_update_nowait()`, `.for_update_skip_locked()`, `.for_share()` — compile-time gated to `D: SupportsRowLock` (PostgreSQL, MySQL).

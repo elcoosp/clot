@@ -1,0 +1,183 @@
+/// Unit tests for Spatter core: dialects, identifier safety, SQL AST, typed expressions,
+/// placeholder rebasing, and multi-dialect extensibility.
+namespace spatter.tests
+
+// A mock MySQL-style dialect proving Spatter's core builders work cleanly across dialects
+// with backtick quoting, `?` placeholders, and compile-time capability gating.
+@derive(Copy, Eq, Show)
+priv struct MockMysql {}
+
+impl spatter.Dialect for MockMysql {
+    fn sql_dialect() -> sql.Dialect { sql.Dialect.Mysql }
+    fn dialect_name() -> str { "mysql" }
+    fn quote_ident(name: str) -> str { spatter.quote_backtick(name) }
+    fn placeholder(_index: u64) -> str { "?" }
+    fn supports_set_default() -> bool { true }
+    fn supports_default_values() -> bool { false }
+    fn default_values_sql() -> str { " () VALUES ()" }
+    fn max_bind_params() -> u64 { 65_535 }
+}
+
+impl spatter.SupportsOnDuplicateKey for MockMysql {
+    fn on_duplicate_key_supported() -> bool { true }
+}
+
+impl spatter.SupportsRowLock for MockMysql {
+    fn row_lock_supported() -> bool { true }
+}
+
+priv struct MockItem {
+    pub id: i64,
+    pub sku: str,
+    pub stock: i64,
+}
+
+priv fn mock_items_table() -> spatter.Table<MockMysql, MockItem, spatter.NoModel, spatter.NoModel> from {} {
+    spatter.Table.from_parts<MockMysql, MockItem, spatter.NoModel, spatter.NoModel>(.None, "items", .None, ["id", "sku", "stock"])
+}
+
+test "identifier validation accepts valid names and rejects injection attempts" {
+    assert spatter.is_valid_ident("users")
+    assert spatter.is_valid_ident("_private_1")
+    assert spatter.is_valid_ident("OrderItems2")
+    assert !spatter.is_valid_ident("")
+    assert !spatter.is_valid_ident("1leading_digit")
+    assert !spatter.is_valid_ident("users; DROP TABLE users")
+    assert !spatter.is_valid_ident("a.b")
+    assert !spatter.is_valid_ident("bad\"quote")
+    assert !spatter.is_valid_ident("bad`tick")
+    assert !spatter.is_valid_ident("has space")
+    assert !spatter.is_valid_ident("bad--comment")
+}
+
+test "quoting and placeholder helpers" {
+    assert spatter.quote_double("users") == "\"users\""
+    assert spatter.quote_backtick("users") == "`users`"
+    assert spatter.placeholder_dollar(1) == "$1"
+    assert spatter.placeholder_dollar(42) == "$42"
+}
+
+test "typed comparison and boolean expressions render sequentially for Postgres" {
+    let t = spatter.pg.table("users")
+    let id_col = spatter.pg.col<i64>("users", "id")
+    let email_col = spatter.pg.col<str>("users", "email")
+    let age_col = spatter.pg.col<i64>("users", "age")
+    let bio_col = spatter.pg.col<Option<str>>("users", "bio")
+
+    let cond = spatter.and(
+        spatter.or(id_col.eq(10), age_col.between(18, 65)),
+        spatter.and(
+            spatter.ilike(email_col, "%@acme.com"),
+            spatter.and(spatter.is_not_null(bio_col), spatter.eq_some(bio_col, "builder")),
+        ),
+    )
+
+    let q = spatter.select_cols(t, [id_col.select()])
+        .filter(cond)
+        .to_sql()?
+
+    assert q.sql == "SELECT \"users\".\"id\" FROM \"users\" WHERE ((\"users\".\"id\" = $1 OR \"users\".\"age\" BETWEEN $2 AND $3) AND (\"users\".\"email\" ILIKE $4 AND (\"users\".\"bio\" IS NOT NULL AND \"users\".\"bio\" = $5)))"
+    assert q.params.len() == 5
+    assert q.params[0] == sql.int(10)
+    assert q.params[1] == sql.int(18)
+    assert q.params[2] == sql.int(65)
+    assert q.params[3] == sql.text("%@acme.com")
+    assert q.params[4] == sql.text("builder")
+}
+
+test "empty in_array and not_in_array emit safe SQL predicates" {
+    let t = spatter.pg.table("users")
+    let id_col = spatter.pg.col<i64>("users", "id")
+    let empty_ids: Vec<i64> = []
+
+    let q_in = spatter.select_cols(t, [id_col.select()])
+        .filter(id_col.in_array(empty_ids.view_of()))
+        .to_sql()?
+    assert q_in.sql == "SELECT \"users\".\"id\" FROM \"users\" WHERE 1 = 0"
+    assert q_in.params.len() == 0
+
+    let q_not_in = spatter.select_cols(t, [id_col.select()])
+        .filter(id_col.not_in_array(empty_ids.view_of()))
+        .to_sql()?
+    assert q_not_in.sql == "SELECT \"users\".\"id\" FROM \"users\" WHERE 1 = 1"
+    assert q_not_in.params.len() == 0
+
+    let ids: Vec<i64> = [1, 2, 3]
+    let q_non_empty = spatter.select_cols(t, [id_col.select()])
+        .filter(id_col.in_array(ids.view_of()))
+        .to_sql()?
+    assert q_non_empty.sql == "SELECT \"users\".\"id\" FROM \"users\" WHERE \"users\".\"id\" IN ($1, $2, $3)"
+    assert q_non_empty.params.len() == 3
+}
+
+test "raw sql escape hatch rebases Postgres placeholders without touching string literals" {
+    let t = spatter.pg.table("events")
+    let id_col = spatter.pg.col<i64>("events", "id")
+    let tag: str = "launch"
+    let min_score: i64 = 50
+    let custom = spatter.raw<spatter.pg.Pg, bool>(
+        sql"payload->>'café' <> '$1' AND tag = $tag AND score >= $min_score",
+    )
+
+    let q = spatter.select_cols(t, [id_col.select()])
+        .filter(id_col.gt(100))
+        .filter(custom)
+        .to_sql()?
+
+    assert q.sql == "SELECT \"events\".\"id\" FROM \"events\" WHERE (\"events\".\"id\" > $1) AND (payload->>'café' <> '$1' AND tag = $2 AND score >= $3)"
+    assert q.params.len() == 3
+    assert q.params[0] == sql.int(100)
+    assert q.params[1] == sql.text("launch")
+    assert q.params[2] == sql.int(50)
+}
+
+test "and_some drops None predicates cleanly" {
+    let t = spatter.pg.table("users")
+    let id_col = spatter.pg.col<i64>("users", "id")
+    let email_col = spatter.pg.col<str>("users", "email")
+
+    let opts: Vec<Option<spatter.Expr<spatter.pg.Pg, bool>>> = [
+        .None,
+        .Some(id_col.gte(5)),
+        .None,
+        .Some(email_col.like("%.io")),
+    ]
+    let combined = spatter.and_some(opts.view_of())
+    let q = spatter.select_cols(t, [id_col.select()])
+        .filter_opt(combined)
+        .to_sql()?
+
+    assert q.sql == "SELECT \"users\".\"id\" FROM \"users\" WHERE (\"users\".\"id\" >= $1) AND (\"users\".\"email\" LIKE $2)"
+    assert q.params.len() == 2
+}
+
+test "multi-dialect extensibility with MockMysql renders backticks, ? placeholders, and ON DUPLICATE KEY UPDATE" {
+    let items = mock_items_table()
+    let sku_col = spatter.Column.new<MockMysql, str>("items", "sku")
+    let stock_col = spatter.Column.new<MockMysql, i64>("items", "stock")
+
+    let sel = spatter.select(items)
+        .filter(spatter.and(sku_col.eq("WIDGET-1"), stock_col.gt(0)))
+        .order(stock_col.desc())
+        .limit(10)
+        .for_update()
+        .to_sql()?
+
+    assert sel.sql == "SELECT `items`.`id`, `items`.`sku`, `items`.`stock` FROM `items` WHERE (`items`.`sku` = ? AND `items`.`stock` > ?) ORDER BY `items`.`stock` DESC LIMIT 10 FOR UPDATE"
+    assert sel.params.len() == 2
+    assert sel.params[0] == sql.text("WIDGET-1")
+    assert sel.params[1] == sql.int(0)
+
+    let ins = spatter.insert(items)
+        .set_col(sku_col, "WIDGET-1")
+        .set_col(stock_col, 25)
+        .on_duplicate_key_update([spatter.set(stock_col, 25)])
+        .to_sql()?
+
+    assert ins.sql == "INSERT INTO `items` (`sku`, `stock`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `stock` = ?"
+    assert ins.params.len() == 3
+
+    // MockMysql has supports_default_values() == false, so DEFAULT VALUES fails cleanly.
+    let bad_def = try spatter.insert(items).default_values().to_sql()
+    assert bad_def is .Err(sql.Error.Usage)
+}
