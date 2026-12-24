@@ -1,0 +1,158 @@
+namespace blog
+
+priv fn setup() -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec(User.create_table_sql(), [])?
+    let _ = sql.exec(Post.create_table_sql(), [])?
+    let _ = sql.exec(Tag.create_table_sql(), [])?
+    let _ = sql.exec(PostTag.create_table_sql(), [])?
+}
+
+test "blog: create, find, patch, save, page, destroy" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup()?
+        let u = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
+        assert u.id == 1i64 && u.version == 0i64 && u.deleted_at is .None
+        assert User.exists(u.id)?
+        assert User.find(u.id)? is .Some { value: found } && found.email == "ada@acme.dev"
+        assert User.find_or_fail(u.id)?.name == "Ada"
+
+        let patched = User.patch(u.id, .{ name: .Set("Ada Lovelace") })?
+        assert patched.name == "Ada Lovelace"
+
+        let saved = User.save(User {
+            id: u.id, email: "ada@new.dev", name: "Ada L.",
+            created_at: u.created_at, updated_at: u.updated_at, version: 0i64, deleted_at: .None,
+        })?
+        assert saved.email == "ada@new.dev" && saved.version == 1i64
+
+        let others = User.create_many([
+            .{ email: "bob@acme.dev", name: "Bob" },
+            .{ email: "cy@acme.dev", name: "Cy" },
+        ])?
+        assert others.len() == 2u64
+        let first = User.page(.None, 2u64)?
+        assert first.items.len() == 2u64 && first.next_after == .Some(2i64)
+        let second = User.page(first.next_after, 2u64)?
+        assert second.items.len() == 1u64 && second.next_after is .None
+
+        assert User.destroy(others[0].id)? == 1i64
+        assert User.find(others[0].id)? is .None
+    }
+}
+
+test "blog: upsert sur email unique" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup()?
+        let first = User.upsert(.{ email: "ada@acme.dev", name: "Ada" })?
+        let second = User.upsert(.{ email: "ada@acme.dev", name: "Ada L." })?
+        assert second.id == first.id && second.name == "Ada L."
+        assert User.query().all()?.len() == 1u64
+    }
+}
+
+test "blog: soft delete, alive() et restore" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup()?
+        let u1 = User.create(.{ email: "a@acme.dev", name: "A" })?
+        let _u2 = User.create(.{ email: "b@acme.dev", name: "B" })?
+        assert User.soft_delete(u1.id)? == 1i64
+        let alive = User.query().filter(User.alive()).all()?
+        assert alive.len() == 1u64 && alive[0].name == "B"
+        assert User.query().all()?.len() == 2u64
+        assert User.restore(u1.id)? == 1i64
+        assert User.query().filter(User.alive()).all()?.len() == 2u64
+    }
+}
+
+test "blog: version optimiste, Conflict sur expected périmé" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup()?
+        let u = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
+        let v1 = User.patch_at(u.id, 0i64, .{ name: .Set("Ada 1") })?
+        assert v1.version == 1i64
+        let conflict: bool = try {
+            let _ = User.patch_at(u.id, 0i64, .{ name: .Set("Ada 2") })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        assert conflict
+        assert User.find_or_fail(u.id)?.name == "Ada 1"
+    }
+}
+
+test "blog: relations has_many, belongs_to, many_to_many + QueryBudget" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup()?
+        let ada = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
+        let bob = User.create(.{ email: "bob@acme.dev", name: "Bob" })?
+        let p1 = Post.create(.{ author_id: ada.id, title: "Hello", slug: "hello", views: 0i64 })?
+        let p2 = Post.create(.{ author_id: ada.id, title: "Second", slug: "second", views: 0i64 })?
+        let p3 = Post.create(.{ author_id: bob.id, title: "Bob post", slug: "bob-post", views: 0i64 })?
+        let orm = Tag.create(.{ name: "orm" })?
+        let sql_tag = Tag.create(.{ name: "sql" })?
+        let _ = spatter.insert(PostTag.table()).values(.{ post_id: p1.id, tag_id: orm.id }).returning_one()?
+        let _ = spatter.insert(PostTag.table()).values(.{ post_id: p1.id, tag_id: sql_tag.id }).returning_one()?
+        let _ = spatter.insert(PostTag.table()).values(.{ post_id: p2.id, tag_id: orm.id }).returning_one()?
+
+        let users = provide { sql.QueryBudget(1u64) } {
+            UserRels.load([ada.clone(), bob.clone()])?
+        }
+        assert users.len() == 2u64
+        assert users[0].rels.posts.len() == 2u64
+        assert users[1].rels.posts.len() == 1u64 && users[1].rels.posts[0].title == "Bob post"
+
+        let posts = provide { sql.QueryBudget(3u64) } {
+            PostRels.load([p1.clone(), p2.clone(), p3.clone()])?
+        }
+        assert posts.len() == 3u64
+        assert posts[0].rels.author is .Some { value: a } && a.name == "Ada"
+        assert posts[0].rels.tags.len() == 2u64
+        assert posts[0].rels.tags[0].name == "orm" && posts[0].rels.tags[1].name == "sql"
+        assert posts[2].rels.author is .Some { value: b } && b.name == "Bob"
+        assert posts[2].rels.tags.len() == 0u64
+    }
+}
+
+test "blog: transaction commit et rollback avec _in(tx)" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup()?
+        let id = sql.tx() { tx =>
+            User.create_in(tx, .{ email: "tx@acme.dev", name: "Tx" })?.id
+        }?
+        assert sql.tx() { tx => User.exists_in(tx, id)? }?
+        let rolled: bool = try {
+            let _ = sql.tx() { tx =>
+                let _ = User.create_in(tx, .{ email: "rb@acme.dev", name: "RB" })?
+                fail sql.Error.Usage
+            }?
+            false
+        } catch {
+            sql.Error.Usage => true
+            _ => ?
+        }
+        assert rolled
+        assert User.query().all()?.len() == 1u64
+    }
+}
+
+test "blog: CLI plan, generate, verify sous MemFs" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        let plan: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert clot.cli.run(tables().view_of(), plan) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("CREATE TABLE")
+        assert out.contains("\"table\":\"users\"")
+
+        let gen: Vec<str> = ["generate", "init", "--dir", "/migrations", "--gen", "/migrations.gen.blood"]
+        assert clot.cli.run(tables().view_of(), gen) == 0u8
+        assert std.sys.Fs.exists("/migrations/0001_init.sql")?
+
+        let verify: Vec<str> = ["verify", "--dir", "/migrations", "--json"]
+        assert clot.cli.run(tables().view_of(), verify) == 0u8
+        let plan2: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert clot.cli.run(tables().view_of(), plan2) == 0u8
+    }
+}

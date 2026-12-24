@@ -1,0 +1,94 @@
+/// Blog : schéma + relations + point d'entrée CLI de l'application.
+namespace blog
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "users", strict: true)
+@clot.Entity(timestamps: true, version: true, soft_delete: true, conflict: "email")
+pub struct User {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub email: str,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "posts", strict: true)
+@clot.Entity(timestamps: true)
+pub struct Post {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(references: "users.id", on_delete: "CASCADE")
+    pub author_id: i64,
+    pub title: str,
+    @spatter.sqlite.Table(unique: true)
+    pub slug: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub views: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "tags", strict: true)
+@clot.Entity()
+pub struct Tag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, Copy, Eq, Show)
+@spatter.sqlite.Table(name: "post_tags", strict: true)
+pub struct PostTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(references: "posts.id", on_delete: "CASCADE")
+    pub post_id: i64,
+    @spatter.sqlite.Table(references: "tags.id", on_delete: "CASCADE")
+    pub tag_id: i64,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "User")
+pub struct UserRels {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "id")
+    pub posts: Vec<Post>,
+    pub _parent: Option<User> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "Post")
+pub struct PostRels {
+    @clot.Relations(kind: "belongs_to", fk: "author_id")
+    pub author: Option<User>,
+    @clot.Relations(kind: "many_to_many", via: "post_tags", from: "post_id", to: "tag_id")
+    pub tags: Vec<Tag>,
+    pub _parent: Option<Post> = .None,
+}
+
+/// Source de vérité des migrations : lue par `clot plan/generate/check/snapshot`.
+pub fn tables() -> Vec<clot.Table> {
+    let list: Vec<clot.Table> = [
+        clot.Table { name: "users", create_sql: clot.TableDef.create_sql<User>().clone() },
+        clot.Table { name: "posts", create_sql: clot.TableDef.create_sql<Post>().clone() },
+        clot.Table { name: "tags", create_sql: clot.TableDef.create_sql<Tag>().clone() },
+        clot.Table { name: "post_tags", create_sql: PostTag.create_table_sql().clone() },
+    ]
+    list
+}
+
+/// Point d'entrée : `blood run blog.main -- --help` (le CLI est une bibliothèque).
+pub fn main() -> u8 needs { std.sys.Host } {
+    clot.cli.run(tables().view_of(), std.os.args())
+}

@@ -1,13 +1,117 @@
 # clot — recettes agent
 
-> Squelette M0. À compléter en WP-4.4 (8 recettes ≤ 120 lignes).
-> Spécification : `docs/spec.md` · Contrats : `docs/contracts.md` · Migrations : `docs/migrations.md`.
+API réelle (Blood 0.0.21, SQLite). Référence : `examples/blog`, `docs/contracts.md`.
 
-1. Définir une entité (`@derive(spatter.sqlite.Table, clot.Entity)`) — spec §3
-2. Migrer (`clot plan` / `clot generate NAME` / `clot migrate --db app.db`)
-3. CRUD (`T.create`, `T.find`, `T.patch`, `T.update`, `T.delete`, `T.page`)
-4. Relations (`@derive(clot.Relations)` + `UserRels.load(users)`)
-5. Transaction (`sql.tx_write(|mut tx| …)` + `T.*_in(tx, …)`)
-6. Tests (`provide { std.sys.Clock.Fixed, sql.sqlite.Memory }`, `sql.QueryBudget`)
-7. Erreurs (`sql.Error`, `clot.Error.Conflict`)
-8. Changement destructif (migration manuelle + `-- clot: destructive` + `--allow-destructive`)
+## 1. Entité
+```blood
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "users", strict: true)
+@clot.Entity(timestamps: true, version: true, soft_delete: true, conflict: "email")
+pub struct User {
+    @spatter.sqlite.Table(pk: true, auto_increment: true) pub id: i64,
+    @spatter.sqlite.Table(unique: true) pub email: str,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0") pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0") pub updated_at: i64,
+    @spatter.sqlite.Table(default_sql: "0") pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+```
+Opt-ins : `timestamps` → `created_at`/`updated_at`, `version` → `version`, `soft_delete` → `deleted_at`.
+Tout champ non-timestamp (ex. `views`) est obligatoire dans `T.ClotNew`.
+
+## 2. CRUD
+```blood
+let u = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
+let u = User.find_or_fail(id)?
+let u = User.patch(id, .{ name: .Set("Ada L.") })?
+let u = User.save(row_with_current_version)?
+let u = User.patch_at(id, expected_version, .{ name: .Set("Ada L.") })?
+let u = User.upsert(.{ email: "ada@acme.dev", name: "Ada" })?
+let p = User.page(.None, 20u64)?                     // p.items, p.next_after
+User.soft_delete(id)?; User.query().filter(User.alive()).all()?; User.restore(id)?
+User.destroy(id)?                                    // DELETE réel
+```
+`T.update()`/`T.delete()` sont les builders spatter. `T.query()` renvoie un `spatter.Select`
+(`T.cols().<champ>.eq(...)`, `.order(...)`, `.limit(...)`, `.all()?`, `.opt()?`).
+Pas de `find_by_<champ>` ni de filtrage auto du soft delete.
+
+## 3. Migrations CLI
+```blood
+pub fn tables() -> Vec<clot.Table> {
+    let list: Vec<clot.Table> = [clot.Table { name: "users", create_sql: clot.TableDef.create_sql<User>().clone() }]
+    list
+}
+pub fn main() -> u8 needs { std.sys.Host } { clot.cli.run(tables().view_of(), std.os.args()) }
+```
+```sh
+blood run app.main -- plan --json
+blood run app.main -- generate init
+blood run app.main -- migrate --db app.db
+blood run app.main -- check --db app.db
+blood run app.main -- verify
+```
+Exit 0 ok, 1 bloqué/drift/problème, 2 usage. Table sans `clot.Entity` (jointure) :
+`clot.Table { name: "post_tags", create_sql: PostTag.create_table_sql().clone() }`.
+
+## 4. Relations
+```blood
+@derive(clot.Relations)
+@clot.Relations(parent: "User")
+pub struct UserRels {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "id")
+    pub posts: Vec<Post>,
+    pub _parent: Option<User> = .None,              // sentinelle obligatoire
+}
+// belongs_to : fk = colonne côté parent ; many_to_many : via/from/to
+// let loaded = UserRels.load(users)?              // loaded[i].model, loaded[i].rels
+```
+1 requête par relation (2 pour M2M), 0 si `parents` vide, chunk de 500.
+
+## 5. Transaction
+```blood
+let id = sql.tx() { tx => User.create_in(tx, .{ email: "a@x.dev", name: "A" })?.id }?
+let ok = sql.tx() { tx => User.exists_in(tx, id)? }?
+// __in(tx, …) : find_in, find_or_fail_in, exists_in, create_in, create_many_in, patch_in,
+// patch_at_in, save_in, upsert_in, destroy_in, page_in, soft_delete_in, restore_in.
+// Ou provide { sql.InTx(tx.id()) } { User.create(…) }
+```
+`sql.tx()` rollback sur `fail`/`?`; commit en sortie normale.
+
+## 6. Test
+```blood
+test "user" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(User.create_table_sql(), [])?
+        let u = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
+        let loaded = provide { sql.QueryBudget(1u64) } { UserRels.load([u.clone()])? }
+        assert loaded.len() == 1u64
+    }
+}
+```
+CLI en test : `provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture }`,
+`clot.cli.run(tables().view_of(), args)`, sortie `std.sys.Stdio.Capture.stdout_text()?`.
+
+## 7. Erreurs
+```blood
+let conflict: bool = try {
+    let _ = User.patch_at(id, stale, .{ name: .Set("x") })?
+    false
+} catch {
+    clot.Error.Conflict { expected, actual } => expected == stale && actual == current
+    sql.Error.NotFound => false
+    _ => ?
+}
+```
+Les erreurs SQL restent `sql.Error` (`NotFound`, `UniqueViolation`, `ForeignKeyViolation`, `Busy`,
+`Timeout`, `Decode`, `Usage`). `upsert` sans cible de conflit ⇒ `sql.Error.Usage`.
+
+## 8. Changement destructif
+Aucun `DROP`/`RENAME`/`TRUNCATE` généré : `plan`/`generate` renvoient un `Problem` bloquant (exit 1).
+Écrire à la main `migrations/NNNN_name.sql` avec en première ligne utile :
+```sql
+-- clot: destructive (remplace la table legacy)
+DROP TABLE legacy;
+```
+Puis `blood run app.main -- verify` et `... migrate --allow-destructive`.
+Renommage de colonne : `@clot.Entity(renamed_from: "ancien")` sur le champ.
