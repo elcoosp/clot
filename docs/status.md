@@ -1,8 +1,9 @@
-# clot status — v0.3.0 (pre-alpha, 2026-12-24)
+# clot status — v0.6.0 (pre-alpha, 2026-12-24)
 
 Base: `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` and the WP reports.
-Verified on 2026-12-24 (WP-10.1): `blood check` ok; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`
-→ 165 tests passed, 0 failures (+2 for `examples/inventory`, outside CI → 167 total). `sh tools/check_docs.sh` → ok (exit 0).
+Verified on 2026-12-24 (wave 12): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`
+→ 204 tests passed, 0 failures (205 with `bench`, which needs the higher per-test timeout in dev: `./bench/run.sh --quick` passes);
+`sh tools/check_docs.sh` → ok (exit 0); `PG_URL` integration against `postgres:18-alpine` → 2/2 passed.
 
 "Production ready" audit (12 axes, status + evidence): [`docs/production-readiness.md`](production-readiness.md).
 
@@ -12,7 +13,7 @@ Usage documentation: step-by-step guide [`docs/usage.md`](usage.md) (CLI, codes 
 | Component | Status | Tests | Limitations / gaps |
 | --- | --- | --- | --- |
 | `@derive(clot.Entity)` — CRUD, timestamps, version CAS, upsert, pagination, `_in(tx)` | Shipped (WP-1.1, WP-1.1b, WP-11.1) | `entity_tests`, `entity_save_tests`, `entity_version_tests`, `entity_upsert_tests`, `entity_tx_tests`, `entity_pg_tests` (PG Recorder + `PG_URL` integration) | `alive`/`soft_delete`/`restore` come from `@derive(clot.SoftDelete)` (WP-5.4); dialect `sqlite` (default) or `pg` via the `dialect` attribute; no `find_by_<field>`; `T.ClotNew`/`T.ClotPatch` payloads; PG engine dev-only |
-| `@derive(clot.Relations)` — `has_many`, `has_one`, `belongs_to`, `many_to_many`, chunk 500 | Shipped (WP-3.1, WP-11.1) | `relations_tests`, `entity_pg_tests` (pg has_many) + `P-loader` | `_parent` sentinel field mandatory; `belongs_to`/`many_to_many` targets must derive `clot.Entity`; dialect `sqlite`/`pg` |
+| `@derive(clot.Relations)` — `has_many`, `has_one`, `belongs_to`, `many_to_many`, chunk 500 | Shipped (WP-3.1, WP-11.1, WP-12.1) | `relations_tests`, `golden_relations_tests`, `entity_pg_tests` (pg has_many) + `P-loader` | `_parent` sentinel field mandatory; `belongs_to`/`many_to_many` targets must derive `clot.Entity`; dialect `sqlite`/`pg`; `has_many` per-parent `LIMIT` is pushed into SQL with `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY ...)` (`__clot_rn`), `has_one` still fetches then keeps the first row |
 | `clot.test` — in-memory SQLite harness, `QueryBudget` | Shipped (WP-1.3) | `harness_tests` | In-memory SQLite only |
 | `clot.migrate` SQLite — catalog, hash, diff, plan, properties P1–P4 | Shipped (WP-2.1/2.2, WP-7.1, WP-8.1) | `catalog_tests`, `parse_sqlite_ddl_tests` (DDL parse ↔ replay equivalence, 64 schemas), `diff_tests`, `props_tests`, `pbt_tests` (`P-diff`, `P-safety`, `P-create`, `P-catalog`) | No `DROP`/`ALTER COLUMN`/rebuild; every non-automatic case is a blocking `Problem`; `model_catalog_direct` (spatter DDL parse, no database) is the default path of `diff.plan` and the CLI; `model_catalog` (SQLite replay) remains the equivalence reference for tests |
 | `clot.migrate` files — `NNNN_name.sql`, destructive marker, `gen`, `verify` | Shipped (WP-2.3) | `files_tests`, `gen_tests` | Forward-only, no down-migrations |
@@ -25,7 +26,8 @@ Usage documentation: step-by-step guide [`docs/usage.md`](usage.md) (CLI, codes 
 | Bench | Shipped (WP-4.5b, WP-7.1, WP-8.1, WP-9.1) | `bench/src/bench_tests.blood` | Release 200 iters, SQLite Memory, Mac mini M4 ([`docs/benchmarks.md`](benchmarks.md)): p50 `crud.create` 9.3 µs, `find` 7.2 µs, `patch` 9.2 µs, `page(25)` 12.4 µs, `create_many(500)` 0.52 ms, `R.load(1000)` 10.8 ms vs N+1 61.9 ms (0.17×), direct catalog 100 tables 0.217 ms vs replay 36.5 ms, `diff` 100 tables 0.113 ms, `LogQueries` ~+0 µs; spatter/sql baselines in `bench/results.json`; limits: single-threaded Memory, no disk/PG/inter-ORM |
 | `examples/blog` | Shipped (WP-4.3/4.4) | `examples/blog/src/blog_tests.blood` (7 tests) | `examples/inventory` (2 tests, outside CI) and `examples/ci` (`clot.yml` workflow, 0 Blood tests) shipped in 0.2.0 |
 | Golden SQL | Shipped (WP-11.2) | `golden_sql_tests` (13) + `derive/golden_relations_tests` (3): capture via `sql.Recorder`, compare the exact text (columns, WHERE, ORDER BY, LIMIT, `?`) and the type/order/number of binds for create, find, find_or_fail, exists, patch, save CAS, patch_at, destroy, page, upsert, soft_delete, restore, has_many/belongs_to/many_to_many; hostile value proven to appear in binds only | SQLite (v1 helpers); goldens lock the shape emitted by spatter/sql — any intentional shape evolution requires updating the goldens |
-| Observability (`clot.LogQueries`, [`docs/observability.md`](observability.md)) | Shipped (WP-8.3) | `observe_tests` (2): `create`/`find` + DML/batch/transactions/savepoint, target `clot.query`, no leak outside the layer | No `clot.Observer` Noop/Metrics; no timing in `clot.query` (use `sql.SlowLog`); simple table detection (1 token) |
+| Observability (`clot.LogQueries`, `clot.Observer`, [`docs/observability.md`](observability.md)) | Shipped (WP-8.3, WP-12.3) | `observe_tests` (2): `create`/`find` + DML/batch/transactions/savepoint, target `clot.query`, no leak outside the layer; `observer_tests` (4): Noop pass-through, Metrics by kind/table, nesting with `QueryBudget`/`ReadOnly`, scope isolation | No timing in `clot.query` (use `sql.SlowLog`); counters are per-scope (`ObserverCtrl::snapshot/reset`), no global counter; simple table detection (1 token) |
+| Migration golden fixtures (G3) | Shipped (WP-12.2) | `fixtures/` 50 scenarios (model/target DDL, renames, indexes, `expected.txt` + `expected.json`), `pkg/clot.cli/fixtures_tests.blood` byte-for-byte + P1/P2 properties | Pure `catalog_from_ddl` path (no DB replay/apply); explicit indexes come from `model_indexes.txt`/`target_indexes.txt` |
 | Security ([`docs/security.md`](security.md)) | Shipped (WP-9.4) | `pkg/clot/security_tests` (9): hostile identifiers quoted by diff, bound values, scaffold, destructive marker, `LogQueries` without values; `pkg/clot.cli/security_tests` (8): `--rename`, migration names, paths, `migrate --allow-destructive` | Lexical destructive detection (false positives accepted, PG dollar-quoting not recognized); `--allow-destructive` = conscious choice; `create_sql` DDL and `.sql` files executed as-is |
 
 ## Dialect-generic entities (WP-11.1, 2026-12-24)
@@ -77,20 +79,23 @@ Usage documentation: step-by-step guide [`docs/usage.md`](usage.md) (CLI, codes 
 
 ## Gates and CI
 
-- Main CI (`.github/workflows/ci.yml`): 6 **blocking** jobs, all with `timeout-minutes`.
+- Main CI (`.github/workflows/ci.yml`): 7 **blocking** jobs, all with `timeout-minutes`; every job starts with
+  `actions/checkout@v7` and (where Blood runs) `blood pkg fetch` after installing the toolchain.
   - `check` (10 min): `blood check`, `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench`.
   - `test` (20 min): `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`
     (the bench has its own job).
   - `pbt` (15 min): `blood test pkg/clot -k "P-"` then `blood test pkg/clot -k convergence`
     (`-k` does not accept the alternation `P-|convergence`: two steps). Blocking.
   - `refusals` (10 min): compile-fail harness `tools/check_refusals.sh` (9 cases in `refusals/*` expected to fail with `rejected derive_attr` + reason, 1 positive control).
-  - `pg` (10 min): `postgres:16-alpine` service (port 5432, `pg_isready` healthcheck), `PG_URL` on
+  - `pg` (10 min): `postgres:18-alpine` service (port 5432, `pg_isready` healthcheck), `PG_URL` on
     `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"`. The test creates a temporary schema,
     introspects it and drops it. Verified locally (Mac mini, Docker) with the same URL.
   - `bench` (10 min): `./bench/run.sh --quick` (20 iterations).
-- No `docs` job: `tools/check_docs.sh` does not exist in the repository yet.
+  - `docs` (5 min): `sh tools/check_docs.sh` (stale API patterns + cited paths).
+- `blood pkg fetch` is mandatory on a fresh checkout: without the package provenance receipts Blood refuses
+  every command (`missing or invalid package provenance receipt for bsqlite`).
 - The `pg integration` test (`pg_integration_tests.blood`) remains a no-op locally without `PG_URL`.
   Local recipe (Docker):
-  `docker run --rm -d --name clot-pg -p 5433:5432 -e POSTGRES_PASSWORD=postgres postgres:16-alpine`,
+  `docker run --rm -d --name clot-pg -p 5433:5432 -e POSTGRES_PASSWORD=postgres postgres:18-alpine`,
   then `PG_URL='postgres://postgres:postgres@127.0.0.1:5433/postgres?sslmode=disable' blood test pkg/clot -k "pg integration"`,
   then `docker rm -f clot-pg`.

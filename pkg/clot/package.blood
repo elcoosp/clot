@@ -2,7 +2,7 @@
 /// The package is pure: `caps: []`; only the `sql.Db` capability is requested by the execution functions.
 Package {
     name: "clot"
-    version: "0.5.0"
+    version: "0.6.0"
     caps: [.Clock]
     test_caps: [.Clock, .Fs, .Stdio, .Env, .Net, .Random, .Scheduler]
     deps: [

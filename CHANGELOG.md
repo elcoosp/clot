@@ -4,6 +4,27 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.6.0] — 2026-12-24
+
+### Added
+
+- `has_many` per-parent SQL `LIMIT` via a portable window function:
+  `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY <order>)` subquery with `WHERE "__clot_rn" <= ?`
+  (default order by target PK, chunking 500 preserved, SQLite 3.25+ and PostgreSQL; `limit == 0`
+  keeps the previous SQL byte-identical). Golden SQL, tie-breaking/chunking/empty-parent tests and a
+  Postgres recorder test.
+- Migration golden fixtures (`fixtures/`, 50 scenarios with `expected.txt` + `expected.json`
+  byte-for-byte, `pkg/clot.cli/fixtures_tests.blood`, `fixtures/regen.sh`) — closes the G3 gap
+  of the spec (≥ 40 scenarios).
+- `clot.Observer` (Noop / Metrics): per-scope `sql.Db` layer counting observed operations by kind and
+  table with `clot.ObserverCtrl` (`total`, `count_kind`, `count_table`, `snapshot`, `reset`), Mutex-protected,
+  clockless; tests and `docs/observability.md` / `docs/contracts.md` updates.
+
+### Changed
+
+- `docs/status.md` refreshed to v0.6.0 (CI: 7 blocking jobs, `blood pkg fetch`, `actions/checkout@v7`,
+  `postgres:18-alpine`); `docs/spec.md` §4.3 and `docs/cookbook.md` reflect the windowed `has_many` limit.
+
 ## [0.5.0] — 2026-12-24
 
 ### Added

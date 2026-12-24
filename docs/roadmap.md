@@ -55,8 +55,12 @@
   exact text + typed binds + hostile value); WP-11.3 extended DDL fuzz (STRICT, WITHOUT ROWID, CHECK, composite
   PKs, AUTOINCREMENT, 0 failures over 5000 cases) and real fix for PK index naming with `WITHOUT ROWID`
   INTEGER in `catalog_from_ddl`. Release **v0.5.0**.
-- Next: bsqlite micro-optimizations (or direct DDL path), `clot.Observer` (v1.1), `clot introspect` (v1.1),
-  GitHub remote + PRs.
+- **Wave 12** (24/12): WP-12.1 `has_many` per-parent `LIMIT` in SQL via `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY ...)`
+  (sqlite + pg, chunk 500, 0 limit = previous SQL, golden + chunking/tie tests + PG recorder test); WP-12.2 G3
+  migration golden fixtures (50 scenarios, byte-for-byte text + JSON, `fixtures/regen.sh`,
+  `pkg/clot.cli/fixtures_tests.blood`); WP-12.3 `clot.Observer` (Noop/Metrics) with `ObserverCtrl` snapshot/reset.
+  Release **v0.6.0**.
+- Next: bsqlite micro-optimizations (or direct DDL path), `clot introspect` for PostgreSQL (v1.1), GitHub PR flow.
 
 ## 1. Swarm working principles
 

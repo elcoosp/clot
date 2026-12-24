@@ -37,7 +37,7 @@ CI: `.github/workflows/ci.yml` — all jobs are blocking:
 | `test` | `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (bench has its own job) | 20 min |
 | `pbt` | `blood test pkg/clot -k "P-"` then `blood test pkg/clot -k convergence` | 15 min |
 | `refusals` | `sh tools/check_refusals.sh` (compile-fail `refusals/*`, 9 cases + control) | 10 min |
-| `pg` | `postgres:16-alpine` service, `PG_URL` on `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"` | 10 min |
+| `pg` | `postgres:18-alpine` service, `PG_URL` on `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"` | 10 min |
 | `bench` | `./bench/run.sh --quick` (20 iterations) | 10 min |
 
 `.github/workflows/clot.yml` covers the `examples/ci` example. A `docs` job does not exist as long as
@@ -77,7 +77,7 @@ blood test pkg/clot -k "<pattern>"        # targeted iteration on a test name
 
 A WP is Done only if G1, G2, G4, G5 and the added tests are green; explicitly report any
 unverified gate. CI runs the real PostgreSQL test (`pg integration`) in the `pg` job
-with a `postgres:16-alpine` service; locally, that test remains a no-op without `PG_URL`.
+with a `postgres:18-alpine` service; locally, that test remains a no-op without `PG_URL`.
 
 ## 4. File ownership map
 
@@ -179,7 +179,7 @@ cd ~/.capy/worktrees/w8-<slug>
 - **Test capabilities**: `pkg/clot` does not have `.Scheduler` in `test_caps` → concurrency tests
   use `std.tasks.Tasks.Deterministic`, not `PoolTasks`.
 - **PostgreSQL**: `pg integration` is a no-op without `PG_URL`; in CI it runs against the
-  `postgres:16-alpine` service of the `pg` job (local Docker recipe in `docs/status.md`). `sql.pg`/`pg`
+  `postgres:18-alpine` service of the `pg` job (local Docker recipe in `docs/status.md`). `sql.pg`/`pg`
   inherit unaudited crypto → dev-only.
 - **Blood syntax**: `//`/`///` only, no trailing `;` on statements, no `import` (full paths),
   `needs { … } fails { … }`, explicit `.clone()` (`view str` → `.to_owned()`), `move` on
