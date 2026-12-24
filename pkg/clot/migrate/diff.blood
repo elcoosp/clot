@@ -19,6 +19,9 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
     let steps: Vec<clot.Step> = []
     let problems: Vec<clot.Problem> = []
     let notes: Vec<str> = []
+    if renames.len() == 0u64 && model == target {
+        return clot.Plan { steps: steps, problems: problems, notes: notes }
+    }
 
     let mcats: Vec<TableCat> = sorted_cats(model)
     let order: Vec<str> = topo_order(mcats)
@@ -358,34 +361,62 @@ priv fn topo_order(cats: [TableCat]) -> Vec<str> {
     for i in 0u64..cats.len() { names.push(cats[i].name.clone()) }
     names.sort_by(|a: str, b: str| -> std.Ordering { std.text.cmp(a, b) })
 
+    let cat_of: Vec<u64> = Vec.with_capacity<u64>(names.len())
+    for i in 0u64..names.len() {
+        let idx: u64 = match find_cat_idx(cats, names[i]) {
+            Option.Some(k) => k,
+            Option.None => 0u64,
+        }
+        cat_of.push(idx)
+    }
     let done: Vec<str> = Vec.with_capacity<str>(names.len())
+    let done_at: Vec<bool> = Vec.with_capacity<bool>(names.len())
+    for _ in 0u64..names.len() { done_at.push(false) }
     while done.len() < names.len() {
         let progressed: bool = false
         for i in 0u64..names.len() {
-            let n: str = names[i].clone()
-            if done.contains(n.clone()) { continue }
-            let t: TableCat = match find_cat(cats, n) {
-                Option.Some(c) => c,
-                Option.None => continue,
-            }
+            if done_at[i] { continue }
+            if find_cat_idx(cats, names[i]) is Option.None { continue }
+            let t: TableCat = cats[cat_of[i]].clone()
             let ready: bool = for fi in 0u64..t.fks.len() {
                 let dep: str = t.fks[fi].to_table.clone()
-                if dep == n { continue }
+                if dep == names[i] { continue }
                 if dep.len() == 0u64 { continue }
-                if find_cat(cats, dep) is Option.None { continue }
-                if !done.contains(dep) { break false }
+                if find_cat_idx(cats, dep) is Option.None { continue }
+                let di: u64 = match name_idx(names, dep) {
+                    Option.Some(k) => k,
+                    Option.None => continue,
+                }
+                if !done_at[di] { break false }
             } else { true }
             if ready {
-                done.push(n)
+                done.push(names[i].clone())
+                done_at[i] = true
                 progressed = true
             }
         }
         if !progressed {
             for i in 0u64..names.len() {
-                let n: str = names[i].clone()
-                if !done.contains(n.clone()) { done.push(n) }
+                if !done_at[i] {
+                    done.push(names[i].clone())
+                    done_at[i] = true
+                }
             }
         }
     }
     done
+}
+
+priv fn name_idx(names: [str], name: str) -> Option<u64> {
+    for i in 0u64..names.len() {
+        if names[i] == name { return Option.Some(i) }
+    }
+    Option.None
+}
+
+priv fn find_cat_idx(cats: [TableCat], name: str) -> Option<u64> {
+    for i in 0u64..cats.len() {
+        if cats[i].name == name { return Option.Some(i) }
+    }
+    Option.None
 }
