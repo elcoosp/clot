@@ -14,8 +14,10 @@ La référence exécutable est [`examples/blog`](examples/blog) (entités, relat
 ## Ce que clot apporte
 
 - `@derive(clot.Entity)` : `query`, `find`, `find_or_fail`, `exists`, `create`, `create_many`, `save`,
-  `patch`, `patch_at`, `upsert`, `destroy`, `page`, `alive`, `soft_delete`, `restore`, `TableDef`,
-  et les variantes `_in(tx, …)`. **timestamps**, **version optimiste (CAS)** et **soft delete** sont des opt-ins.
+  `patch`, `patch_at`, `upsert`, `destroy`, `page`, `TableDef`, et les variantes `_in(tx, …)`.
+  **timestamps** et **version optimiste (CAS)** sont des opt-ins de `@clot.Entity(...)`.
+- `@derive(clot.SoftDelete)` : ajoute `alive`, `soft_delete`, `restore` et leurs variantes `_in(tx, …)`
+  (exige `deleted_at: Option<i64>`). Sans ce derive, ces fonctions n'existent pas.
 - `@derive(clot.Relations)` : `R.load(parents)` pour `has_many`, `has_one`, `belongs_to`, `many_to_many` ;
   1 requête par relation (2 pour M2M), jamais de N+1 ni de lazy loading.
 - Migrations (`clot.migrate` + `clot.cli`) : diff modèle × cible, `migrations/NNNN_name.sql`,
@@ -29,7 +31,7 @@ La référence exécutable est [`examples/blog`](examples/blog) (entités, relat
 - Les payloads d'écriture sont `T.ClotNew` et `T.ClotPatch` (les littéraux `.{ … }` s'écrivent pareil).
 - Il n'y a pas de `find_by_<champ>` : `T.query().filter(T.cols().email.eq(x)).opt()?`.
 - `@derive(clot.Relations)` exige le champ sentinelle `_parent: Option<Parent> = .None`.
-- `soft_delete` ne filtre rien automatiquement : ajouter `.filter(T.alive())`.
+- `clot.SoftDelete` ne filtre rien automatiquement : ajouter `.filter(T.alive())`.
 - Le CLI est une bibliothèque : `clot.cli.run(tables, argv) -> u8`, appelée depuis le `main` de l'app.
 
 ## Exemple minimal compilable
@@ -37,9 +39,10 @@ La référence exécutable est [`examples/blog`](examples/blog) (entités, relat
 ```blood
 namespace app
 
-@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
 @spatter.sqlite.Table(name: "users", strict: true)
-@clot.Entity(timestamps: true, version: true, soft_delete: true, conflict: "email")
+@clot.Entity(timestamps: true, version: true, conflict: "email")
+@clot.SoftDelete()
 pub struct User {
     @spatter.sqlite.Table(pk: true, auto_increment: true)
     pub id: i64,

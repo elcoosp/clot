@@ -37,6 +37,8 @@ pub trait TableDef {
 }
 
 /// Attributs acceptés par `@clot.Entity(...)` (header et champs).
+/// `soft_delete` n'est plus un attribut : il est refusé avec un message de migration
+/// vers `@derive(clot.SoftDelete)` + `@clot.SoftDelete()`.
 pub struct EntityAttrs {
     pub timestamps: bool = false,
     pub version: bool = false,
@@ -45,6 +47,9 @@ pub struct EntityAttrs {
     pub renamed_from: str = "",
     pub find_by: bool = false,
 }
+
+/// Attributs acceptés par `@clot.SoftDelete()` (aucun pour l'instant).
+pub struct SoftDeleteAttrs {}
 
 /// Attributs acceptés par `@clot.Relations(...)` (header et champs).
 pub struct RelationAttrs {
@@ -80,9 +85,6 @@ pub struct RelationAttrs {
         "fn {T}.find_or_fail",
         "fn {T}.exists",
         "fn {T}.page",
-        "fn {T}.alive",
-        "fn {T}.soft_delete",
-        "fn {T}.restore",
         "fn {T}.find_in",
         "fn {T}.find_or_fail_in",
         "fn {T}.exists_in",
@@ -94,8 +96,6 @@ pub struct RelationAttrs {
         "fn {T}.upsert_in",
         "fn {T}.destroy_in",
         "fn {T}.page_in",
-        "fn {T}.soft_delete_in",
-        "fn {T}.restore_in",
         "impl clot.TableDef for {T}",
         "impl clot.InternalPk for {T}",
     ],
@@ -104,7 +104,6 @@ pub struct RelationAttrs {
         spatter.TableMeta,
         spatter.sqlite.Table,
         spatter.Select,
-        spatter.Expr,
         spatter.Assignment,
         spatter.InsertRow,
         spatter.PatchRow,
@@ -135,9 +134,6 @@ pub struct RelationAttrs {
         clot.internal.exists,
         clot.internal.delete,
         clot.internal.page,
-        clot.internal.alive_expr,
-        clot.internal.soft_delete,
-        clot.internal.restore,
         clot.internal.update_row,
         clot.internal.create_with,
         clot.internal.create_many_with,
@@ -152,8 +148,6 @@ pub struct RelationAttrs {
         clot.internal.find_or_fail_in,
         clot.internal.exists_in,
         clot.internal.page_in,
-        clot.internal.soft_delete_in,
-        clot.internal.restore_in,
         clot.internal.delete_in,
         clot.internal.create_with_in,
         clot.internal.create_many_with_in,
@@ -168,6 +162,33 @@ pub struct RelationAttrs {
     ],
 )
 pub trait Entity {}
+
+/// Marqueur porteur des attributs `@clot.SoftDelete()` ; le deriver vit dans derive/soft_delete.blood.
+@deriver(
+    clot.derive_soft_delete,
+    attrs: clot.SoftDeleteAttrs,
+    outputs: [
+        "default",
+        "fn {T}.alive",
+        "fn {T}.soft_delete",
+        "fn {T}.restore",
+        "fn {T}.soft_delete_in",
+        "fn {T}.restore_in",
+    ],
+    uses: [
+        spatter.sqlite.Sqlite,
+        spatter.Expr,
+        sql.Db,
+        sql.Tx,
+        std.sys.Clock,
+        clot.internal.alive_expr,
+        clot.internal.soft_delete,
+        clot.internal.restore,
+        clot.internal.soft_delete_in,
+        clot.internal.restore_in,
+    ],
+)
+pub trait SoftDelete {}
 
 /// Marqueur porteur des attributs `@clot.Relations(...)` ; le deriver vit dans derive/relations.blood.
 @deriver(

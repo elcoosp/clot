@@ -4,9 +4,10 @@ API réelle (Blood 0.0.21, SQLite). Référence : `examples/blog`, `docs/contrac
 
 ## 1. Entité
 ```blood
-@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
 @spatter.sqlite.Table(name: "users", strict: true)
-@clot.Entity(timestamps: true, version: true, soft_delete: true, conflict: "email")
+@clot.Entity(timestamps: true, version: true, conflict: "email")
+@clot.SoftDelete()
 pub struct User {
     @spatter.sqlite.Table(pk: true, auto_increment: true) pub id: i64,
     @spatter.sqlite.Table(unique: true) pub email: str,
@@ -17,7 +18,9 @@ pub struct User {
     pub deleted_at: Option<i64>,
 }
 ```
-Opt-ins : `timestamps` → `created_at`/`updated_at`, `version` → `version`, `soft_delete` → `deleted_at`.
+Opt-ins : `timestamps` → `created_at`/`updated_at`, `version` → `version`.
+Soft delete : `@derive(clot.SoftDelete)` + `@clot.SoftDelete()` (exige `deleted_at: Option<i64>`, émet
+`alive/soft_delete/restore` et leurs variantes `_in`).
 Tout champ non-timestamp (ex. `views`) est obligatoire dans `T.ClotNew`.
 
 ## 2. CRUD

@@ -1,9 +1,10 @@
 /// Blog : schéma + relations + point d'entrée CLI de l'application.
 namespace blog
 
-@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
 @spatter.sqlite.Table(name: "users", strict: true)
-@clot.Entity(timestamps: true, version: true, soft_delete: true, conflict: "email")
+@clot.Entity(timestamps: true, version: true, conflict: "email")
+@clot.SoftDelete()
 pub struct User {
     @spatter.sqlite.Table(pk: true, auto_increment: true)
     pub id: i64,
