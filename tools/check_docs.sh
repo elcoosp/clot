@@ -1,12 +1,12 @@
 #!/bin/sh
-# check_docs.sh — vérifie la convergence docs ↔ code de clot.
+# check_docs.sh — verifies docs ↔ code convergence for clot.
 #
-# 1. Aucun motif d'API périmée dans la documentation utilisateur.
-# 2. Chaque chemin de fichier cité (docs/, pkg/, examples/, skills/, tools/, bench/,
-#    fuzz/, refusals/, fixtures/, .github/) existe dans le dépôt.
+# 1. No stale API pattern in the user documentation.
+# 2. Every cited file path (docs/, pkg/, examples/, skills/, tools/, bench/,
+#    fuzz/, refusals/, fixtures/, .github/) exists in the repository.
 #
-# Usage : sh tools/check_docs.sh   (depuis n'importe quel dossier)
-# Exit 0 si conforme, 1 sinon.
+# Usage: sh tools/check_docs.sh   (from any directory)
+# Exit 0 if conformant, 1 otherwise.
 
 set -eu
 
@@ -26,29 +26,29 @@ check_pattern() {
     hits=$(grep -nE -- "$regex" $DOCS 2>/dev/null || true)
     if [ -n "$hits" ]; then
         report ""
-        report "[FAIL] motif périmé : $label"
+        report "[FAIL] stale pattern: $label"
         report "$hits"
         status=1
     fi
 }
 
-# --- 1. Motifs d'API périmée ------------------------------------------------
+# --- 1. Stale API patterns ------------------------------------------------
 
-check_pattern 'find_by_ (accesseur par champ unique supprimé)' 'find_by_'
-check_pattern 'clot.migrate.apply (remplacé par sql.migrate)' 'clot\.migrate\.apply'
-check_pattern 'TableDef.as_table (retiré, WP-7.3)' 'TableDef\.as_table'
-check_pattern 'Error.NotFound (variante clot retirée ; sql.Error.NotFound reste valide)' \
+check_pattern 'find_by_ (unique-field accessor removed)' 'find_by_'
+check_pattern 'clot.migrate.apply (replaced by sql.migrate)' 'clot\.migrate\.apply'
+check_pattern 'TableDef.as_table (removed, WP-7.3)' 'TableDef\.as_table'
+check_pattern 'Error.NotFound (clot variant removed; sql.Error.NotFound remains valid)' \
     '(^|[^.[:alnum:]_])Error\.NotFound'
-check_pattern '@clot.Entity(soft_delete: true) (remplacé par @derive(clot.SoftDelete))' \
+check_pattern '@clot.Entity(soft_delete: true) (replaced by @derive(clot.SoftDelete))' \
     '@clot\.Entity\([^)]*soft_delete'
-check_pattern 'T.update(row ...) (remplacé par T.save(row))' 'T\.update\(row'
-check_pattern 'T.delete(id ...) (remplacé par T.destroy(id))' 'T\.delete\(id'
-check_pattern 'T.New comme payload (remplacé par T.ClotNew)' 'T\.New\b'
-check_pattern 'T.Patch comme payload (remplacé par T.ClotPatch)' 'T\.Patch\b'
+check_pattern 'T.update(row ...) (replaced by T.save(row))' 'T\.update\(row'
+check_pattern 'T.delete(id ...) (replaced by T.destroy(id))' 'T\.delete\(id'
+check_pattern 'T.New as payload (replaced by T.ClotNew)' 'T\.New\b'
+check_pattern 'T.Patch as payload (replaced by T.ClotPatch)' 'T\.Patch\b'
 
-# --- 2. Chemins de fichiers cités -------------------------------------------
+# --- 2. Cited file paths -------------------------------------------
 
-# Artefacts générés, ignorés par git.
+# Generated artifacts, ignored by git.
 allow_path() {
     case "$1" in
         bench/results.json) return 0 ;;
@@ -62,9 +62,9 @@ for f in $DOCS; do
         | grep -oE '(docs|pkg|examples|skills|tools|bench|fuzz|refusals|fixtures|\.github)/[A-Za-z0-9_./-]+' \
         | sort -u || true)
     for raw in $paths; do
-        # Normalise la ponctuation finale.
+        # Normalize trailing punctuation.
         p=$(printf '%s' "$raw" | sed -E 's/[].,;:)]+$//')
-        # Ignore les motifs (globs, placeholders, ellipses).
+        # Ignore patterns (globs, placeholders, ellipses).
         case "$p" in
             *'*'*|*'<'*|*'>'*|*'...'*|*'NNNN'*|*'$'*) continue ;;
         esac
@@ -72,7 +72,7 @@ for f in $DOCS; do
             continue
         fi
         if [ ! -e "$p" ]; then
-            report "[FAIL] chemin cité introuvable dans $f : $p"
+            report "[FAIL] cited path not found in $f: $p"
             status=1
         fi
     done
@@ -80,9 +80,9 @@ done
 
 if [ "$status" -ne 0 ]; then
     report ""
-    report "check_docs: échec (voir ci-dessus)."
+    report "check_docs: failed (see above)."
     exit 1
 fi
 
-report "ok: docs conformes (motifs périmés: 0, chemins cités: tous présents)"
+report "ok: docs conformant (stale patterns: 0, cited paths: all present)"
 exit 0

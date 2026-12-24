@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lance le fuzz de convergence (24 seeds LCG, générateur Blood dans le test).
+# Runs the convergence fuzz (24 LCG seeds, Blood generator in the test).
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"

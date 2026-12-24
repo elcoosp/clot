@@ -1,9 +1,9 @@
-/// Bench honnête et reproductible : CRUD/relations/migrations/observabilité, avec baselines.
+/// Honest and reproducible bench: CRUD/relations/migrations/observability, with baselines.
 ///
-/// Méthodologie : warmup puis N itérations (env `CLOT_BENCH_ITERS`, défaut 5 ; `bench/run.sh` force 200 en release), une base
-/// SQLite Memory fraîche par scénario, ids/emails uniques (aucun reset), échantillons en ns
-/// via `std.sys.Clock.now()` (monotone). Rapport : min / p50 / p95 / max (p95 = rang le plus
-/// proche, `ceil(0.95 * n)`). Écrit `bench/results.json` et un tableau sur stdout.
+/// Methodology: warmup then N iterations (env `CLOT_BENCH_ITERS`, default 5; `bench/run.sh` forces 200 in release), a fresh
+/// SQLite Memory database per scenario, unique ids/emails (no reset), samples in ns
+/// via `std.sys.Clock.now()` (monotonic). Report: min / p50 / p95 / max (p95 = nearest
+/// rank, `ceil(0.95 * n)`). Writes `bench/results.json` and a table to stdout.
 namespace bench
 
 @derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
@@ -43,7 +43,7 @@ pub struct BenchAuthorRels {
     pub _parent: Option<BenchAuthor> = .None,
 }
 
-/// Layer de log silencieux : `clot.LogQueries` en a besoin, aucune écriture n'est conservée.
+/// Silent log layer: needed by `clot.LogQueries`, no writes are kept.
 priv layer BenchNullLog: std.Log {
     fn enabled(_level: std.log.Level, _target: str) -> bool {
         false
@@ -211,7 +211,7 @@ priv fn touch_sql() -> () needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fai
 }
 
 // ---------------------------------------------------------------------------
-// CRUD : chaque scénario utilise sa propre base SQLite Memory (zéro fuite d'état).
+// CRUD: each scenario uses its own SQLite Memory database (zero state leakage).
 // ---------------------------------------------------------------------------
 
 priv fn bench_crud_create(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
@@ -416,7 +416,7 @@ priv fn bench_crud_create_many500(n: u64, warm: u64) -> ScenarioResult needs { s
 }
 
 // ---------------------------------------------------------------------------
-// Relations : R.load(1000 parents) has_many vs requête naïve par parent (N+1).
+// Relations: R.load(1000 parents) has_many vs naive per-parent query (N+1).
 // ---------------------------------------------------------------------------
 
 priv fn bench_relations_load(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
@@ -567,7 +567,7 @@ priv fn bench_canonical_hash_100(n: u64, warm: u64) -> ScenarioResult needs { st
 }
 
 // ---------------------------------------------------------------------------
-// Observabilité : find dans `clot.LogQueries` (log silencieux) vs find nu.
+// Observability: find under `clot.LogQueries` (silent log) vs bare find.
 // ---------------------------------------------------------------------------
 
 priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
@@ -609,7 +609,7 @@ priv fn stat_json(st: Stat) -> str {
     "{\"iterations\": ${st.n}, \"min_ns\": ${st.min_ns}, \"p50_ns\": ${st.p50_ns}, \"p95_ns\": ${st.p95_ns}, \"max_ns\": ${st.max_ns}}"
 }
 
-test "bench: tableau p50/p95 + baselines + results.json" {
+test "bench: p50/p95 table + baselines + results.json" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
     let n: u64 = provide { std.sys.SystemEnv } { base_iters() }
     let mode: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_MODE", "unknown") }
@@ -636,7 +636,7 @@ test "bench: tableau p50/p95 + baselines + results.json" {
     results.push(bench_canonical_hash_100(n, warm))
     results.push(bench_observe(n, warm)?)
 
-    // Garde-fous de non-régression (plafonds larges ; p50).
+    // Non-regression guards (wide ceilings; p50).
     for k in 0u64..results.len() {
         let r = results[k]
         if r.name == "migrate.catalog_direct_100" { assert r.st.p50_ns < 100000000u64 }
@@ -645,7 +645,7 @@ test "bench: tableau p50/p95 + baselines + results.json" {
     }
 
     let out: str = std.text.with_capacity(4096u64)
-    std.text.push(mut out, "bench (ns, p95 = rang le plus proche, iterations=${n}, warmup=${warm})\n")
+    std.text.push(mut out, "bench (ns, p95 = nearest rank, iterations=${n}, warmup=${warm})\n")
     std.text.push(mut out, "${rpad("scenario", 28u64)}${lpad("iters", 6u64)}${lpad("min", 12u64)}${lpad("p50", 12u64)}${lpad("p95", 12u64)}${lpad("max", 12u64)}  ${rpad("baseline", 34u64)}${lpad("base_p50", 12u64)}${lpad("ratio", 8u64)}\n")
     for k in 0u64..results.len() {
         let r = results[k]
@@ -655,7 +655,7 @@ test "bench: tableau p50/p95 + baselines + results.json" {
         let ratio: str = if base_p50 > 0u64 { ratio_str(ratio_x100(st.p50_ns, base_p50)) } else { "-" }
         std.text.push(mut out, "${rpad(r.name, 28u64)}${lpad("${st.n}", 6u64)}${lpad("${st.min_ns}", 12u64)}${lpad("${st.p50_ns}", 12u64)}${lpad("${st.p95_ns}", 12u64)}${lpad("${st.max_ns}", 12u64)}  ${rpad(base_name, 34u64)}${lpad("${base_p50}", 12u64)}${lpad(ratio, 8u64)}\n")
     }
-    std.text.push(mut out, "\nbaselines supplementaires :\n")
+    std.text.push(mut out, "\nextra baselines:\n")
     for k in 0u64..results.len() {
         let r = results[k]
         if r.baselines.len() > 1u64 {

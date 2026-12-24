@@ -1,4 +1,4 @@
-/// Bench : catalogue, diff et CRUD mesurés à l'horloge monotone.
+/// Bench: catalog, diff and CRUD measured with the monotonic clock.
 Package {
     name: "bench"
     src: "src"

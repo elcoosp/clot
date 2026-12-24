@@ -1,5 +1,5 @@
-/// Workspace clot : l'ORM (pkg/clot), son CLI (pkg/clot.cli) et ses helpers de test (pkg/clot.test).
-/// Toolchain pinné : la spec est vérifiée contre Blood 0.0.21.
+/// clot workspace: the ORM (pkg/clot), its CLI (pkg/clot.cli) and its test helpers (pkg/clot.test).
+/// Pinned toolchain: the spec is verified against Blood 0.0.21.
 Workspace {
     toolchain: "0.0.21"
     members: ["pkg/*", "examples/*", "bench"]

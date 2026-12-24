@@ -1,13 +1,13 @@
 #!/bin/sh
-# Harnais compile-fail des refus de derive clot.
+# Compile-fail harness for clot derive refusals.
 #
-# Pour chaque `refusals/<cas>` : le package est compilé seul dans un workspace
-# temporaire (copie de `pkg/clot` + `refusals/*`), sans toucher au workspace du repo.
-# - cas de refus : `blood check` doit échouer, la sortie doit contenir
-#   `rejected derive_attr` puis la ligne `/// expect: <motif>` du `main.blood` ;
-# - cas témoin (`/// expect-ok`) : `blood check` doit réussir.
+# For each `refusals/<case>`: the package is compiled alone in a temporary
+# workspace (copy of `pkg/clot` + `refusals/*`), without touching the repo workspace.
+# - refusal case: `blood check` must fail, the output must contain
+#   `rejected derive_attr` then the line `/// expect: <pattern>` of `main.blood`;
+# - control case (`/// expect-ok`): `blood check` must succeed.
 #
-# Usage : sh tools/check_refusals.sh [chemin/vers/blood]
+# Usage: sh tools/check_refusals.sh [path/to/blood]
 set -u
 unset CDPATH BLOOD_DB
 BLOOD_DAEMON=0
@@ -45,7 +45,7 @@ Workspace {
 EOF
 
 if ! (cd -- "$ws" && "$blood" --color never pkg lock >/dev/null); then
-    printf 'KO setup: blood pkg lock a échoué dans le workspace temporaire\n' >&2
+    printf 'KO setup: blood pkg lock failed in the temporary workspace\n' >&2
     exit 1
 fi
 
@@ -56,7 +56,7 @@ for dir in "$repo/refusals"/*; do
     name=$(basename -- "$dir") || exit 1
     main="$dir/main.blood"
     if [ ! -f "$main" ]; then
-        printf 'KO %s: main.blood manquant\n' "$name"
+        printf 'KO %s: missing main.blood\n' "$name"
         fail=1
         continue
     fi
@@ -65,9 +65,9 @@ for dir in "$repo/refusals"/*; do
     rc=$?
     if grep -q '^/// expect-ok' "$main"; then
         if [ "$rc" -eq 0 ]; then
-            printf 'OK %s (témoin positif)\n' "$name"
+            printf 'OK %s (positive control)\n' "$name"
         else
-            printf 'KO %s: le témoin positif aurait dû compiler (rc=%s)\n' "$name" "$rc"
+            printf 'KO %s: the positive control should have compiled (rc=%s)\n' "$name" "$rc"
             printf '%s\n' "$out" | head -n 5
             fail=1
         fi
@@ -75,23 +75,23 @@ for dir in "$repo/refusals"/*; do
     fi
     expect=$(sed -n 's/^\/\/\/ expect: //p' "$main" | head -n 1)
     if [ -z "$expect" ]; then
-        printf 'KO %s: aucune ligne `/// expect:` dans main.blood\n' "$name"
+        printf 'KO %s: no `/// expect:` line in main.blood\n' "$name"
         fail=1
         continue
     fi
     if [ "$rc" -eq 0 ]; then
-        printf 'KO %s: compile alors qu'"'"'un refus était attendu\n' "$name"
+        printf 'KO %s: compiles although a refusal was expected\n' "$name"
         fail=1
         continue
     fi
     if ! printf '%s\n' "$out" | grep -Fq 'rejected derive_attr'; then
-        printf 'KO %s: pas de diagnostic derive_attr (rc=%s)\n' "$name" "$rc"
+        printf 'KO %s: no derive_attr diagnostic (rc=%s)\n' "$name" "$rc"
         printf '%s\n' "$out" | head -n 5
         fail=1
         continue
     fi
     if ! printf '%s\n' "$out" | grep -Fq -- "$expect"; then
-        printf 'KO %s: motif attendu absent: %s\n' "$name" "$expect"
+        printf 'KO %s: expected pattern absent: %s\n' "$name" "$expect"
         printf '%s\n' "$out" | head -n 5
         fail=1
         continue
@@ -100,7 +100,7 @@ for dir in "$repo/refusals"/*; do
 done
 
 if [ "$checked" -eq 0 ]; then
-    printf 'KO: aucune case dans refusals/\n' >&2
+    printf 'KO: no case in refusals/\n' >&2
     fail=1
 fi
 exit "$fail"

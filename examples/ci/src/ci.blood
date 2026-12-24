@@ -16,7 +16,7 @@ pub struct Build {
     pub updated_at: i64,
 }
 
-/// Migration source of truth: read by `clot plan/generate/check/snapshot`.
+/// Source of truth for migrations: read by `clot plan/generate/check/snapshot`.
 pub fn tables() -> Vec<clot.Table> {
     let list: Vec<clot.Table> = [
         clot.Table { name: "builds", create_sql: clot.TableDef.create_sql<Build>().clone() },

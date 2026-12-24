@@ -1,4 +1,4 @@
-/// CI: minimal example of an embedded clot CLI for a GitHub Actions pipeline.
+/// CI: minimal example of a clot CLI embedded for a GitHub Actions pipeline.
 Package {
     name: "ci"
     src: "src"
