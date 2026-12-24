@@ -10,9 +10,10 @@ pub struct WpUser {
     pub name: str,
 }
 
-@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
 @spatter.sqlite.Table(name: "wp11_notes", strict: true)
-@clot.Entity(soft_delete: true)
+@clot.Entity()
+@clot.SoftDelete()
 pub struct WpNote {
     @spatter.sqlite.Table(pk: true, auto_increment: true)
     pub id: i64,

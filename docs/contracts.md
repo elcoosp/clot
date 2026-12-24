@@ -5,8 +5,11 @@
 
 ## Attributs (identifiants résolus par le compilateur)
 
-`@clot.Entity(timestamps: true, version: true, soft_delete: true, conflict: "email", renamed_from: "old")`
-(header + champs ; clés inconnues = refus de compilation)
+`@clot.Entity(timestamps: true, version: true, conflict: "email", renamed_from: "old")`
+(header + champs ; clés inconnues = refus de compilation ; `soft_delete: true` est refusé avec un message
+de migration vers `@derive(clot.SoftDelete)`)
+
+`@clot.SoftDelete()` (header ; exige `deleted_at: Option<i64>`)
 
 `@clot.Relations(parent: "User")` (header) ;
 `@clot.Relations(kind: "has_many|has_one|belongs_to|many_to_many", fk: "author_id", order: "id", limit: 5, via: "post_tags", from: "post_id", to: "tag_id")`
@@ -36,9 +39,6 @@ T.patch_at(id: i64, expected_version: i64, patch: T.ClotPatch) -> T             
 T.upsert(new: T.ClotNew)                           -> T                                     needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
 T.destroy(id: i64)                                 -> i64                                   needs { sql.Db } fails { sql.Error }
 T.page(after: Option<i64>, limit: u64)             -> clot.Page<T>                         needs { sql.Db } fails { sql.Error }
-T.alive()                                          -> spatter.Expr<D, bool>                (soft_delete: true)
-T.soft_delete(id: i64)                             -> i64                                   needs { sql.Db, std.sys.Clock } fails { sql.Error }
-T.restore(id: i64)                                 -> i64                                   needs { sql.Db } fails { sql.Error }
 T.<fn>_in(tx: sql.Tx, ...)                         -> ...                                   wrapper provide { sql.InTx(tx.id()) }
 ```
 
@@ -49,8 +49,21 @@ Notes :
 - `upsert` : émis si une cible de conflit est déductible (champ `unique` unique) ou fournie par `conflict:`.
 - Toute erreur de base est `sql.Error` tel quel (`NotFound`, `UniqueViolation`, `ForeignKeyViolation`, `Busy`,
   `Timeout`, `Decode`) ; jamais enveloppée.
-- État d'implémentation (main) : `query/find/find_or_fail/exists/create/create_many/patch/page/alive/soft_delete/restore/TableDef`
-  livrés (WP-1.1) ; `save/destroy/patch_at/upsert/version/_in(tx)` = WP-1.1b.
+- État d'implémentation (main) : `query/find/find_or_fail/exists/create/create_many/patch/page/TableDef`
+  livrés (WP-1.1) ; `save/destroy/patch_at/upsert/version/_in(tx)` = WP-1.1b ;
+  `alive/soft_delete/restore` = `@derive(clot.SoftDelete)` (WP-5.4).
+
+## Fonctions générées par `@derive(clot.SoftDelete)` — sur `T` (`@clot.SoftDelete()`)
+
+Exige `deleted_at: Option<i64>` (refus compile-time sinon). Requiert `@derive(clot.Entity)` sur le même struct.
+
+```
+T.alive()                                          -> spatter.Expr<D, bool>                from {}
+T.soft_delete(id: i64)                             -> i64                                   needs { sql.Db, std.sys.Clock } fails { sql.Error }
+T.restore(id: i64)                                 -> i64                                   needs { sql.Db } fails { sql.Error }
+T.soft_delete_in(tx: sql.Tx, id: i64)              -> i64                                   needs { sql.Db, std.sys.Clock } fails { sql.Error }
+T.restore_in(tx: sql.Tx, id: i64)                  -> i64                                   needs { sql.Db } fails { sql.Error }
+```
 
 ## `@derive(clot.Relations)` sur `R` (`@clot.Relations(parent: "M")`)
 
@@ -85,9 +98,11 @@ pub struct Problem { pub table: str, pub column: str, pub kind: ProblemKind, pub
 pub enum ProblemKind { MissingInDb, MissingInModel, TypeChanged, NullabilityChanged, DefaultChanged,
                        UniqueChanged, ForeignKeyChanged, PrimaryKeyChanged, NeedsRewrite }
 pub struct Plan { pub steps: Vec<Step>, pub problems: Vec<Problem>, pub notes: Vec<str> }
-pub struct EntityAttrs { timestamps, version, soft_delete, conflict, renamed_from }
+pub struct EntityAttrs { timestamps, version, soft_delete, conflict, renamed_from }  // soft_delete refusé (migration)
+pub struct SoftDeleteAttrs {}
 pub struct RelationAttrs { parent, kind, fk, order, limit, via, from, to }
 pub trait Entity {}      // porteur des attributs @clot.Entity(...)
+pub trait SoftDelete {}  // porteur des attributs @clot.SoftDelete()
 pub trait Relations {}   // porteur des attributs @clot.Relations(...)
 pub fn now_ms() -> i64 needs { std.sys.Clock }
 ```

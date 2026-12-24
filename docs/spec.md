@@ -116,9 +116,10 @@ Le CLI est donc un binaire à part qui importe le package d'entités de l'app.
 ```blood
 namespace blog
 
-@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
 @spatter.sqlite.Table(name: "users", strict: true)
-@clot.Entity(timestamps: true, version: true, soft_delete: true)
+@clot.Entity(timestamps: true, version: true)
+@clot.SoftDelete()
 pub struct User {
     @spatter.sqlite.Table(pk: true, auto_increment: true)
     pub id: i64,
@@ -192,9 +193,16 @@ pub fn feed(limit: u64) -> Vec<clot.With<User, UserRels>> needs { sql.Db } fails
 |---|---|---|---|
 | `timestamps` | bool | false | exige les champs `created_at: i64`, `updated_at: i64` ; `create/update/patch*` les remplissent (`needs std.sys.Clock`) |
 | `version` | bool | false | exige `version: i64` ; `update`, `patch_at` font du compare-and-swap |
-| `soft_delete` | bool | false | exige `deleted_at: Option<i64>` ; émet `alive()`, `soft_delete`, `restore` |
 | `conflict` | str | `""` | colonne(s) unique(s) cible d'`upsert` (séparées par `,`), sinon déduites des `unique` |
 | `renamed_from` | str | `""` | (sur un champ) ancien nom de colonne → `generate` peut émettre `ALTER TABLE … RENAME COLUMN` |
+
+`soft_delete: true` n'est plus accepté sur `@clot.Entity(...)` (refus compile-time avec message de migration).
+
+**`@clot.SoftDelete()`** (header) — sur un struct qui dérive aussi de `clot.Entity` :
+
+| Clé | Type | Défaut | Effet |
+|---|---|---|---|
+| — | — | — | exige `deleted_at: Option<i64>` ; émet `alive()`, `soft_delete`, `restore` et leurs variantes `_in(tx, …)` |
 
 **`@clot.Relations(...)`** : header `parent: "User"` (identificateur Blood, résolu par le compilateur dans le
 namespace émetteur ; le deriver ne fait pas de lookup de schéma).
@@ -205,7 +213,8 @@ Le **type cible est le type du champ** (`Vec<Post>` / `Option<Org>`) : aucune r�
 (`AttrValue` ne porte que `Bool | Int | Str | Fn | Variant` — vérifié dans `std/meta.blood`).
 
 **Dérivations refusées au compile-time** (`std.meta.Refused { field, reason }`), jamais d'avertissement :
-clé inconnue, `timestamps` sans les champs, `version` sans champ, `soft_delete` sans `deleted_at`,
+clé inconnue, `timestamps` sans les champs, `version` sans champ, `soft_delete` sur `clot.Entity`
+(remplacé par `@derive(clot.SoftDelete)`), `clot.SoftDelete` sans `deleted_at: Option<i64>`,
 `has_many` sur `Option<T>`, `belongs_to` sur `Vec<T>`, `many_to_many` sans `via/from/to`, cible non-struct,
 `renamed_from` non identifiant, plus les refus hérités de spatter.
 
@@ -228,18 +237,24 @@ pub fn T.patch_at(id: i64, expected_version: i64, patch: T.Patch) -> T        //
 pub fn T.upsert(new: T.New) -> T needs { sql.Db[, std.sys.Clock] } fails { sql.Error }   // si cible de conflit
 pub fn T.delete(id: i64) -> i64 needs { sql.Db } fails { sql.Error }
 pub fn T.page(after: Option<i64>, limit: u64) -> clot.Page<T> needs { sql.Db } fails { sql.Error }
-pub fn T.alive() -> spatter.Expr<D, bool> from {}                             // si soft_delete
-pub fn T.soft_delete(id: i64) -> i64 needs { sql.Db[, std.sys.Clock] } fails { sql.Error }
-pub fn T.restore(id: i64) -> i64 needs { sql.Db } fails { sql.Error }
 // Variantes transactionnelles générées pour TOUTE fonction `needs { sql.Db }` ci-dessus :
 pub fn T.<fn>_in(tx: sql.Tx, ...) -> ...   // wrapper interne : provide { sql.InTx(tx.id()) } { ... }
+```
+
+Fonctions générées par `@derive(clot.SoftDelete)` (`@clot.SoftDelete()`, exige `deleted_at: Option<i64>`) :
+
+```blood
+pub fn T.alive() -> spatter.Expr<D, bool> from {}
+pub fn T.soft_delete(id: i64) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error }
+pub fn T.restore(id: i64) -> i64 needs { sql.Db } fails { sql.Error }
+// et leurs variantes _in(tx, ...) : soft_delete_in, restore_in
 ```
 
 Sémantique:
 
 - `create` : `spatter.insert(T.table()).values(new).returning_one()?` ; avec `timestamps`, injecte
   `created_at = updated_at = clot.now_ms()` dans `New` ; avec `version`, `version = 0` (déjà la valeur par défaut
-  SQL) ; avec `soft_delete`, `deleted_at` reste absent (NULL).
+  SQL) ; avec `clot.SoftDelete`, `deleted_at` reste absent (NULL).
 - `create_many` : `.values_many(rows)` (1 statement multi-lignes tant que `len ≤ max_bind_params` ; spatter chunk).
 - `update(row)` : `spatter.update(T.table()).set_all(T.to_values(row))` filtré par pk ; avec `version`,
   `WHERE pk = ? AND version = ?` + `SET version = version + 1` (CAS) → 0 ligne ⇒ `fail clot.Error.Conflict`.
@@ -251,7 +266,7 @@ Sémantique:
   non-générée (+ `created_at` préservé, `updated_at` rafraîchi si timestamps) ; MySQL via `on_duplicate_key_update`.
   Refusé au compile-time si la cible de conflit est vide (aucune colonne unique) et non fournie par `conflict:`.
 - `page` : `WHERE pk > after` (si `Some`) `ORDER BY pk LIMIT n+1` ; `next_after = items.pop()` si n+1 > n.
-- `soft_delete` : `UPDATE … SET deleted_at = now_ms() WHERE pk = ? AND deleted_at IS NULL` ;
+- `soft_delete` (généré par `clot.SoftDelete`) : `UPDATE … SET deleted_at = now_ms() WHERE pk = ? AND deleted_at IS NULL` ;
   `restore` : `SET deleted_at = NULL WHERE pk = ?`. **Aucune autre fonction ne filtre `deleted_at`**.
 - Toute fonction dérivée de 1ʳᵉ classe retourne `fails { sql.Error }` ou `{ sql.Error, clot.Error }` — jamais
   d'erreur enveloppée : `NotFound`, `UniqueViolation`, `ForeignKeyViolation`, `Busy`, `Timeout`, `Decode`
@@ -515,7 +530,9 @@ Conventions Blood : `*_tests.blood` sibling ; `provide { std.sys.Clock.Fixed, sq
    `UniqueViolation`, `ForeignKeyViolation`, `Busy`, `Timeout`, `Decode`. `clot.Error` pour `Conflict` et les
    erreurs d'outillage.
 8. **ADR-08 — Timestamps/version/soft-delete sont des opt-ins de derive** qui exigent des champs explicites dans
-   le struct (donc visibles dans le schéma, pas magiques). `soft_delete` ne filtre jamais automatiquement.
+   le struct (donc visibles dans le schéma, pas magiques). `soft_delete` est le derive séparé
+   `@derive(clot.SoftDelete)` pour que `alive/soft_delete/restore` n'existent pas sur les modèles sans soft delete.
+   `soft_delete` ne filtre jamais automatiquement.
 9. **ADR-09 — CLI = package séparé.** Contrainte bloodborm (deux `main` + sql.sqlite dans un package = bug generics).
 10. **ADR-10 — Pas de capability `clot.Db`.** L'effet est `sql.Db` (plus `std.sys.Clock` si timestamps), déjà
     fourni par les adaptateurs. Un bundle `clot.Db = { sql.Db, std.sys.Clock }` dans le paquet est possible

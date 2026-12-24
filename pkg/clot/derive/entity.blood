@@ -1,8 +1,10 @@
 /// `@derive(clot.Entity)` — deriver compile-time.
 ///
 /// Émet, sur le struct `T` (qui dérive déjà d'un `spatter.<dialecte>.Table`) :
-/// `query`, `find`, `find_or_fail`, `exists`, `delete`, `page`, `update`, `alive`,
-/// `soft_delete`, `restore`, `impl clot.TableDef for T`, `impl clot.InternalPk for T`.
+/// `query`, `find`, `find_or_fail`, `exists`, `delete`, `page`, `update`,
+/// `impl clot.TableDef for T`, `impl clot.InternalPk for T`.
+/// `alive`, `soft_delete`, `restore` (et leurs variantes `_in`) vivent dans
+/// `@derive(clot.SoftDelete)`.
 ///
 /// Limites connues de la toolchain 0.0.21 (voir rapport WP-1.1) :
 /// - `std.meta` n'expose pas les types compagnons d'un autre derive (`T.New`, `T.Patch`) :
@@ -20,17 +22,6 @@ priv fn is_i64(s: std.meta.Schema, ty: std.meta.Ty) -> bool {
     if ty.id >= s.types.len() { return false }
     match s.types[ty.id] {
         std.meta.TyNode.Scalar { kind } => kind is std.meta.Scalar.I64,
-        _ => false,
-    }
-}
-
-priv fn is_option_i64(s: std.meta.Schema, ty: std.meta.Ty) -> bool {
-    if ty.id >= s.types.len() { return false }
-    match s.types[ty.id] {
-        std.meta.TyNode.Named { def, args } => {
-            if std.meta.def_info(s, def).path != "std.Option" || args.len() != 1u64 { return false }
-            is_i64(s, args[0])
-        },
         _ => false,
     }
 }
@@ -57,7 +48,6 @@ priv struct Uses {
     priv table_meta: std.meta.Def,
     priv sqlite_table: std.meta.Def,
     priv select_ty: std.meta.Def,
-    priv expr_ty: std.meta.Def,
     priv assign_val: std.meta.Def,
     priv db: std.meta.Def,
     priv clock: std.meta.Def,
@@ -73,9 +63,6 @@ priv struct Uses {
     priv exists_fn: std.meta.Def,
     priv delete_fn: std.meta.Def,
     priv page_fn: std.meta.Def,
-    priv alive_fn: std.meta.Def,
-    priv soft_delete_fn: std.meta.Def,
-    priv restore_fn: std.meta.Def,
     priv update_row_fn: std.meta.Def,
     priv insert_row: std.meta.Def,
     priv patch_row: std.meta.Def,
@@ -102,8 +89,6 @@ priv struct Uses {
     priv find_or_fail_in_fn: std.meta.Def,
     priv exists_in_fn: std.meta.Def,
     priv page_in_fn: std.meta.Def,
-    priv soft_delete_in_fn: std.meta.Def,
-    priv restore_in_fn: std.meta.Def,
     priv delete_in_fn: std.meta.Def,
     priv create_with_in_fn: std.meta.Def,
     priv create_many_with_in_fn: std.meta.Def,
@@ -146,7 +131,6 @@ priv fn load_uses(s: std.meta.Schema) -> Uses fails { std.meta.Refused } {
         table_meta: std.meta.declared_use(s, "spatter.TableMeta")?,
         sqlite_table: std.meta.declared_use(s, "spatter.sqlite.Table")?,
         select_ty: std.meta.declared_use(s, "spatter.Select")?,
-        expr_ty: std.meta.declared_use(s, "spatter.Expr")?,
         assign_val: std.meta.declared_use(s, "spatter.internal.assign_val")?,
         db: std.meta.declared_use(s, "sql.Db")?,
         clock: std.meta.declared_use(s, "std.sys.Clock")?,
@@ -162,9 +146,6 @@ priv fn load_uses(s: std.meta.Schema) -> Uses fails { std.meta.Refused } {
         exists_fn: std.meta.declared_use(s, "clot.internal.exists")?,
         delete_fn: std.meta.declared_use(s, "clot.internal.delete")?,
         page_fn: std.meta.declared_use(s, "clot.internal.page")?,
-        alive_fn: std.meta.declared_use(s, "clot.internal.alive_expr")?,
-        soft_delete_fn: std.meta.declared_use(s, "clot.internal.soft_delete")?,
-        restore_fn: std.meta.declared_use(s, "clot.internal.restore")?,
         update_row_fn: std.meta.declared_use(s, "clot.internal.update_row")?,
         insert_row: std.meta.declared_use(s, "spatter.InsertRow")?,
         patch_row: std.meta.declared_use(s, "spatter.PatchRow")?,
@@ -191,8 +172,6 @@ priv fn load_uses(s: std.meta.Schema) -> Uses fails { std.meta.Refused } {
         find_or_fail_in_fn: std.meta.declared_use(s, "clot.internal.find_or_fail_in")?,
         exists_in_fn: std.meta.declared_use(s, "clot.internal.exists_in")?,
         page_in_fn: std.meta.declared_use(s, "clot.internal.page_in")?,
-        soft_delete_in_fn: std.meta.declared_use(s, "clot.internal.soft_delete_in")?,
-        restore_in_fn: std.meta.declared_use(s, "clot.internal.restore_in")?,
         delete_in_fn: std.meta.declared_use(s, "clot.internal.delete_in")?,
         create_with_in_fn: std.meta.declared_use(s, "clot.internal.create_with_in")?,
         create_many_with_in_fn: std.meta.declared_use(s, "clot.internal.create_many_with_in")?,
@@ -283,13 +262,7 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     }
 
     if soft_delete {
-        let del: Option<std.meta.Field> = find_field(fields, "deleted_at")
-        match del {
-            .Some(f) => {
-                if !is_option_i64(s, f.ty) { fail refuse(f.name, "soft_delete requires `deleted_at: Option<i64>`") }
-            },
-            .None => fail refuse(owner, "soft_delete requires a `deleted_at: Option<i64>` field"),
-        }
+        fail refuse(owner, "clot.Entity no longer emits soft-delete helpers; use @derive(clot.SoftDelete) with @clot.SoftDelete()")
     }
 
     let pk: std.meta.Field = match find_field(fields, "id") {
@@ -309,7 +282,6 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let opt_i64_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.option, args: [i64_ty] })
     let opt_target_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.option, args: [target_ty] })
     let select_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.select_ty, args: [dialect_ty, target_ty] })
-    let expr_bool_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.expr_ty, args: [dialect_ty, bool_ty] })
     let page_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.page, args: [target_ty] })
     let db_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.db, args: [] })
     let clock_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.clock, args: [] })
@@ -327,9 +299,6 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let body_find_or_fail: std.meta.Expr = quote { $(u.find_or_fail_fn)::<$(target_ty)>($p0)? }
     let body_exists: std.meta.Expr = quote { $(u.exists_fn)::<$(target_ty)>($p0)? }
     let body_page: std.meta.Expr = quote { $(u.page_fn)::<$(target_ty)>($p0, $p1)? }
-    let body_alive: std.meta.Expr = quote { $(u.alive_fn)::<$(target_ty)>() }
-    let body_soft_delete: std.meta.Expr = quote { $(u.soft_delete_fn)::<$(target_ty)>($p0)? }
-    let body_restore: std.meta.Expr = quote { $(u.restore_fn)::<$(target_ty)>($p0)? }
 
     // impl clot.TableDef for T
     let tname_call: std.meta.Expr = std.meta.trait_call_typed(mut b, u.table_meta, "table_name", [target_ty], [])
@@ -546,8 +515,6 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let body_find_or_fail_in: std.meta.Expr = quote { $(u.find_or_fail_in_fn)::<$(target_ty)>($p0, $p1)? }
     let body_exists_in: std.meta.Expr = quote { $(u.exists_in_fn)::<$(target_ty)>($p0, $p1)? }
     let body_page_in: std.meta.Expr = quote { $(u.page_in_fn)::<$(target_ty)>($p0, $p1, $p2)? }
-    let body_soft_delete_in: std.meta.Expr = quote { $(u.soft_delete_in_fn)::<$(target_ty)>($p0, $p1)? }
-    let body_restore_in: std.meta.Expr = quote { $(u.restore_in_fn)::<$(target_ty)>($p0, $p1)? }
     let body_destroy_in: std.meta.Expr = quote { $(u.delete_in_fn)::<$(target_ty)>($p0, $p1)? }
     let body_create_in: std.meta.Expr = quote { $(u.create_with_in_fn)::<$(target_ty), $(new_ty)>($p0, $build_new_row_in)? }
     let body_create_many_in: std.meta.Expr = quote { $(u.create_many_with_in_fn)::<$(target_ty), $(new_ty)>($p0, $p1)? }
@@ -619,15 +586,6 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
         [db_ty],
         body_page,
     ))
-    items.push(meta_fn(owner.concat(".alive"), [], expr_bool_ty, [], body_alive))
-    items.push(meta_fn(
-        owner.concat(".soft_delete"),
-        [param("id", i64_ty)],
-        i64_ty,
-        [db_ty, clock_ty],
-        body_soft_delete,
-    ))
-    items.push(meta_fn(owner.concat(".restore"), [param("id", i64_ty)], i64_ty, [db_ty], body_restore))
     items.push(meta_fn(owner.concat(".destroy"), [param("id", i64_ty)], i64_ty, [db_ty], body_destroy))
     items.push(meta_fn(owner.concat(".save"), [param("row", target_ty)], target_ty, save_needs.clone(), body_save))
     items.push(meta_fn(
@@ -649,14 +607,6 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
         [db_ty],
         body_page_in,
     ))
-    items.push(meta_fn(
-        owner.concat(".soft_delete_in"),
-        [param("tx", sql_tx_ty), param("id", i64_ty)],
-        i64_ty,
-        [db_ty, clock_ty],
-        body_soft_delete_in,
-    ))
-    items.push(meta_fn(owner.concat(".restore_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], i64_ty, [db_ty], body_restore_in))
     items.push(meta_fn(owner.concat(".destroy_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], i64_ty, [db_ty], body_destroy_in))
     items.push(meta_fn(owner.concat(".create_in"), [param("tx", sql_tx_ty), move_param("new", new_ty)], target_ty, [db_ty], body_create_in))
     items.push(meta_fn(
