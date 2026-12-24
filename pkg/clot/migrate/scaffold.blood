@@ -47,10 +47,10 @@ priv fn render_column(mut out: str, t: view TableCat, c: view ColCat) from {} {
     match c.default_expr.clone() {
         Option.None => {},
         Option.Some(expr) => {
-            let raw: str = std.text.trim(expr.clone())
+            let raw: str = std.text.trim(expr)
             if raw.len() > 0u64 {
-                if is_simple_default(raw.clone()) {
-                    add_attr(mut attrs, "default_sql: \"${attr_escape(raw.clone())}\"")
+                if is_simple_default(raw) {
+                    add_attr(mut attrs, "default_sql: \"${attr_escape(raw)}\"")
                 } else {
                     default_note = "// default ${raw}"
                 }
@@ -61,9 +61,9 @@ priv fn render_column(mut out: str, t: view TableCat, c: view ColCat) from {} {
     match fk {
         Option.None => {},
         Option.Some(f) => {
-            add_attr(mut attrs, "references: \"${attr_escape(f.to_table.clone())}.${attr_escape(f.to_col.clone())}\"")
-            if f.on_delete.len() > 0u64 && !std.text.eq_ignore_ascii_case(f.on_delete.clone(), "NO ACTION") {
-                add_attr(mut attrs, "on_delete: \"${attr_escape(f.on_delete.clone())}\"")
+            add_attr(mut attrs, "references: \"${attr_escape(f.to_table)}.${attr_escape(f.to_col)}\"")
+            if f.on_delete.len() > 0u64 && !std.text.eq_ignore_ascii_case(f.on_delete, "NO ACTION") {
+                add_attr(mut attrs, "on_delete: \"${attr_escape(f.on_delete)}\"")
             }
         },
     }
@@ -160,7 +160,7 @@ priv fn is_simple_default(expr: str) -> bool from {} {
 }
 
 priv fn sanitize_ident(raw: str) -> str from {} {
-    let low: str = std.text.ascii_lower_str(raw.clone())
+    let low: str = std.text.ascii_lower_str(raw)
     let out: str = std.text.with_capacity(low.len() + 1u64)
     let n: u64 = low.len()
     for i in 0u64..n {
@@ -184,7 +184,7 @@ priv fn sanitize_ident(raw: str) -> str from {} {
 }
 
 priv fn pascal_name(raw: str) -> str from {} {
-    let low: str = std.text.ascii_lower_str(raw.clone())
+    let low: str = std.text.ascii_lower_str(raw)
     let out: str = std.text.with_capacity(low.len())
     let n: u64 = low.len()
     let cap: bool = true

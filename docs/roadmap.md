@@ -28,6 +28,10 @@
   table-valued pragma functions → batching impossible ; coût de `model_catalog(100 tables)` dominé par les
   `CREATE TABLE` (~30,6 ms) devant l'introspection (~4,4 ms) ; DDL regroupés en un `exec_script`, 36,8 → 35,6 ms.
   Tag local `v0.1.0` posé sur ce commit.
+- **Vague 6** (24/12) : WP-6.1 `clot introspect --db PATH [--out FILE]` (scaffold d'entités Blood depuis une base
+  SQLite existante, `scaffold_sqlite(cat)`) ; WP-6.2 `examples/inventory` (version/soft-delete/pagination/tx) et
+  `examples/ci` + `.github/workflows/clot.yml` ; WP-6.3 lint zéro finding sur tout le workspace ; WP-6.4 harnais
+  compile-fail `refusals/` (9 cas + témoin) + `tools/check_refusals.sh` + job CI `refusals`.
 - Suite : micro-optimisations bsqlite (ou chemin DDL direct), `clot.Observer` (v1.1), `clot introspect` (v1.1),
   remote GitHub + PRs.
 
