@@ -1,15 +1,19 @@
 # clot
 
+`v0.1.0` · `pré-alpha` · `Blood 0.0.21` · `SQLite`
+
 **ORM Blood posé sur [`spatter`](https://github.com/rvcas/spatter) et `pkg/sql`.**
 
 Le struct est le schéma. Les migrations ne suppriment jamais. La requête est typée.
 La référence exécutable est [`examples/blog`](examples/blog) (entités, relations, CLI, tests SQLite mémoire).
 
-> État au 2026-12-24 : entités, version optimiste, soft delete, pagination, upsert, transactions,
-> relations, migrations SQLite + CLI et harnais de test sont livrés et couverts par les tests.
-> Cible d'exécution v1.0 : **SQLite** (`sql.sqlite`). PostgreSQL n'est pas livré.
+> **Statut v0.1.0 — pré-alpha (2026-12-24)** : entités, version optimiste, soft delete, pagination, upsert,
+> transactions, relations, migrations SQLite + CLI, harnais de test, pbt, fuzz de convergence et bench sont
+> livrés et couverts par les tests. Cible d'exécution : **SQLite** (`sql.sqlite`) ; l'introspection
+> PostgreSQL existe (tests `sql.Recorder` + intégration réelle gated `PG_URL`) mais reste dev-only et non auditée.
 > Spécification : [`docs/spec.md`](docs/spec.md) · contrats : [`docs/contracts.md`](docs/contracts.md) ·
-> roadmap : [`docs/roadmap.md`](docs/roadmap.md) · recettes agent : [`skills/clot/SKILL.md`](skills/clot/SKILL.md).
+> roadmap : [`docs/roadmap.md`](docs/roadmap.md) · état par composant : [`docs/status.md`](docs/status.md) ·
+> journal : [`CHANGELOG.md`](CHANGELOG.md) · recettes agent : [`skills/clot/SKILL.md`](skills/clot/SKILL.md).
 
 ## Ce que clot apporte
 
@@ -151,15 +155,23 @@ soft delete.
 export PATH="$HOME/.blood/bin:$PATH"
 blood check
 blood lint pkg/clot pkg/clot.cli pkg/clot.test
-blood test pkg/clot pkg/clot.cli pkg/clot.test
-blood test examples/blog
+blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench
+blood test pkg/clot -k P-              # propriétés pkg/verify
+blood test pkg/clot -k convergence     # fuzz de convergence (24 seeds, ~46 s en dev)
+./bench/run.sh                         # bench release, écrit bench/results.json
 ```
 
 ## État / roadmap
 
-Le détail (work packages, gates, limites) est dans [`docs/roadmap.md`](docs/roadmap.md).
+Le détail (work packages, gates, limites) est dans [`docs/roadmap.md`](docs/roadmap.md) et le tableau
+par composant dans [`docs/status.md`](docs/status.md) ; l'historique est dans [`CHANGELOG.md`](CHANGELOG.md).
 
 - Livré : `@derive(clot.Entity)` (CRUD, timestamps, version CAS, soft delete, upsert, pagination, `_in(tx)`),
   `@derive(clot.Relations)` (4 kinds + chunking), `clot.migrate` (catalogue, diff, fichiers, verify),
-  `clot.cli` (plan/generate/migrate/check/verify/snapshot/doctor), `clot.test`, `examples/blog`.
-- Non livré : PostgreSQL (`sql.pg`), benchs, fuzz/property tests, observabilité dédiée.
+  `clot.cli` (plan/generate/migrate/check/verify/snapshot/doctor, `--rename`), `clot.test`, `examples/blog`,
+  pbt `pkg/verify`, fuzz de convergence, bench et `introspect_pg` (Recorder + intégration réelle gated `PG_URL`).
+- Non livré / partiel : PostgreSQL réel en CI (gated `PG_URL`, dev-only non audité), `clot.Observer` dédié,
+  `examples/inventory` et `examples/ci`, fuzz différentiel `sqlite3` (3 000 cas).
+- Limites connues : `alive`/`soft_delete`/`restore` toujours émis par le deriver (WP-1.1c), bench catalogue
+  100 tables ≈ 38,5 ms vs budget 40 ms en release — voir [`CHANGELOG.md`](CHANGELOG.md) et
+  [`docs/status.md`](docs/status.md).

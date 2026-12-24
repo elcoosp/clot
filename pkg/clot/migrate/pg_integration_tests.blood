@@ -1,0 +1,159 @@
+/// Intégration PostgreSQL réelle de `live_catalog_pg` via `sql.pg`, activée par `PG_URL`.
+///
+/// Sans `PG_URL` (ou valeur vide), le test est un no-op explicite (aucun serveur requis).
+/// Avec `PG_URL`, un schéma temporaire `cruor_pg_test` est créé, peuplé de deux tables
+/// (`users`, `posts`), introspecté, puis supprimé (`DROP SCHEMA ... CASCADE`).
+namespace clot.migrate
+
+priv const PG_TEST_SCHEMA: str = "cruor_pg_test"
+
+priv fn pg_test_ddl() -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity<str>(4u64)
+    out.push("CREATE TABLE users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name VARCHAR(80) NOT NULL DEFAULT 'anon', active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMP NOT NULL DEFAULT now())")
+    out.push("CREATE TABLE posts (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, published BOOLEAN NOT NULL DEFAULT FALSE)")
+    out.push("CREATE INDEX idx_posts_user ON posts(user_id)")
+    out.push("CREATE UNIQUE INDEX idx_posts_user_title ON posts(user_id, title)")
+    out
+}
+
+priv fn pg_test_schema_url(url: str, schema: str) -> str {
+    let sep: str = if std.text.find_byte_in(url, 0u64, url.len(), '?') < url.len() { "&" } else { "?" }
+    "${url}${sep}options=-c%20search_path%3D${schema}"
+}
+
+priv fn pg_test_exec(sql_text: str) -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec(sql_text, [])?
+}
+
+priv fn pg_test_idx_pos(t: TableCat, name: str) -> i64 {
+    for i in 0u64..t.indexes.len() {
+        if t.indexes[i].name == name { return i.to_i64() }
+    }
+    -1i64
+}
+
+priv fn pg_test_check_users_indexes(users: TableCat) -> () {
+    let pkey_pos: i64 = pg_test_idx_pos(users, "users_pkey")
+    assert pkey_pos >= 0i64
+    let pkey: IdxCat = users.indexes[pkey_pos.to_u64()].clone()
+    assert pkey.unique
+    assert pkey.columns == ["id"]
+
+    let email_pos: i64 = pg_test_idx_pos(users, "users_email_key")
+    assert email_pos >= 0i64
+    let email_idx: IdxCat = users.indexes[email_pos.to_u64()].clone()
+    assert email_idx.unique
+    assert email_idx.columns == ["email"]
+}
+
+priv fn pg_test_check_posts_indexes(posts: TableCat) -> () {
+    let pkey_pos: i64 = pg_test_idx_pos(posts, "posts_pkey")
+    assert pkey_pos >= 0i64
+    let pkey: IdxCat = posts.indexes[pkey_pos.to_u64()].clone()
+    assert pkey.unique
+    assert pkey.columns == ["id"]
+
+    let user_pos: i64 = pg_test_idx_pos(posts, "idx_posts_user")
+    assert user_pos >= 0i64
+    let user_idx: IdxCat = posts.indexes[user_pos.to_u64()].clone()
+    assert !user_idx.unique
+    assert user_idx.columns == ["user_id"]
+
+    let user_title_pos: i64 = pg_test_idx_pos(posts, "idx_posts_user_title")
+    assert user_title_pos >= 0i64
+    let user_title_idx: IdxCat = posts.indexes[user_title_pos.to_u64()].clone()
+    assert user_title_idx.unique
+    assert user_title_idx.columns == ["user_id", "title"]
+}
+
+test "pg integration" {
+    provide { std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        if pg_enabled() {
+            let url: str = std.os.env("PG_URL")?
+            let scoped_url: str = pg_test_schema_url(url, PG_TEST_SCHEMA)
+            let drop_sql: str = "DROP SCHEMA IF EXISTS ${PG_TEST_SCHEMA} CASCADE"
+
+            let admin: sql.pg.Pool = sql.pg.Pool.open_url(url)?
+            defer admin.close()
+            provide { sql.pg.Pooled(admin) } {
+                pg_test_exec(drop_sql)?
+                pg_test_exec("CREATE SCHEMA ${PG_TEST_SCHEMA}")?
+            }
+
+            let pool: sql.pg.Pool = sql.pg.Pool.open_url(scoped_url)?
+            defer pool.close()
+            provide { sql.pg.Pooled(pool) } {
+                let ddl: Vec<str> = pg_test_ddl()
+                for i in 0u64..ddl.len() {
+                    pg_test_exec(ddl[i].clone())?
+                }
+
+                let cat: Catalog = live_catalog_pg()?
+                assert cat.tables.len() == 2u64
+                let posts: TableCat = cat.tables[0u64].clone()
+                let users: TableCat = cat.tables[1u64].clone()
+                assert posts.name == "posts"
+                assert users.name == "users"
+
+                assert users.columns.len() == 5u64
+                assert users.columns[0u64].name == "id"
+                assert users.columns[0u64].sql_type == "BIGINT"
+                assert users.columns[0u64].pk
+                assert users.columns[0u64].not_null
+                assert users.columns[0u64].default_expr is Option.Some(_)
+                assert users.columns[1u64].name == "email"
+                assert users.columns[1u64].sql_type == "TEXT"
+                assert users.columns[1u64].unique
+                assert users.columns[1u64].not_null
+                assert users.columns[2u64].name == "display_name"
+                assert users.columns[2u64].sql_type == "TEXT"
+                assert users.columns[2u64].not_null
+                assert users.columns[2u64].default_expr is Option.Some(_)
+                assert users.columns[3u64].name == "active"
+                assert users.columns[3u64].sql_type == "BOOLEAN"
+                assert users.columns[3u64].not_null
+                assert users.columns[4u64].name == "created_at"
+                assert users.columns[4u64].sql_type == "TIMESTAMP"
+                assert users.columns[4u64].not_null
+                assert users.columns[4u64].default_expr is Option.Some(_)
+                assert users.fks.len() == 0u64
+
+                assert posts.columns.len() == 5u64
+                assert posts.columns[0u64].name == "id"
+                assert posts.columns[0u64].sql_type == "BIGINT"
+                assert posts.columns[0u64].pk
+                assert posts.columns[1u64].name == "user_id"
+                assert posts.columns[1u64].sql_type == "BIGINT"
+                assert posts.columns[1u64].not_null
+                assert posts.columns[2u64].name == "title"
+                assert posts.columns[2u64].sql_type == "TEXT"
+                assert posts.columns[2u64].not_null
+                assert posts.columns[3u64].name == "views"
+                assert posts.columns[3u64].sql_type == "BIGINT"
+                assert posts.columns[3u64].not_null
+                assert posts.columns[3u64].default_expr is Option.Some(_)
+                assert posts.columns[4u64].name == "published"
+                assert posts.columns[4u64].sql_type == "BOOLEAN"
+                assert posts.columns[4u64].not_null
+
+                assert posts.fks.len() == 1u64
+                let fk: FkCat = posts.fks[0u64].clone()
+                assert fk.from == "user_id"
+                assert fk.to_table == "users"
+                assert fk.to_col == "id"
+                assert fk.on_delete == "CASCADE"
+                assert fk.on_update == "NO ACTION"
+
+                pg_test_check_users_indexes(users)
+                pg_test_check_posts_indexes(posts)
+            }
+            let cleanup: sql.pg.Pool = sql.pg.Pool.open_url(url)?
+            defer cleanup.close()
+            provide { sql.pg.Pooled(cleanup) } {
+                pg_test_exec(drop_sql)?
+            }
+        } else {
+            assert !pg_enabled()
+        }
+    }
+}

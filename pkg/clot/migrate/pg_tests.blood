@@ -198,8 +198,8 @@ test "pg_enabled reflète PG_URL (intégration réelle optionnelle, ne casse pas
         let enabled: bool = pg_enabled()
         assert enabled == has_url
         if enabled {
-            // Un serveur PG est annoncé : le driver (sql.pg) n'est pas encore une dépendance de ce workspace,
-            // on vérifie au minimum que PG_URL est exploitable sans erreur.
+            // Un serveur PG est annoncé : `sql.pg` est désormais une test_dep du paquet et l'intégration
+            // réelle est couverte par `pg_integration_tests.blood` (`test "pg integration"`).
             let url: str = std.os.env("PG_URL")?
             assert std.text.len(std.text.trim(url)) > 0u64
         }
