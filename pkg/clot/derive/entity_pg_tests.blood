@@ -1,0 +1,343 @@
+/// Entités `@clot.Entity(dialect: "pg")` / `@clot.SoftDelete(dialect: "pg")` /
+/// `@clot.Relations(dialect: "pg")` : SQL PostgreSQL émis (`$N`, identifiants quotés),
+/// décodage via `sql.Recorder`, et intégration réelle optionnelle (`PG_URL`).
+namespace clot
+
+@derive(spatter.pg.Table, clot.Entity, clot.SoftDelete, Eq, Show)
+@spatter.pg.Table(name: "pg_articles")
+@clot.Entity(dialect: "pg", version: true, timestamps: true, conflict: "email")
+@clot.SoftDelete(dialect: "pg")
+pub struct PgArticle {
+    @spatter.pg.Table(pk: true, serial: true)
+    pub id: i64,
+    @spatter.pg.Table(unique: true)
+    pub email: str,
+    pub name: str,
+    pub version: i64,
+    @spatter.pg.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.pg.Table(default_sql: "0")
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(spatter.pg.Table, clot.Entity, Eq, Show)
+@spatter.pg.Table(name: "pg_comments")
+@clot.Entity(dialect: "pg")
+pub struct PgComment {
+    @spatter.pg.Table(pk: true, serial: true)
+    pub id: i64,
+    pub article_id: i64,
+    pub body: str,
+}
+
+@derive(clot.Relations, Eq, Show)
+@clot.Relations(parent: "PgArticle", dialect: "pg")
+pub struct PgArticleRels {
+    pub _parent: Option<PgArticle> = .None,
+    @clot.Relations(kind: "has_many", fk: "article_id")
+    pub comments: Vec<PgComment>,
+}
+
+priv fn pg_t_rows(cols: [str], rows: [[sql.Val]]) -> sql.Rows {
+    let columns: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0u64..cols.len() { columns.push(cols[i].clone()) }
+    let items: Vec<sql.Record> = Vec.with_capacity<sql.Record>(rows.len())
+    for i in 0u64..rows.len() {
+        let vals: Vec<sql.Val> = Vec.with_capacity<sql.Val>(rows[i].len())
+        for j in 0u64..rows[i].len() { vals.push(rows[i][j].clone()) }
+        items.push(sql.Record { vals })
+    }
+    sql.Rows { columns, items }
+}
+
+priv fn pg_t_article_cols() -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity<str>(7u64)
+    out.push("id")
+    out.push("email")
+    out.push("name")
+    out.push("version")
+    out.push("created_at")
+    out.push("updated_at")
+    out.push("deleted_at")
+    out
+}
+
+priv fn pg_t_article_rows(rows: [[sql.Val]]) -> sql.Rows {
+    pg_t_rows(pg_t_article_cols().view_of(), rows)
+}
+
+priv fn pg_t_comment_cols() -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity<str>(3u64)
+    out.push("id")
+    out.push("article_id")
+    out.push("body")
+    out
+}
+
+priv fn pg_t_call_sql(c: sql.RecordedCall) -> str {
+    match c {
+        sql.RecordedCall.Query { sql, .. } => sql.clone(),
+        sql.RecordedCall.Exec { sql, .. } => sql.clone(),
+        sql.RecordedCall.Returning { sql, .. } => sql.clone(),
+        sql.RecordedCall.ExecScript { sql } => sql.clone(),
+        _ => "",
+    }
+}
+
+priv fn pg_t_sqls() -> Vec<str> needs { sql.RecorderCtrl } {
+    let out: Vec<str> = Vec.new<str>()
+    let calls: Vec<sql.RecordedCall> = sql.RecorderCtrl.calls()
+    for i in 0u64..calls.len() {
+        let s: str = pg_t_call_sql(calls[i].clone())
+        if !s.is_empty() { out.push(s) }
+    }
+    out
+}
+
+priv fn pg_t_last_sql() -> str needs { sql.RecorderCtrl } {
+    let all: Vec<str> = pg_t_sqls()
+    all[all.len() - 1u64].clone()
+}
+
+priv fn pg_t_last_params() -> Vec<sql.Val> needs { sql.RecorderCtrl } {
+    let calls: Vec<sql.RecordedCall> = sql.RecorderCtrl.calls()
+    for k in 0u64..calls.len() {
+        let idx: u64 = calls.len() - 1u64 - k
+        match calls[idx].clone() {
+            sql.RecordedCall.Query { params, .. } => return params,
+            sql.RecordedCall.Exec { params, .. } => return params,
+            sql.RecordedCall.Returning { params, .. } => return params,
+            _ => {},
+        }
+    }
+    Vec.new<sql.Val>()
+}
+
+priv fn pg_t_has(s: str, needle: str) -> bool {
+    s.contains(needle)
+}
+
+test "pg entity: TableDef create_sql utilise le DDL PostgreSQL" {
+    let ddl: str = clot.TableDef.create_sql<PgArticle>()
+    assert ddl.starts_with("CREATE TABLE IF NOT EXISTS \"pg_articles\"")
+    assert pg_t_has(ddl, "\"id\" BIGSERIAL PRIMARY KEY")
+    assert pg_t_has(ddl, "\"email\" TEXT NOT NULL UNIQUE")
+    assert clot.TableDef.table_name<PgArticle>() == "pg_articles"
+}
+
+test "pg entity: find émet des placeholders $N et décode la ligne" {
+    provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(3i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let found: Option<PgArticle> = PgArticle.find(1i64)?
+        assert found is .Some { value: a } && a.id == 1i64 && a.email == "a@x.dev" && a.version == 3i64
+        assert match found {
+            .Some(row) => row.deleted_at is .None,
+            .None => false,
+        }
+        let q: str = pg_t_last_sql()
+        assert pg_t_has(q, "SELECT \"pg_articles\".\"id\"")
+        assert pg_t_has(q, "FROM \"pg_articles\" WHERE \"pg_articles\".\"id\" = $1")
+        assert !pg_t_has(q, "?")
+        let ps: Vec<sql.Val> = pg_t_last_params()
+        assert ps.len() == 1u64 && ps[0] == sql.int(1i64)
+    }
+}
+
+test "pg entity: create, patch, save (CAS), patch_at, destroy" {
+    provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let created: PgArticle = PgArticle.create(.{ email: "a@x.dev", name: "A" })?
+        assert created.id == 1i64
+        let ins: str = pg_t_last_sql()
+        assert pg_t_has(ins, "INSERT INTO \"pg_articles\"")
+        assert pg_t_has(ins, "$1")
+        assert pg_t_has(ins, "RETURNING \"id\"")
+        assert !pg_t_has(ins, "?")
+
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("B"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let patched: PgArticle = PgArticle.patch(1i64, .{ name: .Set("B") })?
+        assert patched.name == "B"
+        let upd: str = pg_t_last_sql()
+        assert pg_t_has(upd, "UPDATE \"pg_articles\" SET \"name\" = $1, \"updated_at\" = $2")
+        assert pg_t_has(upd, "WHERE \"pg_articles\".\"id\" = $3")
+        assert pg_t_has(upd, "RETURNING")
+
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("B"), sql.int(1i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let saved: PgArticle = PgArticle.save(created)?
+        assert saved.version == 1i64
+        let cas: str = pg_t_last_sql()
+        assert pg_t_has(cas, "\"version\" = (\"pg_articles\".\"version\" + $")
+        assert pg_t_has(cas, "AND (\"pg_articles\".\"version\" = $")
+
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("C"), sql.int(1i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let pa: PgArticle = PgArticle.patch_at(1i64, 0i64, .{ name: .Set("C") })?
+        assert pa.name == "C"
+        let pcsql: str = pg_t_last_sql()
+        assert pg_t_has(pcsql, "UPDATE \"pg_articles\" SET")
+        assert pg_t_has(pcsql, "\"version\" = (\"pg_articles\".\"version\" + $")
+        assert !pg_t_has(pcsql, "?")
+
+        sql.RecorderCtrl.push_exec(1i64)
+        let n: i64 = PgArticle.destroy(1i64)?
+        assert n == 1i64
+        let del: str = pg_t_last_sql()
+        assert del == "DELETE FROM \"pg_articles\" WHERE \"pg_articles\".\"id\" = $1"
+    }
+}
+
+test "pg entity: upsert (ON CONFLICT email) et page keyset" {
+    provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let up: PgArticle = PgArticle.upsert(.{ email: "a@x.dev", name: "A" })?
+        assert up.id == 1i64
+        let usql: str = pg_t_last_sql()
+        assert pg_t_has(usql, "INSERT INTO \"pg_articles\"")
+        assert pg_t_has(usql, "ON CONFLICT (\"email\") DO UPDATE SET")
+        assert pg_t_has(usql, "$1")
+        assert !pg_t_has(usql, "?")
+
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+            [sql.int(2i64), sql.text("b@x.dev"), sql.text("B"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+            [sql.int(3i64), sql.text("c@x.dev"), sql.text("C"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let p: clot.Page<PgArticle> = PgArticle.page(.None, 2u64)?
+        assert p.items.len() == 2u64
+        assert p.next_after == .Some(2i64)
+        let psql: str = pg_t_last_sql()
+        assert pg_t_has(psql, "ORDER BY \"pg_articles\".\"id\" ASC LIMIT 3")
+        assert !pg_t_has(psql, "?")
+
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(3i64), sql.text("c@x.dev"), sql.text("C"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let p2: clot.Page<PgArticle> = PgArticle.page(.Some(2i64), 2u64)?
+        assert p2.items.len() == 1u64
+        let psql2: str = pg_t_last_sql()
+        assert pg_t_has(psql2, "WHERE \"pg_articles\".\"id\" > $1")
+        assert pg_t_has(psql2, "LIMIT 3")
+    }
+}
+
+test "pg entity: soft_delete, alive(), restore émettent du SQL PostgreSQL" {
+    provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
+        sql.RecorderCtrl.push_exec(1i64)
+        let d: i64 = PgArticle.soft_delete(1i64)?
+        assert d == 1i64
+        let ds: str = pg_t_last_sql()
+        assert pg_t_has(ds, "UPDATE \"pg_articles\" SET \"deleted_at\" = $1")
+        assert pg_t_has(ds, "WHERE (\"pg_articles\".\"id\" = $2) AND (\"pg_articles\".\"deleted_at\" IS NULL)")
+
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let alive: Vec<PgArticle> = PgArticle.query().filter(PgArticle.alive()).all()?
+        assert alive.len() == 1u64
+        let als: str = pg_t_last_sql()
+        assert pg_t_has(als, "WHERE \"pg_articles\".\"deleted_at\" IS NULL")
+
+        sql.RecorderCtrl.push_exec(1i64)
+        let r: i64 = PgArticle.restore(1i64)?
+        assert r == 1i64
+        let rs: str = pg_t_last_sql()
+        assert pg_t_has(rs, "UPDATE \"pg_articles\" SET \"deleted_at\" = NULL WHERE \"pg_articles\".\"id\" = $1")
+    }
+}
+
+test "pg entity: @clot.Relations(dialect: pg) has_many émet IN ($1)" {
+    provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Postgres) } {
+        sql.RecorderCtrl.push_rows(pg_t_article_rows([
+            [sql.int(1i64), sql.text("a@x.dev"), sql.text("A"), sql.int(0i64), sql.int(0i64), sql.int(0i64), sql.null()],
+        ]))
+        let parent: PgArticle = PgArticle.find_or_fail(1i64)?
+        sql.RecorderCtrl.push_rows(pg_t_rows(pg_t_comment_cols().view_of(), [
+            [sql.int(10i64), sql.int(1i64), sql.text("first")],
+            [sql.int(11i64), sql.int(1i64), sql.text("second")],
+        ]))
+        let loaded: Vec<clot.With<PgArticle, PgArticleRels>> = PgArticleRels.load([parent])?
+        assert loaded.len() == 1u64
+        assert loaded[0u64].rels.comments.len() == 2u64
+        assert loaded[0u64].rels.comments[0u64].body == "first"
+        let rsql: str = pg_t_last_sql()
+        assert pg_t_has(rsql, "SELECT \"pg_comments\".\"id\"")
+        assert pg_t_has(rsql, "FROM \"pg_comments\" WHERE \"pg_comments\".\"article_id\" IN ($1)")
+        assert pg_t_has(rsql, "ORDER BY \"pg_comments\".\"id\" ASC")
+        assert !pg_t_has(rsql, "?")
+    }
+}
+
+priv const PG_ENTITY_SCHEMA: str = "clot_wp11_pg_entity"
+
+priv fn pg_t_schema_url(url: str, schema: str) -> str {
+    let sep: str = if std.text.find_byte_in(url, 0u64, url.len(), '?') < url.len() { "&" } else { "?" }
+    "${url}${sep}options=-c%20search_path%3D${schema}"
+}
+
+test "pg integration entity" {
+    provide { std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        if clot.migrate.pg_enabled() {
+            let url: str = std.os.env("PG_URL")?
+            let scoped_url: str = pg_t_schema_url(url, PG_ENTITY_SCHEMA)
+            let drop_sql: str = "DROP SCHEMA IF EXISTS ${PG_ENTITY_SCHEMA} CASCADE"
+
+            let admin: sql.pg.Pool = sql.pg.Pool.open_url(url)?
+            defer admin.close()
+            provide { sql.pg.Pooled(admin) } {
+                let _ = sql.exec(drop_sql, [])?
+                let _ = sql.exec("CREATE SCHEMA ${PG_ENTITY_SCHEMA}", [])?
+            }
+
+            let pool: sql.pg.Pool = sql.pg.Pool.open_url(scoped_url)?
+            defer pool.close()
+            provide { sql.pg.Pooled(pool) } {
+                let _ = sql.exec(clot.TableDef.create_sql<PgArticle>(), [])?
+                let _ = sql.exec(clot.TableDef.create_sql<PgComment>(), [])?
+
+                let a: PgArticle = PgArticle.create(.{ email: "a@x.dev", name: "A" })?
+                assert a.id > 0i64
+                let found: Option<PgArticle> = PgArticle.find(a.id)?
+                assert found is .Some { value: f } && f.email == "a@x.dev"
+                let patched: PgArticle = PgArticle.patch(a.id, .{ name: .Set("B") })?
+                assert patched.name == "B"
+                let paged: clot.Page<PgArticle> = PgArticle.page(.None, 10u64)?
+                assert paged.items.len() == 1u64
+
+                let c: PgComment = PgComment.create(.{ article_id: a.id, body: "first" })?
+                assert c.id > 0i64
+                let loaded: Vec<clot.With<PgArticle, PgArticleRels>> = PgArticleRels.load([patched.clone()])?
+                assert loaded.len() == 1u64
+                assert loaded[0u64].rels.comments.len() == 1u64
+                assert loaded[0u64].rels.comments[0u64].body == "first"
+
+                let d: i64 = PgArticle.soft_delete(a.id)?
+                assert d == 1i64
+                let alive: Vec<PgArticle> = PgArticle.query().filter(PgArticle.alive()).all()?
+                assert alive.len() == 0u64
+                let r: i64 = PgArticle.restore(a.id)?
+                assert r == 1i64
+                let destroyed: i64 = PgArticle.destroy(a.id)?
+                assert destroyed == 1i64
+            }
+            let cleanup: sql.pg.Pool = sql.pg.Pool.open_url(url)?
+            defer cleanup.close()
+            provide { sql.pg.Pooled(cleanup) } {
+                let _ = sql.exec(drop_sql, [])?
+            }
+        } else {
+            assert !clot.migrate.pg_enabled()
+        }
+    }
+}

@@ -45,8 +45,10 @@ priv fn find_field(fields: Vec<std.meta.Field>, name: str) -> Option<std.meta.Fi
 
 priv struct Uses {
     priv sqlite: std.meta.Def,
+    priv pg: std.meta.Def,
     priv table_meta: std.meta.Def,
     priv sqlite_table: std.meta.Def,
+    priv pg_table: std.meta.Def,
     priv select_ty: std.meta.Def,
     priv assign_val: std.meta.Def,
     priv db: std.meta.Def,
@@ -128,8 +130,10 @@ priv fn has_str(v: Vec<str>, x: str) -> bool {
 priv fn load_uses(s: std.meta.Schema) -> Uses fails { std.meta.Refused } {
     Uses {
         sqlite: std.meta.declared_use(s, "spatter.sqlite.Sqlite")?,
+        pg: std.meta.declared_use(s, "spatter.pg.Pg")?,
         table_meta: std.meta.declared_use(s, "spatter.TableMeta")?,
         sqlite_table: std.meta.declared_use(s, "spatter.sqlite.Table")?,
+        pg_table: std.meta.declared_use(s, "spatter.pg.Table")?,
         select_ty: std.meta.declared_use(s, "spatter.Select")?,
         assign_val: std.meta.declared_use(s, "spatter.internal.assign_val")?,
         db: std.meta.declared_use(s, "sql.Db")?,
@@ -217,6 +221,10 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     if fields.len() == 0u64 { fail refuse(owner, "clot.Entity requires a struct with named fields") }
 
     let hdr: Vec<std.meta.AttrArg> = std.meta.def_attrs(s, s.target)
+    let dialect_name: str = std.meta.attr_str(hdr, "dialect", "sqlite")?
+    if dialect_name != "sqlite" && dialect_name != "pg" {
+        fail refuse(owner, "unknown dialect `".concat(dialect_name).concat("` (expected \"sqlite\" or \"pg\")"))
+    }
     let timestamps: bool = std.meta.attr_bool(hdr, "timestamps")?
     let version: bool = std.meta.attr_bool(hdr, "version")?
     let soft_delete: bool = std.meta.attr_bool(hdr, "soft_delete")?
@@ -275,7 +283,10 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let b: std.meta.Builder = std.meta.builder(s)
 
     let target_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: s.target, args: [] })
-    let dialect_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.sqlite, args: [] })
+    let dialect_def: std.meta.Def = if dialect_name == "pg" { u.pg } else { u.sqlite }
+    let table_trait_def: std.meta.Def = if dialect_name == "pg" { u.pg_table } else { u.sqlite_table }
+    let create_table_fn: str = if dialect_name == "pg" { "pg_create_table_sql" } else { "sqlite_create_table_sql" }
+    let dialect_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: dialect_def, args: [] })
     let i64_ty: std.meta.Ty = std.meta.push_ty(mut b, .Scalar { kind: std.meta.Scalar.I64 })
     let u64_ty: std.meta.Ty = std.meta.push_ty(mut b, .Scalar { kind: std.meta.Scalar.U64 })
     let bool_ty: std.meta.Ty = std.meta.push_ty(mut b, .Bool)
@@ -294,15 +305,15 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let sql_tx_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.sql_tx, args: [] })
     let ver_name: str = "version"
 
-    let body_query: std.meta.Expr = quote { spatter.select($(u.table_fn)::<$(target_ty)>()) }
-    let body_find: std.meta.Expr = quote { $(u.find_fn)::<$(target_ty)>($p0)? }
-    let body_find_or_fail: std.meta.Expr = quote { $(u.find_or_fail_fn)::<$(target_ty)>($p0)? }
-    let body_exists: std.meta.Expr = quote { $(u.exists_fn)::<$(target_ty)>($p0)? }
-    let body_page: std.meta.Expr = quote { $(u.page_fn)::<$(target_ty)>($p0, $p1)? }
+    let body_query: std.meta.Expr = quote { spatter.select($(u.table_fn)::<$(dialect_ty), $(target_ty)>()) }
+    let body_find: std.meta.Expr = quote { $(u.find_fn)::<$(dialect_ty), $(target_ty)>($p0)? }
+    let body_find_or_fail: std.meta.Expr = quote { $(u.find_or_fail_fn)::<$(dialect_ty), $(target_ty)>($p0)? }
+    let body_exists: std.meta.Expr = quote { $(u.exists_fn)::<$(dialect_ty), $(target_ty)>($p0)? }
+    let body_page: std.meta.Expr = quote { $(u.page_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
 
     // impl clot.TableDef for T
     let tname_call: std.meta.Expr = std.meta.trait_call_typed(mut b, u.table_meta, "table_name", [target_ty], [])
-    let ddl_call: std.meta.Expr = std.meta.trait_call_typed(mut b, u.sqlite_table, "sqlite_create_table_sql", [target_ty], [])
+    let ddl_call: std.meta.Expr = std.meta.trait_call_typed(mut b, table_trait_def, create_table_fn, [target_ty], [])
     let pk_impl_param: std.meta.Expr = std.meta.param(mut b, 0u32)
     let pk_value_body: std.meta.Expr = quote { $pk_impl_param.$(pk.name) }
 
@@ -395,12 +406,12 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
         // save / upsert : assignments (version exclu, updated_at rafraîchi si timestamps)
         if !is_ver_field {
             if timestamps && f.name == "updated_at" {
-                let a1: std.meta.Expr = quote { $(u.now_assign_fn)::<$(target_ty)>($col_lit) }
-                let a2: std.meta.Expr = quote { $(u.now_assign_fn)::<$(target_ty)>($col_lit) }
+                let a1: std.meta.Expr = quote { $(u.now_assign_fn)::<$(dialect_ty), $(target_ty)>($col_lit) }
+                let a2: std.meta.Expr = quote { $(u.now_assign_fn)::<$(dialect_ty), $(target_ty)>($col_lit) }
                 save_assign_exprs.push(a1)
                 save_in_assign_exprs.push(a2)
-                let a3: std.meta.Expr = quote { $(u.now_assign_fn)::<$(target_ty)>($col_lit) }
-                let a4: std.meta.Expr = quote { $(u.now_assign_fn)::<$(target_ty)>($col_lit) }
+                let a3: std.meta.Expr = quote { $(u.now_assign_fn)::<$(dialect_ty), $(target_ty)>($col_lit) }
+                let a4: std.meta.Expr = quote { $(u.now_assign_fn)::<$(dialect_ty), $(target_ty)>($col_lit) }
                 upsert_set_exprs.push(a3)
                 upsert_in_set_exprs.push(a4)
             } else {
@@ -411,8 +422,8 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
                 let in_conflict: bool = has_str(conflict_cols, f.name)
                 let skip_created: bool = timestamps && f.name == "created_at"
                 if f.name != pk.name && !in_conflict && !skip_created {
-                    let s1: std.meta.Expr = quote { $(u.set_excluded)::<$(dialect_ty), $(f.ty)>($(u.col_fn)::<$(target_ty), $(f.ty)>($col_lit)) }
-                    let s2: std.meta.Expr = quote { $(u.set_excluded)::<$(dialect_ty), $(f.ty)>($(u.col_fn)::<$(target_ty), $(f.ty)>($col_lit)) }
+                    let s1: std.meta.Expr = quote { $(u.set_excluded)::<$(dialect_ty), $(f.ty)>($(u.col_fn)::<$(dialect_ty), $(target_ty), $(f.ty)>($col_lit)) }
+                    let s2: std.meta.Expr = quote { $(u.set_excluded)::<$(dialect_ty), $(f.ty)>($(u.col_fn)::<$(dialect_ty), $(target_ty), $(f.ty)>($col_lit)) }
                     upsert_set_exprs.push(s1)
                     upsert_in_set_exprs.push(s2)
                 }
@@ -471,30 +482,30 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     } else {
         x0
     }
-    let body_create: std.meta.Expr = quote { $(u.create_with)::<$(target_ty), $(new_ty)>($build_new_row)? }
-    let body_create_many: std.meta.Expr = quote { $(u.create_many_with)::<$(target_ty), $(new_ty)>($p0)? }
-    let body_patch: std.meta.Expr =         if timestamps { quote { $(u.patch_with_ts)::<$(target_ty), $(patch_ty)>($p0, $p1)? } }         else { quote { $(u.patch_with)::<$(target_ty), $(patch_ty)>($p0, $p1)? } }
+    let body_create: std.meta.Expr = quote { $(u.create_with)::<$(dialect_ty), $(target_ty), $(new_ty)>($build_new_row)? }
+    let body_create_many: std.meta.Expr = quote { $(u.create_many_with)::<$(dialect_ty), $(target_ty), $(new_ty)>($p0)? }
+    let body_patch: std.meta.Expr =         if timestamps { quote { $(u.patch_with_ts)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1)? } }         else { quote { $(u.patch_with)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1)? } }
     let patch_needs: Vec<std.meta.Ty> = if timestamps { [db_ty, clock_ty] } else { [db_ty] }
     let save_needs: Vec<std.meta.Ty> = if timestamps { [db_ty, clock_ty] } else { [db_ty] }
     let tss_needs: Vec<std.meta.Ty> = if timestamps { [db_ty, clock_ty] } else { [db_ty] }
 
-    let body_destroy: std.meta.Expr = quote { $(u.delete_fn)::<$(target_ty)>($p0)? }
+    let body_destroy: std.meta.Expr = quote { $(u.delete_fn)::<$(dialect_ty), $(target_ty)>($p0)? }
     let body_save: std.meta.Expr = if version {
-        quote { $(u.save_cas_fn)::<$(target_ty)>($p0.$(pk.name), $p0.$(ver_name), $save_assigns_expr)? }
+        quote { $(u.save_cas_fn)::<$(dialect_ty), $(target_ty)>($p0.$(pk.name), $p0.$(ver_name), $save_assigns_expr)? }
     } else {
-        quote { $(u.update_row_fn)::<$(target_ty)>($p0.$(pk.name), $save_assigns_expr)? }
+        quote { $(u.update_row_fn)::<$(dialect_ty), $(target_ty)>($p0.$(pk.name), $save_assigns_expr)? }
     }
     let body_patch_at: std.meta.Expr = if version {
         if timestamps {
-            quote { $(u.patch_cas_ts_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
+            quote { $(u.patch_cas_ts_fn)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
         } else {
-            quote { $(u.patch_cas_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
+            quote { $(u.patch_cas_fn)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
         }
     } else {
         if timestamps {
-            quote { $(u.patch_with_ts)::<$(target_ty), $(patch_ty)>($p0, $p2)? }
+            quote { $(u.patch_with_ts)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p2)? }
         } else {
-            quote { $(u.patch_with)::<$(target_ty), $(patch_ty)>($p0, $p2)? }
+            quote { $(u.patch_with)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p2)? }
         }
     }
     let target_col_exprs: Vec<std.meta.Expr> = Vec.with_capacity<std.meta.Expr>(conflict_cols.len())
@@ -504,46 +515,46 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let target_cols_expr: std.meta.Expr = quote { [..$target_col_exprs] }
     let body_upsert: std.meta.Expr = if conflict_cols.len() > 0u64 {
         quote {
-            $(u.upsert_with_fn)::<$(target_ty), $(new_ty)>($build_new_row, $target_cols_expr, $upsert_sets_expr)?
+            $(u.upsert_with_fn)::<$(dialect_ty), $(target_ty), $(new_ty)>($build_new_row, $target_cols_expr, $upsert_sets_expr)?
         }
     } else {
         quote { fail sql.Error.Usage }
     }
 
     // variantes _in(tx, ...) : wrappers runtime rebindant sql.Db via sql.InTx(tx.id())
-    let body_find_in: std.meta.Expr = quote { $(u.find_in_fn)::<$(target_ty)>($p0, $p1)? }
-    let body_find_or_fail_in: std.meta.Expr = quote { $(u.find_or_fail_in_fn)::<$(target_ty)>($p0, $p1)? }
-    let body_exists_in: std.meta.Expr = quote { $(u.exists_in_fn)::<$(target_ty)>($p0, $p1)? }
-    let body_page_in: std.meta.Expr = quote { $(u.page_in_fn)::<$(target_ty)>($p0, $p1, $p2)? }
-    let body_destroy_in: std.meta.Expr = quote { $(u.delete_in_fn)::<$(target_ty)>($p0, $p1)? }
-    let body_create_in: std.meta.Expr = quote { $(u.create_with_in_fn)::<$(target_ty), $(new_ty)>($p0, $build_new_row_in)? }
-    let body_create_many_in: std.meta.Expr = quote { $(u.create_many_with_in_fn)::<$(target_ty), $(new_ty)>($p0, $p1)? }
+    let body_find_in: std.meta.Expr = quote { $(u.find_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
+    let body_find_or_fail_in: std.meta.Expr = quote { $(u.find_or_fail_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
+    let body_exists_in: std.meta.Expr = quote { $(u.exists_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
+    let body_page_in: std.meta.Expr = quote { $(u.page_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1, $p2)? }
+    let body_destroy_in: std.meta.Expr = quote { $(u.delete_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
+    let body_create_in: std.meta.Expr = quote { $(u.create_with_in_fn)::<$(dialect_ty), $(target_ty), $(new_ty)>($p0, $build_new_row_in)? }
+    let body_create_many_in: std.meta.Expr = quote { $(u.create_many_with_in_fn)::<$(dialect_ty), $(target_ty), $(new_ty)>($p0, $p1)? }
     let body_patch_in: std.meta.Expr = if timestamps {
-        quote { $(u.patch_with_ts_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
+        quote { $(u.patch_with_ts_in_fn)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
     } else {
-        quote { $(u.patch_with_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
+        quote { $(u.patch_with_in_fn)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
     }
     let body_save_in: std.meta.Expr = if version {
-        quote { $(u.save_cas_in_fn)::<$(target_ty)>($p0, $p1.$(pk.name), $p1.$(ver_name), $save_in_assigns_expr)? }
+        quote { $(u.save_cas_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1.$(pk.name), $p1.$(ver_name), $save_in_assigns_expr)? }
     } else {
-        quote { $(u.update_row_in_fn)::<$(target_ty)>($p0, $p1.$(pk.name), $save_in_assigns_expr)? }
+        quote { $(u.update_row_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1.$(pk.name), $save_in_assigns_expr)? }
     }
     let body_patch_at_in: std.meta.Expr = if version {
         if timestamps {
-            quote { $(u.patch_cas_ts_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2, $p3)? }
+            quote { $(u.patch_cas_ts_in_fn)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1, $p2, $p3)? }
         } else {
-            quote { $(u.patch_cas_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2, $p3)? }
+            quote { $(u.patch_cas_in_fn)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1, $p2, $p3)? }
         }
     } else {
         if timestamps {
-            quote { $(u.patch_with_ts_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p3)? }
+            quote { $(u.patch_with_ts_in_fn)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1, $p3)? }
         } else {
-            quote { $(u.patch_with_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p3)? }
+            quote { $(u.patch_with_in_fn)::<$(dialect_ty), $(target_ty), $(patch_ty)>($p0, $p1, $p3)? }
         }
     }
     let body_upsert_in: std.meta.Expr = if conflict_cols.len() > 0u64 {
         quote {
-            $(u.upsert_with_in_fn)::<$(target_ty), $(new_ty)>($p0, $build_new_row_in, $target_cols_expr, $upsert_in_sets_expr)?
+            $(u.upsert_with_in_fn)::<$(dialect_ty), $(target_ty), $(new_ty)>($p0, $build_new_row_in, $target_cols_expr, $upsert_in_sets_expr)?
         }
     } else {
         quote { fail sql.Error.Usage }

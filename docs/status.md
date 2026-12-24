@@ -11,8 +11,8 @@ Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes
 
 | Composant | État | Tests | Limites / écarts |
 | --- | --- | --- | --- |
-| `@derive(clot.Entity)` — CRUD, timestamps, version CAS, upsert, pagination, `_in(tx)` | Livré (WP-1.1, WP-1.1b) | `entity_tests`, `entity_save_tests`, `entity_version_tests`, `entity_upsert_tests`, `entity_tx_tests` | `alive`/`soft_delete`/`restore` viennent de `@derive(clot.SoftDelete)` (WP-5.4) ; helpers ciblent SQLite ; pas de `find_by_<champ>` ; payloads `T.ClotNew`/`T.ClotPatch` |
-| `@derive(clot.Relations)` — `has_many`, `has_one`, `belongs_to`, `many_to_many`, chunk 500 | Livré (WP-3.1) | `relations_tests` + `P-loader` | Champ sentinelle `_parent` obligatoire ; cibles `belongs_to`/`many_to_many` doivent dériver `clot.Entity` |
+| `@derive(clot.Entity)` — CRUD, timestamps, version CAS, upsert, pagination, `_in(tx)` | Livré (WP-1.1, WP-1.1b, WP-11.1) | `entity_tests`, `entity_save_tests`, `entity_version_tests`, `entity_upsert_tests`, `entity_tx_tests`, `entity_pg_tests` (Recorder PG + intégration `PG_URL`) | `alive`/`soft_delete`/`restore` viennent de `@derive(clot.SoftDelete)` (WP-5.4) ; dialecte `sqlite` (défaut) ou `pg` via l'attribut `dialect` ; pas de `find_by_<champ>` ; payloads `T.ClotNew`/`T.ClotPatch` ; moteur PG dev-only |
+| `@derive(clot.Relations)` — `has_many`, `has_one`, `belongs_to`, `many_to_many`, chunk 500 | Livré (WP-3.1, WP-11.1) | `relations_tests`, `entity_pg_tests` (has_many pg) + `P-loader` | Champ sentinelle `_parent` obligatoire ; cibles `belongs_to`/`many_to_many` doivent dériver `clot.Entity` ; dialecte `sqlite`/`pg` |
 | `clot.test` — harnais SQLite mémoire, `QueryBudget` | Livré (WP-1.3) | `harness_tests` | SQLite mémoire uniquement |
 | `clot.migrate` SQLite — catalogue, hash, diff, plan, propriétés P1–P4 | Livré (WP-2.1/2.2, WP-7.1, WP-8.1) | `catalog_tests`, `parse_sqlite_ddl_tests` (équivalence parse DDL ↔ replay, 64 schémas), `diff_tests`, `props_tests`, `pbt_tests` (`P-diff`, `P-safety`, `P-create`, `P-catalog`) | Aucun `DROP`/`ALTER COLUMN`/reconstruction ; chaque cas non automatique est un `Problem` bloquant ; `model_catalog_direct` (parse DDL spatter, sans base) est le chemin par défaut de `diff.plan` et du CLI ; `model_catalog` (replay SQLite) reste la référence d'équivalence des tests |
 | `clot.migrate` fichiers — `NNNN_name.sql`, marqueur destructif, `gen`, `verify` | Livré (WP-2.3) | `files_tests`, `gen_tests` | Forward-only, pas de down-migrations |
@@ -26,6 +26,19 @@ Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes
 | `examples/blog` | Livré (WP-4.3/4.4) | `examples/blog/src/blog_tests.blood` (7 tests) | `examples/inventory` (2 tests, hors CI) et `examples/ci` (workflow `clot.yml`, 0 test Blood) livrés en 0.2.0 |
 | Observabilité (`clot.LogQueries`, [`docs/observability.md`](observability.md)) | Livré (WP-8.3) | `observe_tests` (2) : `create`/`find` + DML/batch/transactions/savepoint, cible `clot.query`, aucune fuite hors couche | Pas de `clot.Observer` Noop/Metrics ; pas de timing dans `clot.query` (utiliser `sql.SlowLog`) ; détection de table simple (1 token) |
 | Sécurité ([`docs/security.md`](security.md)) | Livré (WP-9.4) | `pkg/clot/security_tests` (9) : identifiants hostiles quotés par diff, valeurs liées, scaffold, marqueur destructif, `LogQueries` sans valeurs ; `pkg/clot.cli/security_tests` (8) : `--rename`, noms de migration, chemins, `migrate --allow-destructive` | Détection destructive lexicale (faux positifs acceptés, dollar-quoting PG non reconnu) ; `--allow-destructive` = choix conscient ; DDL `create_sql` et fichiers `.sql` exécutés tels quels |
+
+## Entités dialecte-génériques (WP-11.1, 2026-12-24)
+
+- Runtime `pkg/clot/entity.blood` et `pkg/clot/relations.blood` paramétré par `D: spatter.Dialect` :
+  les helpers `clot.internal.*<D, T, …>` ciblent SQLite (`spatter.sqlite.Sqlite`) ou PostgreSQL
+  (`spatter.pg.Pg`) sans duplication.
+- Nouvelle clé d'attribut `dialect: "sqlite" | "pg"` sur `@clot.Entity`, `@clot.SoftDelete` et
+  `@clot.Relations` (défaut `"sqlite"`, valeur inconnue = refus clair). API publique des fonctions générées
+  inchangée ; `TableDef.create_sql()` émet le DDL du dialecte déclaré.
+- Tests : suite SQLite inchangée + `pkg/clot/derive/entity_pg_tests.blood` (Recorder Postgres : `$N`,
+  identifiants quotés, décodage, CRUD/CAS/upsert/page/soft-delete/relations ; intégration réelle
+  `if clot.migrate.pg_enabled()` = no-op sans `PG_URL`).
+- **Le moteur PG reste dev-only** (crypto/TLS Blood non audités) ; le cœur prod reste SQLite.
 
 ## Durcissement sécurité (WP-9.4, 2026-12-24)
 

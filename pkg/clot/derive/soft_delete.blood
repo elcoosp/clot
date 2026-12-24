@@ -37,6 +37,7 @@ priv fn sd_find_field(fields: Vec<std.meta.Field>, name: str) -> Option<std.meta
 
 priv struct SdUses {
     priv sqlite: std.meta.Def,
+    priv pg: std.meta.Def,
     priv expr_ty: std.meta.Def,
     priv db: std.meta.Def,
     priv sql_tx: std.meta.Def,
@@ -51,6 +52,7 @@ priv struct SdUses {
 priv fn sd_load_uses(s: std.meta.Schema) -> SdUses fails { std.meta.Refused } {
     SdUses {
         sqlite: std.meta.declared_use(s, "spatter.sqlite.Sqlite")?,
+        pg: std.meta.declared_use(s, "spatter.pg.Pg")?,
         expr_ty: std.meta.declared_use(s, "spatter.Expr")?,
         db: std.meta.declared_use(s, "sql.Db")?,
         sql_tx: std.meta.declared_use(s, "sql.Tx")?,
@@ -97,11 +99,17 @@ priv fn build_soft_delete_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails 
         .None => fail sd_refuse(owner, "clot.SoftDelete requires a `deleted_at: Option<i64>` field"),
     }
 
+    let hdr: Vec<std.meta.AttrArg> = std.meta.def_attrs(s, s.target)
+    let dialect_name: str = std.meta.attr_str(hdr, "dialect", "sqlite")?
+    if dialect_name != "sqlite" && dialect_name != "pg" {
+        fail sd_refuse(owner, "unknown dialect `".concat(dialect_name).concat("` (expected \"sqlite\" or \"pg\")"))
+    }
     let u: SdUses = sd_load_uses(s)?
     let b: std.meta.Builder = std.meta.builder(s)
 
     let target_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: s.target, args: [] })
-    let dialect_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.sqlite, args: [] })
+    let dialect_def: std.meta.Def = if dialect_name == "pg" { u.pg } else { u.sqlite }
+    let dialect_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: dialect_def, args: [] })
     let i64_ty: std.meta.Ty = std.meta.push_ty(mut b, .Scalar { kind: std.meta.Scalar.I64 })
     let bool_ty: std.meta.Ty = std.meta.push_ty(mut b, .Bool)
     let expr_bool_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.expr_ty, args: [dialect_ty, bool_ty] })
@@ -111,11 +119,11 @@ priv fn build_soft_delete_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails 
 
     let p0: std.meta.Expr = std.meta.param(mut b, 0u32)
     let p1: std.meta.Expr = std.meta.param(mut b, 1u32)
-    let body_alive: std.meta.Expr = quote { $(u.alive_fn)::<$(target_ty)>() }
-    let body_soft_delete: std.meta.Expr = quote { $(u.soft_delete_fn)::<$(target_ty)>($p0)? }
-    let body_restore: std.meta.Expr = quote { $(u.restore_fn)::<$(target_ty)>($p0)? }
-    let body_soft_delete_in: std.meta.Expr = quote { $(u.soft_delete_in_fn)::<$(target_ty)>($p0, $p1)? }
-    let body_restore_in: std.meta.Expr = quote { $(u.restore_in_fn)::<$(target_ty)>($p0, $p1)? }
+    let body_alive: std.meta.Expr = quote { $(u.alive_fn)::<$(dialect_ty), $(target_ty)>() }
+    let body_soft_delete: std.meta.Expr = quote { $(u.soft_delete_fn)::<$(dialect_ty), $(target_ty)>($p0)? }
+    let body_restore: std.meta.Expr = quote { $(u.restore_fn)::<$(dialect_ty), $(target_ty)>($p0)? }
+    let body_soft_delete_in: std.meta.Expr = quote { $(u.soft_delete_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
+    let body_restore_in: std.meta.Expr = quote { $(u.restore_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
 
     let items: Vec<std.meta.Item> = []
     items.push(std.meta.Item.Impl { trait_def: s.trait_def, self_type: target_ty, fns: [] })
