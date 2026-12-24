@@ -1,171 +1,171 @@
 # Changelog
 
-Toutes les évolutions notables de clot sont consignées ici.
-Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnage
-[Semantic Versioning](https://semver.org/lang/fr/) (0.x : API expérimentale).
+All notable changes to clot are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
+follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
 ## [0.5.0] — 2026-12-24
 
 ### Added
 
-- Entités dialecte-génériques : `@derive(clot.Entity, ...)` accepte `dialect: "sqlite"` (défaut) ou
-  `dialect: "pg"` sur `EntityAttrs`, `SoftDeleteAttrs`, `RelationAttrs` ; runtime
-  `clot.internal.<op><D, T, …>` paramétré par `D: spatter.Dialect` (SQL `$N`, `RETURNING`, `ON CONFLICT`).
-  DDL `pg_create_table_sql`, tests `sql.Recorder(Postgres)` et test d'intégration réel gate `PG_URL`
-  (`pkg/clot/derive/entity_pg_tests.blood`). PG reste dev-only (crypto/TLS Blood non audités).
-- Tests golden SQL : 16 tests (`pkg/clot/golden_sql_tests.blood`, `pkg/clot/derive/golden_relations_tests.blood`)
-  verrouillant texte SQL exact, binds typés/ordonnés et neutralisation d'une valeur hostile
+- Dialect-generic entities: `@derive(clot.Entity, ...)` accepts `dialect: "sqlite"` (default) or
+  `dialect: "pg"` on `EntityAttrs`, `SoftDeleteAttrs`, `RelationAttrs`; runtime
+  `clot.internal.<op><D, T, …>` parameterized by `D: spatter.Dialect` (SQL `$N`, `RETURNING`, `ON CONFLICT`).
+  DDL `pg_create_table_sql`, tests `sql.Recorder(Postgres)` and a real integration test gated by `PG_URL`
+  (`pkg/clot/derive/entity_pg_tests.blood`). PG remains dev-only (Blood crypto/TLS unaudited).
+- SQL golden tests: 16 tests (`pkg/clot/golden_sql_tests.blood`, `pkg/clot/derive/golden_relations_tests.blood`)
+  locking the exact SQL text, typed/ordered binds and neutralization of a hostile value
   `'); DROP TABLE gs_users; --`.
-- Fuzz DDL étendu (`fuzz/differential.py`) : `STRICT`, `WITHOUT ROWID`, `CHECK`, PK composites,
-  `AUTOINCREMENT`, `NOT NULL UNIQUE`, défauts variés, `NUMERIC` hors STRICT, `IF NOT EXISTS`.
+- Extended DDL fuzz (`fuzz/differential.py`): `STRICT`, `WITHOUT ROWID`, `CHECK`, composite PKs,
+  `AUTOINCREMENT`, `NOT NULL UNIQUE`, varied defaults, `NUMERIC` outside STRICT, `IF NOT EXISTS`.
 
 ### Fixed
 
-- `catalog_from_ddl` : pour une table `WITHOUT ROWID` à clé primaire `INTEGER`, SQLite numérote l'index PK
-  après les index `UNIQUE` (`_2`, `_3`) ; le catalogue attribuait `_1` et le diff driftait à tort
-  (régression testée dans `parse_sqlite_ddl_tests.blood`).
+- `catalog_from_ddl`: for a `WITHOUT ROWID` table with an `INTEGER` primary key, SQLite numbers the PK index
+  after the `UNIQUE` indexes (`_2`, `_3`); the catalog assigned `_1` and the diff drifted wrongly
+  (regression tested in `parse_sqlite_ddl_tests.blood`).
 
 ## [0.4.0] — 2026-12-24
 
 ### Added
 
-- Fuzz différentiel contre `sqlite3` : `fuzz/differential.py` (stdlib Python) + sonde Blood
-  `differential_probe_tests.blood` ; 0 divergence sur 1000 cas × 3 seeds et 5000 cas seed 42.
-- Concurrence réelle `PoolTasks` : 4 writers × 25 `create_in` sous `tx_retry_write`, CAS concurrent,
-  Busy sans retry (12 tests `concurrency`) ; `.Scheduler` ajouté aux `test_caps` de `pkg/clot`.
-- CI complète et bloquante : jobs `check`, `test`, `pbt`, `refusals`, `pg` (service postgres:16),
-  `bench --quick`, `docs` (7 jobs, plus de `continue-on-error`).
-- `tools/check_docs.sh` : échoue si un motif d'API périmée réapparaît dans les docs ou si un chemin cité
-  n'existe pas.
+- Differential fuzz against `sqlite3`: `fuzz/differential.py` (Python stdlib) + Blood probe
+  `differential_probe_tests.blood`; 0 divergence over 1000 cases × 3 seeds and 5000 cases seed 42.
+- Real `PoolTasks` concurrency: 4 writers × 25 `create_in` under `tx_retry_write`, concurrent CAS,
+  Busy without retry (12 `concurrency` tests); `.Scheduler` added to `test_caps` of `pkg/clot`.
+- Full, blocking CI: jobs `check`, `test`, `pbt`, `refusals`, `pg` (postgres:16 service),
+  `bench --quick`, `docs` (7 jobs, no more `continue-on-error`).
+- `tools/check_docs.sh`: fails if a stale API pattern reappears in the docs or if a cited path
+  does not exist.
 
 ### Changed
 
-- `docs/spec.md` réaligné sur le code livré (révision 2026-12-24) ; README v0.4.0 ; `docs/contributing.md`
-  et `docs/status.md` à jour.
+- `docs/spec.md` realigned with the delivered code (revision 2026-12-24); README v0.4.0; `docs/contributing.md`
+  and `docs/status.md` up to date.
 
 ## [0.3.0] — 2026-12-24
 
 ### Added
 
-- Benchmarks honnêtes et reproductibles (`bench/`, `docs/benchmarks.md`) : 11 scénarios avec baselines
-  spatter/sql/N+1, warmup, N itérations, min/p50/p95/max, `bench/results.json` (env, version, date) ;
+- Honest and reproducible benchmarks (`bench/`, `docs/benchmarks.md`): 11 scenarios with spatter/sql/N+1
+  baselines, warmup, N iterations, min/p50/p95/max, `bench/results.json` (env, version, date);
   `bench/run.sh [--release|--dev] [--quick]`.
-- Audit « production ready » sur 12 axes avec preuves : `docs/production-readiness.md`.
-- Tests e2e sur fichier SQLite réel (`pkg/clot.cli/e2e_tests.blood`) : generate → verify → migrate → check,
-  WAL, entités sur le fichier, idempotence, drift ; `docs/usage.md` §11.
-- Revue de sécurité (`docs/security.md`) + 17 tests adverses (`pkg/clot/security_tests.blood`,
-  `pkg/clot.cli/security_tests.blood`) ; harnais `tools/check_refusals.sh` (10/10).
+- "Production ready" audit across 12 axes with evidence: `docs/production-readiness.md`.
+- E2E tests on a real SQLite file (`pkg/clot.cli/e2e_tests.blood`): generate → verify → migrate → check,
+  WAL, entities on the file, idempotence, drift; `docs/usage.md` §11.
+- Security review (`docs/security.md`) + 17 adversarial tests (`pkg/clot/security_tests.blood`,
+  `pkg/clot.cli/security_tests.blood`); `tools/check_refusals.sh` harness (10/10).
 
 ### Fixed
 
-- **Sécurité** : `scaffold_sqlite` (`introspect`) neutralise les sauts de ligne dans un `DEFAULT` multi-ligne
-  (un défaut SQLite pouvait injecter des lignes de code Blood dans le source généré).
-- `page(after, 0)` renvoyait 1 ligne au lieu d'une page vide.
-- Bench lancé directement (`blood test bench`) ne dépasse plus le timeout par défaut (5 itérations,
-  `bench/run.sh` force 200).
+- **Security**: `scaffold_sqlite` (`introspect`) neutralizes line breaks in a multi-line `DEFAULT`
+  (a SQLite default could inject Blood code lines into the generated source).
+- `page(after, 0)` returned 1 row instead of an empty page.
+- Bench run directly (`blood test bench`) no longer exceeds the default timeout (5 iterations,
+  `bench/run.sh` forces 200).
 
 ## [0.2.0] — 2026-12-24
 
 ### Added
 
-- `clot introspect --db PATH [--out FILE]` : scaffold d'entités Blood depuis une base SQLite existante
+- `clot introspect --db PATH [--out FILE]`: Blood entity scaffold from an existing SQLite database
   (`clot.migrate.scaffold_sqlite`, types/`Option`/PK/unique/default/FK).
-- Catalogue modèle **sans replay DDL** : `clot.migrate.catalog_from_ddl` / `model_catalog_direct`
-  (parseur dédié aux DDL `spatter.sqlite.create_table_sql`, équivalence prouvée sur 64 schémas
-  aléatoires + cas limites). `diff.plan` et le CLI l'utilisent par défaut : **0,22 ms pour 100 tables**
-  contre ~36 ms par replay.
-- Observabilité : layer `clot.LogQueries` au-dessus de `sql.Db` (logs `std.Log` target `"clot.query"`,
+- Model catalog **without DDL replay**: `clot.migrate.catalog_from_ddl` / `model_catalog_direct`
+  (parser dedicated to `spatter.sqlite.create_table_sql` DDL, equivalence proven over 64 random
+  schemas + edge cases). `diff.plan` and the CLI use it by default: **0.22 ms for 100 tables**
+  vs ~36 ms with replay.
+- Observability: `clot.LogQueries` layer on top of `sql.Db` (logs `std.Log` target `"clot.query"`,
   kind/table/param_count) + `docs/observability.md`.
-- Exemples `examples/inventory` (version, soft-delete, pagination keyset, transactions, QueryBudget) et
+- Examples `examples/inventory` (version, soft-delete, keyset pagination, transactions, QueryBudget) and
   `examples/ci` (+ `.github/workflows/clot.yml`).
-- Harnais compile-fail `refusals/` (9 cas + témoin) et `tools/check_refusals.sh` (+ job CI `refusals`).
-- Tests de concurrence (`pkg/clot/concurrency_tests.blood`) : tx, retries Busy, CAS Conflict, stress,
-  pagination, scope/fork déterministe.
-- Docs : `architecture.md`, `contributing.md`, `concurrency.md`, `cookbook.md` (12 recettes),
+- Compile-fail harness `refusals/` (9 cases + control) and `tools/check_refusals.sh` (+ CI job `refusals`).
+- Concurrency tests (`pkg/clot/concurrency_tests.blood`): tx, Busy retries, CAS Conflict, stress,
+  pagination, deterministic scope/fork.
+- Docs: `architecture.md`, `contributing.md`, `concurrency.md`, `cookbook.md` (12 recipes),
   `usage.md`, `observability.md`.
 
 ### Changed
 
-- `clot.Error` réduit à `Conflict | Usage` (variantes jamais levées retirées), orphelins supprimés
-  (`TableDef.as_table`, `is_rename_step`, `clot.internal.find_by`), `docs/contracts.md` aligné.
-- CLI : `--rename <table>.<from>:<to>` (répétable) pour `plan`/`generate`, lint `pkg/clot.cli` à 0 finding.
-- `blood lint` : 0 finding sur tout le workspace (pkg, exemples, bench).
+- `clot.Error` reduced to `Conflict | Usage` (never-raised variants removed), orphans deleted
+  (`TableDef.as_table`, `is_rename_step`, `clot.internal.find_by`), `docs/contracts.md` aligned.
+- CLI: `--rename <table>.<from>:<to>` (repeatable) for `plan`/`generate`, `pkg/clot.cli` lint at 0 findings.
+- `blood lint`: 0 findings across the whole workspace (pkg, examples, bench).
 
 ### Fixed
 
-- `bench/run.sh` (flag `--release` dupliqué), conflit d'éditions de docs, clones inutiles.
+- `bench/run.sh` (duplicate `--release` flag), docs editions conflict, unnecessary clones.
 
 ## [0.1.0] — 2026-12-24
 
-Première version publiable : **pré-alpha**, cible d'exécution SQLite (`sql.sqlite`), toolchain Blood 0.0.21.
-PostgreSQL est expérimental et non audité.
+First releasable version: **pre-alpha**, SQLite runtime target (`sql.sqlite`), Blood 0.0.21 toolchain.
+PostgreSQL is experimental and unaudited.
 
 ### Added
 
-- `@derive(clot.Entity)` : `query`, `find`, `find_or_fail`, `exists`, `create`, `create_many`, `save`,
+- `@derive(clot.Entity)`: `query`, `find`, `find_or_fail`, `exists`, `create`, `create_many`, `save`,
   `patch`, `patch_at`, `upsert`, `destroy`, `page`, `alive`, `soft_delete`, `restore`, `TableDef`,
-  `impl clot.InternalPk`, et les variantes `_in(tx)` de ces fonctions.
-  Opt-ins d'attribut : `timestamps`, `version` (CAS optimiste), `soft_delete`, `conflict` (cible d'upsert),
-  `renamed_from`. Payloads miroirs `T.ClotNew` / `T.ClotPatch`.
-- `@derive(clot.Relations)` : `R.load(parents)` batché pour `has_many`, `has_one`, `belongs_to`,
-  `many_to_many`, avec chunking par 500 clés, `order`/`limit` côté CRUOR, `Vec<clot.With<M, R>>`,
-  champ sentinelle obligatoire `_parent: Option<Parent> = .None`.
-- `clot.migrate` : catalogue SQLite (`PRAGMA table_info` / `foreign_key_list` / `index_list` /
-  `sqlite_master`), catalogue canonique + hash SHA-256, `diff` / `plan` avec `Problem` bloquants
+  `impl clot.InternalPk`, and the `_in(tx)` variants of these functions.
+  Attribute opt-ins: `timestamps`, `version` (optimistic CAS), `soft_delete`, `conflict` (upsert target),
+  `renamed_from`. Mirror payloads `T.ClotNew` / `T.ClotPatch`.
+- `@derive(clot.Relations)`: batched `R.load(parents)` for `has_many`, `has_one`, `belongs_to`,
+  `many_to_many`, with chunking by 500 keys, CRUOR-side `order`/`limit`, `Vec<clot.With<M, R>>`,
+  mandatory sentinel field `_parent: Option<Parent> = .None`.
+- `clot.migrate`: SQLite catalog (`PRAGMA table_info` / `foreign_key_list` / `index_list` /
+  `sqlite_master`), canonical catalog + SHA-256 hash, `diff` / `plan` with blocking `Problem`s
   (`MissingInDb`, `MissingInModel`, `TypeChanged`, `NullabilityChanged`, `DefaultChanged`,
-  `UniqueChanged`, `ForeignKeyChanged`, `PrimaryKeyChanged`, `NeedsRewrite`), fichiers `NNNN_name.sql`,
-  marqueur `-- clot: destructive (<raison>)`, rendu du module `migrations.gen.blood`, `verify_files`,
-  renommages `Rename` (`--rename <table>.<from>:<to>`), propriétés P1–P4.
-- `clot.cli` : bibliothèque `clot.cli.run(tables, argv) -> u8` avec `plan`, `generate`, `migrate`,
-  `check`, `verify`, `snapshot`, `doctor` ; flags `--json`, `--dir`, `--db`, `--gen`, `--dry-run`,
-  `--allow-destructive`, `--rename` ; codes de sortie 0 (ok), 1 (bloqué/drift/problème), 2 (usage).
-- `clot.test` : harnais SQLite mémoire (`install`, `assert_queries`) et budget `sql.QueryBudget`.
-- `examples/blog` : exemple bout en bout (entités, relations `has_many`/`belongs_to`/`many_to_many`,
-  migration `0001_init.sql`, CLI embarqué, transaction, tests SQLite mémoire).
-- `pkg/clot/migrate/introspect_pg.blood` : introspection d'une base PostgreSQL (`information_schema`,
-  `pg_indexes`) vers `Catalog`, testée via `sql.Recorder`, plus test d'intégration réel gated par `PG_URL`
-  (`pg_integration_tests.blood`, no-op sans serveur) ; `pg_enabled()` reflète `PG_URL`.
-- Propriétés `pkg/verify` : `P-diff`, `P-safety`, `P-create`, `P-catalog`, `P-pagination`, `P-loader`.
-- Fuzz de convergence des migrations (24 seeds LCG) dans `pkg/clot/migrate/convergence_tests.blood`
-  et script `fuzz/run.sh`.
-- Bench `bench/` (catalogue 3/100 tables, `diff(cat, cat)` 3/100 tables, CRUD create+find) et
-  `bench/run.sh` ; résultats de référence dans `bench/README.md`.
-- Documentation : `docs/contracts.md`, `docs/migrations.md`, `docs/roadmap.md`, `docs/spec.md`,
-  `docs/status.md`, `skills/clot/SKILL.md` (8 recettes), `README.md`.
-- CI GitHub Actions : `blood check`, lint, tests `pkg/clot`, `pkg/clot.cli`, `pkg/clot.test`,
-  `examples/blog`, `bench`, et job optionnel pbt/fuzz (`-k P-` et `-k convergence`).
+  `UniqueChanged`, `ForeignKeyChanged`, `PrimaryKeyChanged`, `NeedsRewrite`), `NNNN_name.sql` files,
+  `-- clot: destructive (<reason>)` marker, `migrations.gen.blood` module rendering, `verify_files`,
+  `Rename` renames (`--rename <table>.<from>:<to>`), properties P1–P4.
+- `clot.cli`: library `clot.cli.run(tables, argv) -> u8` with `plan`, `generate`, `migrate`,
+  `check`, `verify`, `snapshot`, `doctor`; flags `--json`, `--dir`, `--db`, `--gen`, `--dry-run`,
+  `--allow-destructive`, `--rename`; exit codes 0 (ok), 1 (blocked/drift/problem), 2 (usage).
+- `clot.test`: in-memory SQLite harness (`install`, `assert_queries`) and `sql.QueryBudget` budget.
+- `examples/blog`: end-to-end example (entities, `has_many`/`belongs_to`/`many_to_many` relations,
+  `0001_init.sql` migration, embedded CLI, transaction, in-memory SQLite tests).
+- `pkg/clot/migrate/introspect_pg.blood`: PostgreSQL database introspection (`information_schema`,
+  `pg_indexes`) into `Catalog`, tested via `sql.Recorder`, plus a real integration test gated by `PG_URL`
+  (`pg_integration_tests.blood`, no-op without a server); `pg_enabled()` reflects `PG_URL`.
+- `pkg/verify` properties: `P-diff`, `P-safety`, `P-create`, `P-catalog`, `P-pagination`, `P-loader`.
+- Migration convergence fuzz (24 LCG seeds) in `pkg/clot/migrate/convergence_tests.blood`
+  and script `fuzz/run.sh`.
+- Bench `bench/` (catalog 3/100 tables, `diff(cat, cat)` 3/100 tables, CRUD create+find) and
+  `bench/run.sh`; reference results in `bench/README.md`.
+- Documentation: `docs/contracts.md`, `docs/migrations.md`, `docs/roadmap.md`, `docs/spec.md`,
+  `docs/status.md`, `skills/clot/SKILL.md` (8 recipes), `README.md`.
+- GitHub Actions CI: `blood check`, lint, tests `pkg/clot`, `pkg/clot.cli`, `pkg/clot.test`,
+  `examples/blog`, `bench`, and optional pbt/fuzz job (`-k P-` and `-k convergence`).
 
 ### Changed
 
-- Révision de contrat (2026-12-24) : `T.update` / `T.delete` restent les builders `spatter` ; clot émet
-  `T.save(row)` (CAS) et `T.destroy(id)`.
-- Les payloads d'écriture sont `T.ClotNew` et `T.ClotPatch` (pas de `T.New`/`T.Patch` nommables dans le code émis).
-- Pas de `find_by_<champ>` généré : `T.query().filter(T.cols().<champ>.eq(x)).opt()?`.
-- `@derive(clot.Relations)` exige désormais le champ sentinelle `_parent`.
-- `soft_delete` est un opt-in et ne filtre rien automatiquement (ajouter `.filter(T.alive())`).
-- Cible d'exécution v1.0 = SQLite ; les helpers émis par le deriver ciblent `spatter.sqlite.Sqlite`.
-- `examples/*` et `bench` sont membres du workspace Blood ; le CLI est une bibliothèque, pas un binaire autonome.
+- Contract revision (2026-12-24): `T.update` / `T.delete` remain `spatter` builders; clot emits
+  `T.save(row)` (CAS) and `T.destroy(id)`.
+- Write payloads are `T.ClotNew` and `T.ClotPatch` (no `T.New`/`T.Patch` nameable in emitted code).
+- No generated `find_by_<field>`: `T.query().filter(T.cols().<field>.eq(x)).opt()?`.
+- `@derive(clot.Relations)` now requires the `_parent` sentinel field.
+- `soft_delete` is an opt-in and filters nothing automatically (add `.filter(T.alive())`).
+- v1.0 runtime target = SQLite; helpers emitted by the deriver target `spatter.sqlite.Sqlite`.
+- `examples/*` and `bench` are Blood workspace members; the CLI is a library, not a standalone binary.
 
 ### Fixed
 
-- Aucun correctif de comportement : première version. (Le cache compilateur `.blood/` n'est plus suivi,
-  `bench/results.json` est une sortie générée ignorée par git, et `pkg/clot.cli` est sans avertissement lint.)
+- No behavior fixes: first version. (The compiler cache `.blood/` is no longer tracked,
+  `bench/results.json` is a generated output ignored by git, and `pkg/clot.cli` has no lint warnings.)
 
-### Limites connues (v0.1.0)
+### Known limits (v0.1.0)
 
-- **PostgreSQL** : introspection livrée (tests `sql.Recorder` + intégration réelle gated `PG_URL`,
-  no-op sans serveur ; aucun serveur PG en CI). Non audité, dev-only.
-  Limites de l'introspection PG : `current_schema()` seul, pas de schémas multiples ; parsing simple de
-  `indexdef` (pas d'index d'expression/partiel/include) ; précision des types perdue
-  (`varchar(255)` → `TEXT`) ; FK composites approximées ; `unique` = contraintes mono-colonne.
-- **Soft delete** : `alive`, `soft_delete`, `restore` (et leurs variantes `_in`) sont émis même sans
-  `soft_delete: true` (WP-1.1c en attente) ; les appeler sur une entité sans `deleted_at` échoue.
-- **Dialecte** : le deriver ne lit pas le dialecte de `T.table()` ; les helpers entité ciblent SQLite.
-- **Fuzz** : convergence interne `diff → apply → canonical` sur 24 seeds, pas un fuzz différentiel contre
-  `sqlite3` CLI (3 000 cas visés non atteints).
-- **Bench** : `catalog 100 tables` ≈ 38,5 ms en release (budget indicatif 40 ms) ; en mode dev ≈ 778 ms.
-  Les budgets `diff` (3 tables ≤ 10 ms, 100 tables ≤ 40 ms) sont largement respectés.
-- **Migrations** : aucun `DROP`, `ALTER COLUMN` ni reconstruction de table généré ; tout cas non
-  automatique reste un `Problem` bloquant. Pas de down-migrations. Pas de MySQL.
-- **Observabilité** : pas d'option `clot.Observer` dédiée (les couches `sql.SlowLog` / `QueryBudget` /
-  `Recorder` restent utilisables) ; `examples/inventory` et `examples/ci` non livrés.
+- **PostgreSQL**: introspection delivered (`sql.Recorder` tests + real integration gated by `PG_URL`,
+  no-op without a server; no PG server in CI). Unaudited, dev-only.
+  PG introspection limits: `current_schema()` only, no multiple schemas; simple `indexdef` parsing
+  (no expression/partial/include indexes); type precision lost
+  (`varchar(255)` → `TEXT`); composite FKs approximated; `unique` = single-column constraints.
+- **Soft delete**: `alive`, `soft_delete`, `restore` (and their `_in` variants) are emitted even without
+  `soft_delete: true` (WP-1.1c pending); calling them on an entity without `deleted_at` fails.
+- **Dialect**: the deriver does not read the dialect of `T.table()`; entity helpers target SQLite.
+- **Fuzz**: internal convergence `diff → apply → canonical` over 24 seeds, not a differential fuzz against
+  the `sqlite3` CLI (3,000 targeted cases not reached).
+- **Bench**: `catalog 100 tables` ≈ 38.5 ms in release (indicative budget 40 ms); in dev mode ≈ 778 ms.
+  The `diff` budgets (3 tables ≤ 10 ms, 100 tables ≤ 40 ms) are largely met.
+- **Migrations**: no `DROP`, `ALTER COLUMN` or table rebuild generated; any non-automatic
+  case remains a blocking `Problem`. No down-migrations. No MySQL.
+- **Observability**: no dedicated `clot.Observer` option (`sql.SlowLog` / `QueryBudget` /
+  `Recorder` layers remain usable); `examples/inventory` and `examples/ci` not delivered.

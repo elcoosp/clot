@@ -1,90 +1,90 @@
-# Contribuer à clot
+# Contributing to clot
 
-> Pour les humains et les agents. La loi est [`docs/spec.md`](spec.md), les signatures gelées
-> [`docs/contracts.md`](contracts.md), l'état courant [`docs/status.md`](status.md) et les WP
-> [`docs/roadmap.md`](roadmap.md). Vue d'ensemble du code : [`docs/architecture.md`](architecture.md).
+> For humans and agents alike. The law is [`docs/spec.md`](spec.md), the frozen signatures
+> [`docs/contracts.md`](contracts.md), the current state [`docs/status.md`](status.md) and the WPs
+> [`docs/roadmap.md`](roadmap.md). Code overview: [`docs/architecture.md`](architecture.md).
 
-## 1. Prérequis et commandes
+## 1. Prerequisites and commands
 
-Toolchain Blood **0.0.21**, pinné dans `workspace.blood` (gate G10). Ne pas changer la version sans
-PR « contract ».
+Blood toolchain **0.0.21**, pinned in `workspace.blood` (gate G10). Do not change the version without
+a "contract" PR.
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood --version
-blood check                                                     # type + ownership, tout le workspace
-blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench   # 0 finding attendu
-blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory   # suite (hors bench)
+blood check                                                     # types + ownership, whole workspace
+blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench   # 0 findings expected
+blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory   # suite (excluding bench)
 ```
 
-Installation de Blood si besoin :
+Installing Blood if needed:
 `curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`.
 
-Scripts auxiliaires (tous exécutés par la CI ou utilisables en local) :
+Helper scripts (all run by CI or usable locally):
 
 ```sh
-sh tools/check_refusals.sh       # harnais compile-fail refusals/ (9 cas + témoin)
-./bench/run.sh                   # bench release -> bench/results.json
-./bench/run.sh --dev             # bench dev
-./fuzz/run.sh                    # fuzz de convergence (24 seeds, ~46 s en dev)
+sh tools/check_refusals.sh       # compile-fail harness refusals/ (9 cases + control)
+./bench/run.sh                   # release bench -> bench/results.json
+./bench/run.sh --dev             # dev bench
+./fuzz/run.sh                    # convergence fuzz (24 seeds, ~46 s in dev)
 ```
 
-CI : `.github/workflows/ci.yml` — tous les jobs sont bloquants :
+CI: `.github/workflows/ci.yml` — all jobs are blocking:
 
-| Job | Commande | Timeout |
+| Job | Command | Timeout |
 |---|---|---|
 | `check` | `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` | 10 min |
-| `test` | `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (le bench a son propre job) | 20 min |
-| `pbt` | `blood test pkg/clot -k "P-"` puis `blood test pkg/clot -k convergence` | 15 min |
-| `refusals` | `sh tools/check_refusals.sh` (compile-fail `refusals/*`, 9 cas + témoin) | 10 min |
-| `pg` | service `postgres:16-alpine`, `PG_URL` sur `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"` | 10 min |
-| `bench` | `./bench/run.sh --quick` (20 itérations) | 10 min |
+| `test` | `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (bench has its own job) | 20 min |
+| `pbt` | `blood test pkg/clot -k "P-"` then `blood test pkg/clot -k convergence` | 15 min |
+| `refusals` | `sh tools/check_refusals.sh` (compile-fail `refusals/*`, 9 cases + control) | 10 min |
+| `pg` | `postgres:16-alpine` service, `PG_URL` on `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"` | 10 min |
+| `bench` | `./bench/run.sh --quick` (20 iterations) | 10 min |
 
-`.github/workflows/clot.yml` couvre l'exemple `examples/ci`. Un job `docs` n'existe pas tant que
-`tools/check_docs.sh` n'est pas présent dans le dépôt.
+`.github/workflows/clot.yml` covers the `examples/ci` example. A `docs` job does not exist as long as
+`tools/check_docs.sh` is not present in the repository.
 
-## 2. Boucle de développement
+## 2. Development loop
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood check
 blood lint pkg/clot pkg/clot.cli pkg/clot.test
-blood test pkg/clot -k "<motif>"          # itération ciblée sur un nom de test
+blood test pkg/clot -k "<pattern>"        # targeted iteration on a test name
 ```
 
-- `-k` accepte un motif, **pas** d'alternance (`P-|convergence` ne marche pas : lancer deux fois).
-- Tests DB : `provide { std.sys.Clock.Fixed, sql.sqlite.Memory }` ; budget de requêtes :
+- `-k` accepts a pattern, **not** alternation (`P-|convergence` does not work: run it twice).
+- DB tests: `provide { std.sys.Clock.Fixed, sql.sqlite.Memory }`; query budget:
   `provide { sql.QueryBudget(N) }` + `clot.test.assert_queries(N)`.
-- Tests CLI : `provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture }`.
-- Nouveaux tests : sibling `*_tests.blood` du fichier testé, dans le package.
-- Refus de derive : ajouter un cas dans `refusals/<cas>/main.blood` avec `/// expect: <motif>`
-  (diagnostic `rejected derive_attr` requis), puis `sh tools/check_refusals.sh`.
+- CLI tests: `provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture }`.
+- New tests: sibling `*_tests.blood` of the tested file, in the package.
+- Derive refusal: add a case in `refusals/<case>/main.blood` with `/// expect: <pattern>`
+  (a `rejected derive_attr` diagnostic is required), then `sh tools/check_refusals.sh`.
 
-## 3. Les 10 gates (spec §7)
+## 3. The 10 gates (spec §7)
 
-| Gate | Exigence | Où c'est vérifié |
+| Gate | Requirement | Where it is verified |
 |---|---|---|
-| G1 | `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` zéro finding | job CI `check` |
-| G2 | `blood test` vert sur `pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (+ `bench`) | jobs CI `test` et `bench` |
-| G3 | Goldens de migration (≥ 40 scénarios) identiques au byte près | `fixtures/` (actuellement README seul) + `migrate/diff_tests`, `files_tests` — écart connu : les goldens byte-à-byte ne sont pas encore matérialisés dans `fixtures/` |
-| G4 | Aucun `DROP`/`RENAME`/`TRUNCATE`/`DELETE` dans le SQL généré hors marqueur | `migrate/diff_tests`, `props_tests`, `cli_tests`, `verify` |
-| G5 | `rg "sql\.internal\." pkg/clot` = 0 | revue / CI |
-| G6 | Un test `QueryBudget` par loader (1 req/relation, 2 pour M2M, 0 si `parents` vide) | `derive/relations_tests`, `pbt_tests` |
-| G7 | Propriétés `pkg/verify.property` vertes | `blood test pkg/clot -k P-` (job `pbt`, bloquant) |
-| G8 | Exemples du README compilés en tests | `examples/blog`, `examples/inventory`, `bench` |
-| G9 | Bench : diff 3 tables ≤ 10 ms ; 100 tables ≤ 40 ms | job CI `bench` (`./bench/run.sh --quick`) + garde-fous dans `bench_tests` |
-| G10 | Toolchain `0.0.21` pinné | `workspace.blood` |
+| G1 | `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` zero findings | CI job `check` |
+| G2 | `blood test` green on `pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (+ `bench`) | CI jobs `test` and `bench` |
+| G3 | Migration goldens (≥ 40 scenarios) byte-for-byte identical | `fixtures/` (currently README only) + `migrate/diff_tests`, `files_tests` — known gap: byte-for-byte goldens are not yet materialized in `fixtures/` |
+| G4 | No `DROP`/`RENAME`/`TRUNCATE`/`DELETE` in generated SQL outside the marker | `migrate/diff_tests`, `props_tests`, `cli_tests`, `verify` |
+| G5 | `rg "sql\.internal\." pkg/clot` = 0 | review / CI |
+| G6 | One `QueryBudget` test per loader (1 req/relation, 2 for M2M, 0 if `parents` empty) | `derive/relations_tests`, `pbt_tests` |
+| G7 | `pkg/verify.property` properties green | `blood test pkg/clot -k P-` (job `pbt`, blocking) |
+| G8 | README examples compiled as tests | `examples/blog`, `examples/inventory`, `bench` |
+| G9 | Bench: diff 3 tables ≤ 10 ms; 100 tables ≤ 40 ms | CI job `bench` (`./bench/run.sh --quick`) + guards in `bench_tests` |
+| G10 | Toolchain `0.0.21` pinned | `workspace.blood` |
 
-Un WP n'est Done que si G1, G2, G4, G5 et les tests ajoutés sont verts ; rapporter explicitement
-tout gate non vérifié. La CI exécute le test PostgreSQL réel (`pg integration`) dans le job `pg`
-avec un service `postgres:16-alpine` ; en local, ce test reste un no-op sans `PG_URL`.
+A WP is Done only if G1, G2, G4, G5 and the added tests are green; explicitly report any
+unverified gate. CI runs the real PostgreSQL test (`pg integration`) in the `pg` job
+with a `postgres:16-alpine` service; locally, that test remains a no-op without `PG_URL`.
 
-## 4. Carte d'ownership des fichiers
+## 4. File ownership map
 
-Source : `docs/roadmap.md` §1 (gelée à M0). N'édite que les fichiers de ton WP ; un fichier hors
-liste se demande via le WP parent.
+Source: `docs/roadmap.md` §1 (frozen at M0). Edit only the files of your WP; a file outside the
+list must be requested through the parent WP.
 
-| Fichier | Owner |
+| File | Owner |
 |---|---|
 | `pkg/clot/entity.blood`, `derive/entity.blood`, `stamp.blood` | WP-1.1 |
 | `pkg/clot/relations.blood`, `derive/relations.blood` | WP-3.1 |
@@ -97,92 +97,92 @@ liste se demande via le WP parent.
 | `pkg/clot.cli/main.blood` | WP-2.4 |
 | `pkg/clot.cli/cmd_*.blood` | WP-2.4 / 2.5 / 2.6 / 6.1 |
 | `pkg/clot.test/*` | WP-1.3 |
-| `docs/contracts.md`, `docs/migrations.md`, `skills/clot/SKILL.md` | architecte (M0) puis WP-4.4 |
+| `docs/contracts.md`, `docs/migrations.md`, `skills/clot/SKILL.md` | architect (M0) then WP-4.4 |
 | `examples/*`, `bench/*`, `fuzz/*` | WP-4.3 / WP-4.5 |
 | `docs/architecture.md`, `docs/contributing.md`, `AGENTS.md` | WP-8.2 |
 
-Fichiers *single-writer* : `docs/contracts.md`, `pkg/clot/entity.blood`,
+*Single-writer* files: `docs/contracts.md`, `pkg/clot/entity.blood`,
 `pkg/clot/migrate/catalog.blood`, `pkg/clot/migrate/diff.blood`, `pkg/clot.cli/main.blood`.
 
-## 5. Processus PR « contract »
+## 5. "Contract" PR process
 
-Une signature de `docs/contracts.md` (ou `docs/spec.md` §4) est gelée. Pour la changer :
+A signature in `docs/contracts.md` (or `docs/spec.md` §4) is frozen. To change it:
 
-1. Ouvrir une PR dédiée titrée `contract: …` avant tout code.
-2. Y modifier `docs/contracts.md` (et `docs/spec.md` §4 si la spec est concernée), en datant la
-   révision et en expliquant la contrainte (ex. toolchain 0.0.21).
-3. Mettre à jour les tests/goldens impactés dans la même PR et lister les WP dépendants.
-4. Après revue architecte et merge, coder le WP sur la nouvelle surface.
+1. Open a dedicated PR titled `contract: …` before any code.
+2. In it, change `docs/contracts.md` (and `docs/spec.md` §4 if the spec is affected), dating the
+   revision and explaining the constraint (e.g. toolchain 0.0.21).
+3. Update the impacted tests/goldens in the same PR and list the dependent WPs.
+4. After architect review and merge, code the WP against the new surface.
 
-Règles de PR ordinaire : 1 PR = 1 WP, ≤ 400 lignes hors tests, le message cite le WP et la gate
-vérifiée. Aucun `todo` non suivi : un manque = `fail clot.Error.Usage` ou une issue dans le rapport.
+Ordinary PR rules: 1 PR = 1 WP, ≤ 400 lines excluding tests, the message cites the WP and the verified
+gate. No untracked `todo`: a gap = `fail clot.Error.Usage` or an issue in the report.
 
-## 6. Ajouter un output de `@derive`
+## 6. Adding a `@derive` output
 
-Les derivers sont des fonctions compile-time (`std.meta`) déclarées par `@deriver(...)` sur un trait
-dans `pkg/clot/entity.blood` et implémentées dans `pkg/clot/derive/*.blood`.
+Derivers are compile-time functions (`std.meta`) declared with `@deriver(...)` on a trait
+in `pkg/clot/entity.blood` and implemented in `pkg/clot/derive/*.blood`.
 
-1. Ajouter l'output dans la liste `outputs:` du `@deriver` concerné et tout symbole runtime en `uses:`.
-2. Écrire le helper runtime dans `pkg/clot/entity.blood` (namespace `clot.internal.*`) ou
-   `pkg/clot/relations.blood` selon le sujet.
-3. Émettre la fonction dans `derive/<fichier>.blood` (`build_*_plan` + `std.meta.Item.Fn`), en
-   respectant les `needs` (`sql.Db`, `std.sys.Clock` si timestamps) et `fails` (`sql.Error`,
-   `clot.Error` si CAS).
-4. Ajouter validation/refus (`std.meta.Refused { field, reason }`) si l'attribut peut être invalide.
-5. Tester dans le sibling `*_tests.blood`, compléter `docs/contracts.md` (PR contract) et, si c'est
-   un refus, `refusals/`.
+1. Add the output to the `outputs:` list of the relevant `@deriver` and any runtime symbol in `uses:`.
+2. Write the runtime helper in `pkg/clot/entity.blood` (namespace `clot.internal.*`) or
+   `pkg/clot/relations.blood` depending on the topic.
+3. Emit the function in `derive/<file>.blood` (`build_*_plan` + `std.meta.Item.Fn`), respecting the
+   `needs` (`sql.Db`, `std.sys.Clock` if timestamps) and `fails` (`sql.Error`,
+   `clot.Error` if CAS).
+4. Add validation/refusal (`std.meta.Refused { field, reason }`) if the attribute can be invalid.
+5. Test in the sibling `*_tests.blood`, complete `docs/contracts.md` (contract PR) and, if it is
+   a refusal, `refusals/`.
 
-Pièges connus (toolchain 0.0.21) :
+Known pitfalls (toolchain 0.0.21):
 
-- **Outputs statiques** : `outputs` n'accepte que des noms fixes (`{T}.create`, `{T}.ClotNew`…) —
-  pas de nom dynamique `find_by_<champ>`. D'où `ClotNew`/`ClotPatch` au lieu de `T.New`/`T.Patch`.
-- **Dialecte non lisible** : le deriver ne connaît pas le dialecte de `T.table()` ; les helpers émis
-  ciblent SQLite (`spatter.sqlite.Sqlite`). Ne pas prétendre générer du PostgreSQL dans un deriver.
-- **Collision spatter** : spatter émet déjà `T.update()`/`T.delete()` — clot émet `save`/`destroy`.
-- **Quirk 2 `main` / bloodborm** : un package qui contient un `main` et importe `sql.sqlite` en
-  même temps qu'un autre `main` échoue (`unsupported generics`). Le CLI est donc un package séparé
-  (`pkg/clot.cli`) et l'app porte `main()` ; ne jamais fusionner CLI et entités dans un package.
-- **`std.meta` ne nomme pas les types compagnons d'un autre derive** : passer par les miroirs clot ou
-  par les traits (`spatter.InsertRow`, `spatter.PatchRow`).
-- **Budget du deriver** : `@budget(max_steps: …)` sur la fonction deriver ; une émission trop
-  gourmande doit être découpée.
+- **Static outputs**: `outputs` only accepts fixed names (`{T}.create`, `{T}.ClotNew`…) —
+  no dynamic name like `find_by_<field>`. Hence `ClotNew`/`ClotPatch` instead of `T.New`/`T.Patch`.
+- **Unreadable dialect**: the deriver does not know the dialect of `T.table()`; emitted helpers
+  target SQLite (`spatter.sqlite.Sqlite`). Do not claim to generate PostgreSQL in a deriver.
+- **spatter collision**: spatter already emits `T.update()`/`T.delete()` — clot emits `save`/`destroy`.
+- **Quirk 2 `main` / bloodborm**: a package that contains a `main` and imports `sql.sqlite` at the
+  same time as another `main` fails (`unsupported generics`). The CLI is therefore a separate package
+  (`pkg/clot.cli`) and the app carries `main()`; never merge CLI and entities into one package.
+- **`std.meta` does not name another derive's companion types**: go through clot mirrors or
+  through traits (`spatter.InsertRow`, `spatter.PatchRow`).
+- **Deriver budget**: `@budget(max_steps: …)` on the deriver function; overly greedy emission must be
+  split.
 
-## 7. Structurer un WP pour un agent
+## 7. Structuring a WP for an agent
 
-Toujours dans un worktree séparé (ne pas éditer le checkout principal tant qu'un autre WP tourne) :
+Always in a separate worktree (do not edit the main checkout while another WP is running):
 
 ```sh
 git -C /Users/adm/Documents/Repos/clot worktree add ~/.capy/worktrees/w8-<slug> -b w8-<slug> main
 cd ~/.capy/worktrees/w8-<slug>
 ```
 
-1. Lire `AGENTS.md`, `docs/status.md`, `docs/contracts.md`, la section du WP dans `docs/roadmap.md`
-   et le code/les tests concernés.
-2. Éditer **uniquement** les fichiers du WP. Ne jamais committer `.blood/` (déjà ignoré).
-3. Vérifier : `blood check`, `blood lint` sur les packages touchés (0 finding), `blood test` sur ces
-   packages (et `examples/blog`/`bench` si impact).
-4. Committer sur la branche (`git add -A && git commit`), sans push ni merge ; laisser le parent
-   ouvrir la PR.
-5. Rapporter : WP, fichiers touchés, commandes exécutées + résultats, écarts/limites, SHA du commit.
+1. Read `AGENTS.md`, `docs/status.md`, `docs/contracts.md`, the WP section in `docs/roadmap.md`
+   and the relevant code/tests.
+2. Edit **only** the WP files. Never commit `.blood/` (already ignored).
+3. Verify: `blood check`, `blood lint` on the touched packages (0 findings), `blood test` on those
+   packages (and `examples/blog`/`bench` if impacted).
+4. Commit on the branch (`git add -A && git commit`), without push or merge; leave it to the parent
+   to open the PR.
+5. Report: WP, modified files, commands run + results, gaps/limits, commit SHA.
 
-## 8. Pièges toolchain
+## 8. Toolchain pitfalls
 
-- **bsqlite 0.0.21 n'accepte pas les table-valued pragma functions** (`pragma_table_info(...)`,
-  `pragma_index_list(...)`) : l'introspection passe par les `PRAGMA` classiques (une requête par
-  métadonnée) et les DDL sont exécutés en un seul `exec_script`. Ne pas tenter de regrouper les
-  PRAGMA ; `model_catalog_direct` (parse DDL) contourne le replay quand c'est possible.
-- **`blood lint`** : zéro finding exigé sur `pkg/clot pkg/clot.cli pkg/clot.test` ; `blood lint --fix`
-  existe. Advice récurrents : clones inutiles, dérive `Copy`, boucles `for` sans `else`, noms de
-  variables internes trop proches. Corriger le code, jamais désactiver un lint.
-- **`-k` sans alternance** : une seule expression par invocation (d'où deux étapes CI pour `P-` et
+- **bsqlite 0.0.21 does not accept table-valued pragma functions** (`pragma_table_info(...)`,
+  `pragma_index_list(...)`): introspection goes through classic `PRAGMA` (one query per
+  metadata item) and DDLs are executed in a single `exec_script`. Do not try to group the
+  PRAGMAs; `model_catalog_direct` (DDL parser) bypasses replay when possible.
+- **`blood lint`**: zero findings required on `pkg/clot pkg/clot.cli pkg/clot.test`; `blood lint --fix`
+  exists. Recurring advice: unnecessary clones, `Copy` drift, `for` loops without `else`, internal
+  variable names too close. Fix the code, never disable a lint.
+- **`-k` without alternation**: one expression per invocation (hence two CI steps for `P-` and
   `convergence`).
-- **Capabilities de test** : `pkg/clot` n'a pas `.Scheduler` dans `test_caps` → les tests de
-  concurrence utilisent `std.tasks.Tasks.Deterministic`, pas `PoolTasks`.
-- **PostgreSQL** : `pg integration` est un no-op sans `PG_URL` ; en CI il tourne contre le service
-  `postgres:16-alpine` du job `pg` (recette Docker locale dans `docs/status.md`). `sql.pg`/`pg`
-  héritent d'une crypto non auditée → dev-only.
-- **Syntaxe Blood** : `//`/`///` uniquement, pas de `;` en fin de statement, pas d'`import` (chemins
-  complets), `needs { … } fails { … }`, `.clone()` explicite (`view str` → `.to_owned()`), `move` sur
-  les paramètres consommés.
-- **Tests lents** : `convergence_tests` ≈ 46 s en dev ; ne pas l'inclure dans une boucle `-k` large.
-- **`.blood/`** est un cache local : ignoré par git, ne jamais l'ajouter ni le committer.
+- **Test capabilities**: `pkg/clot` does not have `.Scheduler` in `test_caps` → concurrency tests
+  use `std.tasks.Tasks.Deterministic`, not `PoolTasks`.
+- **PostgreSQL**: `pg integration` is a no-op without `PG_URL`; in CI it runs against the
+  `postgres:16-alpine` service of the `pg` job (local Docker recipe in `docs/status.md`). `sql.pg`/`pg`
+  inherit unaudited crypto → dev-only.
+- **Blood syntax**: `//`/`///` only, no trailing `;` on statements, no `import` (full paths),
+  `needs { … } fails { … }`, explicit `.clone()` (`view str` → `.to_owned()`), `move` on
+  consumed parameters.
+- **Slow tests**: `convergence_tests` ≈ 46 s in dev; do not include it in a broad `-k` loop.
+- **`.blood/`** is a local cache: ignored by git, never add or commit it.
