@@ -35,7 +35,7 @@ blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/* bench   -> ok: 0 lint 
 blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench
     -> ok listed=0 picked=146 executed=146 passed=146 failed=0 skipped=0 refused=0 (91,7 s)
 blood test examples/inventory                                     -> picked=2 executed=2 passed=2
-sh tools/check_refusals.sh                                        -> 10 lignes OK (9 cas + témoin), exit 0 (27,6 s)
+sh tools/check_refusals.sh                                        -> 10 OK lines (9 cases + control), exit 0 (27,6 s)
 ```
 
 ## 1. SQL safety — PASS
@@ -72,7 +72,7 @@ sh tools/check_refusals.sh                                        -> 10 lignes O
 - Only remaining "swallow": `pkg/clot/entity.blood:336` `let _ = (try out.pop()).ok()` in `page`
   (guaranteed non-empty when `has_more`) — no effect, left as-is.
 - CLI (out of modification scope): `pkg/clot.cli/cmd_migrate.blood:37-44` converts **every** SQL error
-  to `échec SQL sur <db>` and loses the detail (`MigrationMismatch { version }`, `Usage`…). Worth
+  to `SQL failure on <db>` and loses the detail (`MigrationMismatch { version }`, `Usage`…). Worth
   considering (nice-to-have): display the error.
 
 ## 3. Traps / asserts in library code — PASS
@@ -192,7 +192,7 @@ What it does **not** do:
   `main` commits; all three `package.blood` are at `version: "0.2.0"`.
 - Drift: `README.md:3,10` still announces **v0.1.0** (`docs/status.md:1` fixed to v0.2.0 in this WP).
 - No formal API tiers ("stable / experimental"): `docs/contracts.md` §"Surface publique
-  stable (v0.1)" lists the symbols but no tier is marked `expérimental`; in 0.x SemVer
+  stable (v0.1)" lists the symbols but no tier is marked `experimental`; in 0.x SemVer
   allows breaking changes (recalled in `CHANGELOG.md:4-5`).
 - Already logged breaking changes (0.1.0/0.1.0 "contract revision", 0.2.0 reduced `clot.Error`, etc.).
 
@@ -278,7 +278,7 @@ No other real defect fixable in < 30 lines was found in `pkg/clot/**`.
   `status.md` note on the spec, the `alive` limitation (obsolete), and the `caps: []` comment in
   `pkg/clot/package.blood:2`.
 - CLI: surface the SQL error detail from `sql.migrate` in `cmd_migrate` (today
-  "échec SQL sur <db>" only); distinguish `MigrationMismatch`/`Usage`.
+  "SQL failure on <db>" only); distinguish `MigrationMismatch`/`Usage`.
 - `diff.blood`: use `sql.validate_ident`/`sql.ident` instead of the local `quote_ident` (already safe).
 - `relations.rel_belongs_to`: `rows × parents` O(n·m) loop → index by pk.
 - `pkg/clot/entity.blood:336`: simplify the remaining `try out.pop()`.

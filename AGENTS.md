@@ -1,71 +1,71 @@
 # AGENTS.md — clot
 
-## Carte rapide
+## Quick map
 
-- [`docs/architecture.md`](docs/architecture.md) — couches, invariants, carte des modules, ADR, points d'extension.
-- [`docs/contributing.md`](docs/contributing.md) — boucle de dev, 10 gates, ownership, PR contract, ajout de derive, pièges toolchain.
+- [`docs/architecture.md`](docs/architecture.md) — layers, invariants, module map, ADRs, extension points.
+- [`docs/contributing.md`](docs/contributing.md) — dev loop, 10 gates, ownership, PR contract, adding a derive, toolchain pitfalls.
 - [`docs/spec.md`](docs/spec.md) · [`docs/contracts.md`](docs/contracts.md) · [`docs/roadmap.md`](docs/roadmap.md) · [`docs/status.md`](docs/status.md).
 - [`docs/usage.md`](docs/usage.md) · [`docs/cookbook.md`](docs/cookbook.md) · [`skills/clot/SKILL.md`](skills/clot/SKILL.md).
 
-Les 5 commandes utiles :
+The 5 useful commands:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood check                                                      # type + ownership, tout le workspace
-blood lint pkg/clot pkg/clot.cli pkg/clot.test                   # 0 finding
-blood test pkg/clot -k "<motif>"                                 # tests ciblés
-blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench   # suite complète
-sh tools/check_refusals.sh                                       # refus de derive (compile-fail)
+blood check                                                      # type + ownership, whole workspace
+blood lint pkg/clot pkg/clot.cli pkg/clot.test                   # 0 findings
+blood test pkg/clot -k "<pattern>"                               # targeted tests
+blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench   # full suite
+sh tools/check_refusals.sh                                       # derive refusals (compile-fail)
 ```
 
-## Commandes
+## Commands
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood check                                                     # type + ownership, tout le workspace
-blood lint pkg/clot pkg/clot.cli pkg/clot.test                  # lint, zéro warning
-blood test pkg/clot -k "<motif>"                                # tests ciblés
-blood test pkg/clot pkg/clot.cli pkg/clot.test                  # suite complète
-blood run clot.cli.main -- <args>                               # CLI (quand il existe)
+blood check                                                     # type + ownership, whole workspace
+blood lint pkg/clot pkg/clot.cli pkg/clot.test                  # lint, zero warnings
+blood test pkg/clot -k "<pattern>"                              # targeted tests
+blood test pkg/clot pkg/clot.cli pkg/clot.test                  # full suite
+blood run clot.cli.main -- <args>                               # CLI (when it exists)
 ```
 
-Toolchain : Blood **0.0.21** (pinné dans `workspace.blood`). `blood` s'installe via
+Toolchain: Blood **0.0.21** (pinned in `workspace.blood`). `blood` installs via
 `curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`.
-Ne pas changer la version du toolchain sans PR « contract ».
+Do not change the toolchain version without a "contract" PR.
 
-## Ordre de lecture (avant de coder)
+## Reading order (before coding)
 
-1. `docs/spec.md` — la loi : API, sémantique, invariants, gates.
-2. `docs/contracts.md` — signatures gelées.
-3. `docs/roadmap.md` — ton WP, ses fichiers, ses dépendances, sa gate.
-4. `docs/migrations.md` — politique de migration.
-5. `skills/clot/SKILL.md` — recettes.
+1. `docs/spec.md` — the law: API, semantics, invariants, gates.
+2. `docs/contracts.md` — frozen signatures.
+3. `docs/roadmap.md` — your WP, its files, its dependencies, its gate.
+4. `docs/migrations.md` — migration policy.
+5. `skills/clot/SKILL.md` — recipes.
 
-## Règles non négociables
+## Non-negotiable rules
 
-- **N'édite que les fichiers de ton work package** (carte d'ownership dans `docs/roadmap.md` §1).
-  Un changement de contrat = PR « contract », pas un edit sauvage.
-- **N'utilise que l'API publique** de `spatter` et `sql` : jamais `sql.internal.*`, jamais `spatter.internal.*`
-  hors de ce qui est `pub`. `rg '\.internal\.' pkg/clot` doit rester propre.
-- **Aucun `DROP`, `RENAME`, `TRUNCATE`, `DELETE` généré** par `generate`/`plan` hors marqueur explicite.
-- **Pas de SQL écrit à la main** quand spatter le produit : `spatter.select/insert/update/delete`.
-- Blood : `//` et `///` seulement, pas de `;`, `fn f(x: T) -> U needs { S } fails { E }`, pas d'imports
-  (chemins complets `spatter.select`, `sql.Db`, `clot.Error`).
-- Erreurs de base : `fails { sql.Error }` tel quel, jamais enveloppées.
-- `.clone()` explicite, pas de fuite de vue (`view str` → `.to_owned()`), params `move` si on les consomme.
-- Tests dans `*_tests.blood` ; `provide { std.sys.Clock.Fixed, sql.sqlite.Memory }` pour les tests DB.
-- Zéro `todo` non suivi : un manque = `fail clot.Error.Usage` ou une issue dans le rapport final.
+- **Only edit files in your work package** (ownership map in `docs/roadmap.md` §1).
+  A contract change is a "contract" PR, not a wild edit.
+- **Use only the public API** of `spatter` and `sql`: never `sql.internal.*`, never `spatter.internal.*`
+  outside what is `pub`. `rg '\.internal\.' pkg/clot` must stay clean.
+- **No `DROP`, `RENAME`, `TRUNCATE`, `DELETE` generated** by `generate`/`plan` without an explicit marker.
+- **No hand-written SQL** when spatter produces it: `spatter.select/insert/update/delete`.
+- Blood: `//` and `///` only, no `;`, `fn f(x: T) -> U needs { S } fails { E }`, no imports
+  (full paths `spatter.select`, `sql.Db`, `clot.Error`).
+- Base errors: `fails { sql.Error }` as-is, never wrapped.
+- Explicit `.clone()`, no view leak (`view str` → `.to_owned()`), `move` params when consuming them.
+- Tests in `*_tests.blood`; `provide { std.sys.Clock.Fixed, sql.sqlite.Memory }` for DB tests.
+- Zero un-tracked `todo`: a gap is a `fail clot.Error.Usage` or an issue in the final report.
 
-## Conventions de code
+## Code conventions
 
 - `namespace clot` / `namespace clot.migrate` / `namespace clot.cli`.
-- `pub` sur tout ce qui est exporté, `priv` sur les helpers.
-- Les bornes de tableaux : `u64`, index `0u64..n`, littéraux suffixés (`0i64`, `1u64`) comme dans `pkg/sql`.
-- Un fichier = un namespace = un sujet ; ≤ 400 lignes hors tests par PR.
+- `pub` on everything exported, `priv` on helpers.
+- Array bounds: `u64`, indexes `0u64..n`, suffixed literals (`0i64`, `1u64`) as in `pkg/sql`.
+- One file = one namespace = one topic; ≤ 400 lines outside tests per PR.
 
-## Définition de Done (chaque WP)
+## Definition of Done (each WP)
 
-- `blood check` vert, `blood lint` zéro warning, `blood test` vert sur tes fichiers.
-- Tests ajoutés (unitaires + intégration SQLite mémoire quand il y a du SQL).
-- Goldens / tests de refus à jour le cas échéant.
-- Rapport final : WP, fichiers touchés, commandes exécutées + résultat, écarts/limites, commit SHA.
+- `blood check` green, `blood lint` zero warnings, `blood test` green on your files.
+- Tests added (unit + in-memory SQLite integration when there is SQL).
+- Goldens / refusal tests updated where relevant.
+- Final report: WP, files touched, commands run + result, gaps/limits, commit SHA.

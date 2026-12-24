@@ -62,7 +62,7 @@ assert res is .Err(sql.Error.Usage)
 assert ConcProduct.query().all()?.len() == 0u64
 ```
 
-Tests: `concurrency: transaction multi-opérations — … — commit` and
+Tests: `concurrency: multi-operation transaction — … — commit` and
 `… — rollback sur fail → rien de visible`.
 
 ## 3. Version CAS and `Conflict`
@@ -103,7 +103,7 @@ save succeeds, the second (stale version 0) returns `Conflict { expected: 0, act
 - do not reuse the same stale payload: no automatic retry of `Conflict` is done
   by `tx_retry_write` (it only retries `Busy`/`Timeout`).
 
-Test: `concurrency: version CAS — deux lectures, save puis save/patch_at périmés → Conflict`.
+Test: `concurrency: version CAS — two reads, stale save then save/patch_at → Conflict expected/actual`.
 
 ## 4. `Busy` / `Timeout` retries
 
@@ -143,7 +143,7 @@ assert res.err() == Option.Some(sql.Error.Busy)
 ```
 
 Tests: `concurrency: tx_retry_write — Busy au 1er essai puis commit au 2e` and
-`… — épuisement des tentatives rend Busy sans commit partiel`.
+`… — retry exhaustion returns Busy without partial commit`.
 
 ## 5. SQLite: a single writer
 
@@ -162,7 +162,7 @@ Tests: `concurrency: tx_retry_write — Busy au 1er essai puis commit au 2e` and
   `concurrency: stress — 500 create_in dans une seule tx + count`.
 - Keyset pagination `T.page(after, limit)` is stable and ordered by PK; a full
   read of 200 rows in pages of 25 takes 8 strictly increasing pages:
-  test `concurrency: pagination complète — 200 lignes, pages de 25, ordre déterministe`.
+  test `concurrency: complete pagination — 200 rows, pages of 25, deterministic order`.
   `next_after` is `.None` when there are no more rows (no trailing empty page).
 
 ## 7. `tasks` / `scope`: real concurrency (`PoolTasks`) and SQLite
@@ -213,11 +213,11 @@ by the adapter), and never a `sql.Tx` handle shared between tasks.
 
 | Test (`pkg/clot/concurrency_tests.blood`) | What it proves |
 |---|---|
-| transaction multi-opérations — commit | `create_in` ×3, `patch_in`, `find_in` committed together |
-| transaction multi-opérations — rollback | `fail` in `sql.tx` ⇒ no visible row |
+| transaction multi-operation — commit | `create_in` ×3, `patch_in`, `find_in` committed together |
+| transaction multi-operation — rollback | `fail` in `sql.tx` ⇒ no visible row |
 | tx_retry_write — Busy au 1er essai | transparent retry, commit on 2nd attempt |
-| tx_retry_write — épuisement | last retryable error returned, no partial commit |
-| version CAS — save/patch_at périmés | exact `Conflict { expected, actual }`, winner's value preserved |
+| tx_retry_write — exhaustion | last retryable error returned, no partial commit |
+| version CAS — stale save/patch_at | exact `Conflict { expected, actual }`, winner's value preserved |
 | stress — 500 create_in | 500 inserts in a single tx + count |
 | pagination 200 / 25 | 8 pages, 200 strictly increasing ids |
 | tasks/scope — deux lectures | `scope { fork }` compiles and reads the same state 2× (Tasks.Deterministic) |

@@ -1,32 +1,32 @@
 # examples
 
-- `blog/` : exemple de bout en bout — entités `User` (timestamps, version, soft delete, upsert),
-  `Post` (FK `author_id`, slug unique), `Tag` et jointure `PostTag` ; relations `UserRels`
-  (`has_many posts`) et `PostRels` (`belongs_to author`, `many_to_many tags`) ; migrations générées
-  dans `migrations/0001_init.sql` ; CLI embarqué ; tests SQLite mémoire (`src/blog_tests.blood`).
-- `inventory/` : exemple production — `Product` (timestamps, `version: true`, `conflict: "sku"`,
-  soft delete via `@derive(clot.SoftDelete)`, sku unique, `price`/`stock` i64), `Warehouse`,
-  `StockMove` (FK `product_id`, `warehouse_id`, `qty`) et `ProductRels` (`has_many stock_moves`).
-  Opérations métier : `adjust_stock(tx, product_id, delta)` (transaction SQL : lecture, `Product.patch_at`
-  avec version ⇒ `Conflict` si concurrent, insertion du `StockMove`, rollback si stock négatif),
-  `list_products(after, limit)` (pagination keyset via `Product.page`), `retire(sku)` (soft delete + `alive()`),
-  `history(product_id)`. Migrations dans `migrations/0001_init.sql` ; CLI embarqué ; tests SQLite mémoire
-  (`src/inventory_tests.blood` : scénario complet + `QueryBudget`).
-- `ci/` : exemple de pipeline — package `ci` minimal (entité `Build`, `main()` appelant `clot.cli.run`)
-  et workflow GitHub Actions `.github/workflows/clot.yml` qui vérifie la dérive des migrations
-  (`generate` dans un dossier temporaire + `diff`), puis `verify`, `migrate --db ci.db` et `check --db ci.db`.
+- `blog/`: end-to-end example — entities `User` (timestamps, version, soft delete, upsert),
+  `Post` (FK `author_id`, unique slug), `Tag` and join table `PostTag`; relations `UserRels`
+  (`has_many posts`) and `PostRels` (`belongs_to author`, `many_to_many tags`); generated migrations
+  in `migrations/0001_init.sql`; embedded CLI; in-memory SQLite tests (`src/blog_tests.blood`).
+- `inventory/`: production example — `Product` (timestamps, `version: true`, `conflict: "sku"`,
+  soft delete through `@derive(clot.SoftDelete)`, unique sku, `price`/`stock` i64), `Warehouse`,
+  `StockMove` (FK `product_id`, `warehouse_id`, `qty`) and `ProductRels` (`has_many stock_moves`).
+  Business operations: `adjust_stock(tx, product_id, delta)` (SQL transaction: read, `Product.patch_at`
+  with version ⇒ `Conflict` if concurrent, insert the `StockMove`, rollback on negative stock),
+  `list_products(after, limit)` (keyset pagination via `Product.page`), `retire(sku)` (soft delete + `alive()`),
+  `history(product_id)`. Migrations in `migrations/0001_init.sql`; embedded CLI; in-memory SQLite tests
+  (`src/inventory_tests.blood`: full scenario + `QueryBudget`).
+- `ci/`: pipeline example — minimal `ci` package (entity `Build`, `main()` calling `clot.cli.run`)
+  and GitHub Actions workflow `.github/workflows/clot.yml` that checks migration drift
+  (`generate` into a temporary directory + `diff`), then `verify`, `migrate --db ci.db` and `check --db ci.db`.
 
-## Lancer `blog`
+## Running `blog`
 
-Depuis la racine du dépôt (toolchain 0.0.21) :
+From the repository root (toolchain 0.0.21):
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood test examples/blog                  # 7 tests : CRUD, upsert, soft delete, version, relations, tx, CLI
-blood run blog.main -- --help             # aide du CLI embarqué
+blood test examples/blog                  # 7 tests: CRUD, upsert, soft delete, version, relations, tx, CLI
+blood run blog.main -- --help             # embedded CLI help
 ```
 
-Depuis `examples/blog` (les chemins `migrations/`, `app.db`, `migrations.gen.blood` sont relatifs) :
+From `examples/blog` (`migrations/`, `app.db`, `migrations.gen.blood` paths are relative):
 
 ```sh
 blood run blog.main -- plan
@@ -36,19 +36,19 @@ blood run blog.main -- check --db app.db
 blood run blog.main -- verify
 ```
 
-`src/blog.blood` expose `tables()` (source de vérité des migrations) et `main()` qui appelle
-`clot.cli.run(tables().view_of(), std.os.args())`. `migrations/0001_init.sql` est le résultat de
-`generate init` sur ce schéma.
+`src/blog.blood` exposes `tables()` (migration source of truth) and `main()` which calls
+`clot.cli.run(tables().view_of(), std.os.args())`. `migrations/0001_init.sql` is the result of
+`generate init` on that schema.
 
-## Lancer `inventory`
+## Running `inventory`
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood test examples/inventory             # 2 tests : scénario complet, QueryBudget
-blood run inventory.main -- --help        # aide du CLI embarqué
+blood test examples/inventory             # 2 tests: full scenario, QueryBudget
+blood run inventory.main -- --help        # embedded CLI help
 ```
 
-Depuis `examples/inventory` :
+From `examples/inventory`:
 
 ```sh
 blood run inventory.main -- plan
@@ -58,21 +58,21 @@ blood run inventory.main -- check --db inventory.db
 blood run inventory.main -- verify
 ```
 
-`adjust_stock` impute les mouvements au dépôt par défaut (`warehouses.id = 1`). Un échec dans
-`sql.tx()` (stock négatif, `Conflict` sur version périmée) annule le mouvement et la mise à jour du stock.
+`adjust_stock` attributes movements to the default warehouse (`warehouses.id = 1`). A failure inside
+`sql.tx()` (negative stock, `Conflict` on a stale version) cancels the movement and the stock update.
 
-## Lancer `ci`
+## Running `ci`
 
-Le workflow `.github/workflows/clot.yml` exécute, depuis `examples/ci` :
+The workflow `.github/workflows/clot.yml` runs, from `examples/ci`:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood run ci.main -- generate init --dir /tmp/clot-migrations --gen /tmp/clot-migrations/migrations.gen.blood
-diff -u migrations/0001_init.sql /tmp/clot-migrations/0001_init.sql   # zéro dérive
+diff -u migrations/0001_init.sql /tmp/clot-migrations/0001_init.sql   # zero drift
 blood run ci.main -- verify
 blood run ci.main -- migrate --db ci.db
 blood run ci.main -- check --db ci.db
 ```
 
-`examples/ci` ne contient volontairement ni tests ni relations : il prouve que le CLI embarqué suffit
-à câbler `generate`, `verify`, `migrate` et `check` dans une CI, sans binaire `clot` autonome.
+`examples/ci` deliberately has neither tests nor relations: it proves the embedded CLI is enough
+to wire `generate`, `verify`, `migrate` and `check` into CI, without a standalone `clot` binary.

@@ -3,7 +3,7 @@ namespace clot.cli
 test "json_escape covers quotes, controls and UTF-8" {
     assert json_escape("a\"b\\c") == "a\\\"b\\\\c"
     assert json_escape("l1\nl2\tl3\r") == "l1\\nl2\\tl3\\r"
-    assert json_escape("é") == "é"
+    assert json_escape("→") == "→"
 }
 
 test "problem_kind_name returns the nine names" {

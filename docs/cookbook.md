@@ -96,9 +96,9 @@ blood run blog.main -- check --db app.db
 - `generate init` writes `migrations/0001_init.sql` (header `-- clot: generated`) and regenerates
   `migrations.gen.blood` (module `app.migrations_gen`).
 - `verify` prints `ok: migrations valides` (exit 0).
-- `migrate --db app.db` applies through the `schema_migrations` ledger and prints `migrations appliquées: N`.
+- `migrate --db app.db` applies through the `schema_migrations` ledger and prints `applied migrations: N`.
 - `check --db app.db` compares model, migration replay and live database; output
-  `ok: base, migrations et modèle sont synchronisés` (exit 0) or drift/problem (exit 1).
+  `ok: database, migrations and model are in sync` (exit 0) or drift/problem (exit 1).
 
 In CI, the same commands are replayed by `.github/workflows/clot.yml` (example `examples/ci`):
 `generate` in a temporary folder, `diff` of the generated SQL, then `verify`, `migrate --db ci.db`,

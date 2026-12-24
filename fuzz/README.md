@@ -83,16 +83,16 @@ $ python3 fuzz/differential.py --cases 500 --seed 1
 cas: 500 (seed 1) en 2.81s
 catalog_from_ddl(cible) != sqlite3: 0
 introspect_sqlite(vivant) != sqlite3: 0
-plans sans problem: 148 (appliqués), bloquants: 352, steps: 391
-échecs: 0
+plans without problem: 148 (applied), blocking: 352, steps: 391
+failures: 0
 ok
 
 $ python3 fuzz/differential.py --cases 2000 --seed 1
 cas: 2000 (seed 1) en 5.08s
 catalog_from_ddl(cible) != sqlite3: 0
 introspect_sqlite(vivant) != sqlite3: 0
-plans sans problem: 574 (appliqués), bloquants: 1426, steps: 1587
-échecs: 0
+plans without problem: 574 (applied), blocking: 1426, steps: 1587
+failures: 0
 ok
 ```
 

@@ -1,6 +1,6 @@
 # fixtures
 
-Scénarios de référence pour les goldens de migration (WP-0.3) :
-schéma modèle minimal (fichier Blood ou description), catalogue cible, `plan.json` attendu.
+Reference scenarios for migration goldens (WP-0.3):
+minimal model schema (Blood file or description), target catalog, expected `plan.json`.
 
-Chaque scénario documente : entrées, `steps` attendus (SQL exact), `problems` attendus.
+Each scenario documents: inputs, expected `steps` (exact SQL), expected `problems`.
