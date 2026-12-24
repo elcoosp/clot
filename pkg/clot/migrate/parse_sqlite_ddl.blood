@@ -708,10 +708,34 @@ priv fn ddl_finish_table(dt: DdlTable) -> TableCat {
         }
     }
 
+    let pk_integer: bool = if dt.without_rowid && dt.pk_cols.len() == 1u64 {
+        let hit: bool = false
+        for k in 0u64..dt.columns.len() {
+            if std.text.eq_ignore_ascii_case(dt.columns[k].name, dt.pk_cols[0u64])
+                && dt.columns[k].sql_type == "INTEGER" {
+                hit = true
+            }
+        }
+        hit
+    } else {
+        false
+    }
+
+    let ev_order: Vec<u64> = Vec.with_capacity<u64>(dt.events.len())
+    for ei in 0u64..dt.events.len() {
+        if pk_integer && dt.events[ei].is_pk { continue }
+        ev_order.push(ei)
+    }
+    if pk_integer {
+        for ei in 0u64..dt.events.len() {
+            if dt.events[ei].is_pk { ev_order.push(ei) }
+        }
+    }
+
     let built: Vec<DdlIndex> = Vec.with_capacity<DdlIndex>(dt.events.len())
     let seq: u64 = 0u64
-    for ei in 0u64..dt.events.len() {
-        let e: DdlUniq = dt.events[ei].clone()
+    for oi in 0u64..ev_order.len() {
+        let e: DdlUniq = dt.events[ev_order[oi]].clone()
         if e.is_pk && rowid_alias { continue }
         let found: Option<u64> = Option<u64>.None
         for k in 0u64..built.len() {
