@@ -1,52 +1,52 @@
 # Bench
 
-Bench Blood publiable et reproductible : CRUD/relations/migrations/observabilité avec baselines
-Blood équivalentes, warmup + N itérations, rapport min / p50 / p95 / max, et `bench/results.json`.
-Le rapport lisible avec les chiffres du dernier run est [`docs/benchmarks.md`](../docs/benchmarks.md).
+Publishable, reproducible Blood benchmark: CRUD/relations/migrations/observability with equivalent
+Blood baselines, warmup + N iterations, min / p50 / p95 / max report, and `bench/results.json`.
+The human-readable report with the latest run's numbers is [`docs/benchmarks.md`](../docs/benchmarks.md).
 
-## Lancer
+## Running
 
 ```sh
-./bench/run.sh              # release, 200 itérations (défaut)
-./bench/run.sh --quick      # release, 20 itérations (~1 s), pour CI / itérations rapides
-./bench/run.sh --dev        # variantes non optimisées, indicatif seulement
-CLOT_BENCH_ITERS=500 ./bench/run.sh   # N personnalisé
+./bench/run.sh              # release, 200 iterations (default)
+./bench/run.sh --quick      # release, 20 iterations (~1 s), for CI / fast iterations
+./bench/run.sh --dev        # unoptimized variants, indicative only
+CLOT_BENCH_ITERS=500 ./bench/run.sh   # custom N
 ```
 
-`run.sh` exporte `CLOT_BENCH_MODE`, `CLOT_BENCH_OS`, `CLOT_BENCH_ARCH` et `CLOT_BENCH_CPU`
-(`uname`, `sysctl machdep.cpu.brand_string`) puis lance `blood test bench --release --show-output`.
-Sans `run.sh`, `blood test bench --release --show-output` marche aussi mais les champs
-d'environnement valent `unknown`.
+`run.sh` exports `CLOT_BENCH_MODE`, `CLOT_BENCH_OS`, `CLOT_BENCH_ARCH`, and `CLOT_BENCH_CPU`
+(`uname`, `sysctl machdep.cpu.brand_string`) then runs `blood test bench --release --show-output`.
+Without `run.sh`, `blood test bench --release --show-output` also works, but the environment
+fields are `unknown`.
 
-Le test unique `bench/src/bench_tests.blood` (package `bench`, release) écrit
-`bench/results.json` et imprime le tableau. Le run release complet (200 itérations) dure ~5 s de
-test (compilation incluse ~15 s sur Mac mini M4) ; le bench n'est pas lancé par la CI principale
-(`blood test ... bench` reste dans le job, le mode `--quick` est recommandé pour un job bench dédié).
+The single test `bench/src/bench_tests.blood` (package `bench`, release) writes
+`bench/results.json` and prints the table. The full release run (200 iterations) takes ~5 s of
+test time (compilation included ~15 s on a Mac mini M4); the benchmark is not run by the main CI
+(`blood test ... bench` stays in the job; `--quick` mode is recommended for a dedicated bench job).
 
-## Scénarios et baselines
+## Scenarios and baselines
 
-Chaque scénario a sa propre base `sql.sqlite.Memory` fraîche, un warmup de 5 itérations (non
-enregistrées), des ids/emails uniques (aucun reset), et chronomètre une opération par échantillon
-avec `std.sys.Clock.now()` (ns monotone). p95 = rang le plus proche (`ceil(0.95 * n)`).
+Each scenario has its own fresh `sql.sqlite.Memory` database, a 5-iteration warmup (not
+recorded), unique ids/emails (no reset), and times one operation per sample
+with `std.sys.Clock.now()` (monotonic ns). p95 = nearest rank (`ceil(0.95 * n)`).
 
-| Scénario | Mesure clot | Baseline Blood |
+| Scenario | clot measurement | Blood baseline |
 | --- | --- | --- |
 | `crud.create` | `T.create(.{ ... })` | `spatter.insert(T.table()).values(.{ ... }).returning_one()` |
-| `crud.find` | `T.find(id)` | `spatter.select(T.table()).filter(pk.eq(id)).opt()` ; `baseline_1` = `sql.query_opt` (SELECT brut) |
+| `crud.find` | `T.find(id)` | `spatter.select(T.table()).filter(pk.eq(id)).opt()`; `baseline_1` = `sql.query_opt` (raw SELECT) |
 | `crud.patch` | `T.patch(id, .{ name: .Set(...) })` | `spatter.update(T.table()).set(...).filter(pk.eq(id)).returning_one()` |
-| `crud.page25` | `T.page(.None, 25)` (1000 lignes seedées) | `spatter.select(...).order(pk.asc()).limit(26).all()` |
+| `crud.page25` | `T.page(.None, 25)` (1000 seeded rows) | `spatter.select(...).order(pk.asc()).limit(26).all()` |
 | `crud.create_many500` | `T.create_many(500 rows)` | `spatter.insert(...).values_many(...).returning_rows()` |
-| `relations.load1000` | `R.load(1000 parents)` (`has_many`, 2 posts/parent) | N+1 : 1 SELECT par parent (1000 requêtes) |
-| `migrate.catalog_direct_3` / `_100` | `model_catalog_direct` + `canonical` + `hash` | replay SQLite `model_catalog` + `canonical` + `hash` |
-| `migrate.diff_100` | `diff(tables, cat, cat, [])` (plan vide) | — (pas de baseline équivalente) |
-| `migrate.canonical_hash_100` | `canonical(cat)` + `hash(cat)` | `canonical(cat)` seul |
-| `observe.find_logqueries` | `find` dans `clot.LogQueries` + sink silencieux | `find` sans la couche |
+| `relations.load1000` | `R.load(1000 parents)` (`has_many`, 2 posts/parent) | N+1: 1 SELECT per parent (1000 queries) |
+| `migrate.catalog_direct_3` / `_100` | `model_catalog_direct` + `canonical` + `hash` | SQLite replay of `model_catalog` + `canonical` + `hash` |
+| `migrate.diff_100` | `diff(tables, cat, cat, [])` (empty plan) | — (no equivalent baseline) |
+| `migrate.canonical_hash_100` | `canonical(cat)` + `hash(cat)` | `canonical(cat)` alone |
+| `observe.find_logqueries` | `find` within `clot.LogQueries` + silent sink | `find` without the layer |
 
-Itérations : `CLOT_BENCH_ITERS` (défaut 200) pour les scénarios légers ; 1/4 (min 10 et ≤ N) pour
-`crud.create_many500` et `relations.load1000` ; 10 itérations pour la baseline replay 100 tables
-(elle ouvre une base Memory par itération). Les plafonds de non-régression portent sur les p50.
+Iterations: `CLOT_BENCH_ITERS` (default 200) for lightweight scenarios; 1/4 (min 10 and ≤ N) for
+`crud.create_many500` and `relations.load1000`; 10 iterations for the 100-table replay baseline
+(it opens a Memory database per iteration). Non-regression caps apply to the p50s.
 
-## Format de `bench/results.json`
+## `bench/results.json` format
 
 ```json
 {
@@ -70,21 +70,21 @@ Itérations : `CLOT_BENCH_ITERS` (défaut 200) pour les scénarios légers ; 1/4
 }
 ```
 
-`baseline_<j>_ratio_p50_x100` est le ratio p50 scénario / p50 baseline en centièmes (102 = 1.02).
-Les noms de scénarios et les clés sont stables ; un scénario sans baseline n'a pas de clés
-`baseline_*`. `env.os/arch/cpu` viennent des variables injectées par `run.sh` (Blood 0.0.21
-n'expose pas `uname`) ; sans `run.sh` ils valent `unknown`.
+`baseline_<j>_ratio_p50_x100` is the scenario p50 / baseline p50 ratio in hundredths (102 = 1.02).
+Scenario names and keys are stable; a scenario without a baseline has no `baseline_*`
+keys. `env.os/arch/cpu` come from the variables injected by `run.sh` (Blood 0.0.21
+does not expose `uname`); without `run.sh` they are `unknown`.
 
-## Limites
+## Limitations
 
-Le bench mesure uniquement SQLite Memory mono-thread dans le binaire Blood release : il ne mesure
-ni la latence disque/WAL/fsync, ni le réseau/pool PostgreSQL, ni la concurrence, ni aucun autre
-langage/ORM. Voir [`docs/benchmarks.md`](../docs/benchmarks.md) pour les chiffres du dernier run,
-l'analyse honnête des écarts et les limites détaillées.
+The benchmark only measures single-threaded SQLite Memory in the Blood release binary: it measures
+neither disk/WAL/fsync latency, nor PostgreSQL network/pool, nor concurrency, nor any other
+language/ORM. See [`docs/benchmarks.md`](../docs/benchmarks.md) for the latest run's numbers,
+the honest analysis of the gaps, and detailed limitations.
 
-## Écart connu
+## Known gap
 
-`bench` est un package Blood séparé, membre de `workspace.blood` ; ses dépendances (`clot`,
-`spatter`, `sql`, `sql.sqlite`) sont verrouillées par `package.lock`. Si `blood test` dépasse son
-timeout de 30 s en dev (l'exécution non optimisée est beaucoup plus lente), utiliser `--quick` ou
-le mode release de `run.sh`.
+`bench` is a separate Blood package, a member of `workspace.blood`; its dependencies (`clot`,
+`spatter`, `sql`, `sql.sqlite`) are locked by `package.lock`. If `blood test` exceeds its
+30 s timeout in dev mode (the unoptimized run is much slower), use `--quick` or
+the release mode of `run.sh`.
