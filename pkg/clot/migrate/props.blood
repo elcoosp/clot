@@ -1,0 +1,73 @@
+/// Propriétés invariantes d'un `clot.Plan` (testables sans base).
+/// P1 : un plan avec problems n'émet aucun step destructif.
+/// P2 : aucun doublon de table dans les steps CREATE TABLE.
+/// P3 : chaque ADD COLUMN cible une table existante ou créée par le plan.
+/// P4 : diff(cat, cat) est vide.
+namespace clot.migrate
+
+/// Vrai si le step crée une table (`CREATE TABLE ...`).
+pub fn is_create_step(s: clot.Step) -> bool from {} {
+    std.text.ascii_upper_str(std.text.trim(s.sql.clone())).starts_with("CREATE TABLE")
+}
+
+/// Vrai si le step ajoute une colonne (`ALTER TABLE ... ADD COLUMN ...`).
+pub fn is_add_column_step(s: clot.Step) -> bool from {} {
+    let u: str = std.text.ascii_upper_str(std.text.trim(s.sql.clone()))
+    u.starts_with("ALTER TABLE") && u.contains("ADD COLUMN")
+}
+
+/// Vrai si le step renomme une colonne (`ALTER TABLE ... RENAME COLUMN ...`).
+pub fn is_rename_step(s: clot.Step) -> bool from {} {
+    let u: str = std.text.ascii_upper_str(std.text.trim(s.sql.clone()))
+    u.starts_with("ALTER TABLE") && u.contains("RENAME COLUMN")
+}
+
+/// P1 : `problems` vide ou aucun step destructif.
+pub fn p1_no_destructive_with_problems(p: clot.Plan) -> bool from {} {
+    if p.problems.len() == 0u64 { return true }
+    for i in 0u64..p.steps.len() {
+        if p.steps[i].destructive { return false }
+    }
+    true
+}
+
+/// P2 : aucun nom de table créé deux fois dans les steps CREATE TABLE.
+pub fn p2_no_duplicate_create(p: clot.Plan) -> bool from {} {
+    let seen: Vec<str> = []
+    for i in 0u64..p.steps.len() {
+        if !is_create_step(p.steps[i].clone()) { continue }
+        let name: str = p.steps[i].table.clone()
+        if seen.contains(name.clone()) { return false }
+        seen.push(name)
+    }
+    true
+}
+
+/// P3 : chaque ADD COLUMN référence une table connue (`existing`) ou créée par le plan.
+pub fn p3_add_column_tables_exist(p: clot.Plan, existing: [str]) -> bool from {} {
+    let known: Vec<str> = Vec.with_capacity<str>(existing.len() + p.steps.len())
+    for i in 0u64..existing.len() { known.push(existing[i].clone()) }
+    for i in 0u64..p.steps.len() {
+        if is_create_step(p.steps[i].clone()) { known.push(p.steps[i].table.clone()) }
+    }
+    for i in 0u64..p.steps.len() {
+        if !is_add_column_step(p.steps[i].clone()) { continue }
+        if !known.contains(p.steps[i].table.clone()) { return false }
+    }
+    true
+}
+
+/// P4 : un plan sans différence est entièrement vide.
+pub fn p4_empty(p: clot.Plan) -> bool from {} {
+    p.steps.len() == 0u64 && p.problems.len() == 0u64
+}
+
+/// Évalue P1..P3 sur un plan quelconque et renvoie les propriétés violées (vide = ok).
+/// P4 (`diff(cat, cat)` vide) s'évalue séparément avec `p4_empty`.
+pub fn check_plan(p: clot.Plan, existing: [str]) -> Vec<str> from {} {
+    let out: Vec<str> = []
+    if !p1_no_destructive_with_problems(p.clone()) { out.push("P1") }
+    if !p2_no_duplicate_create(p.clone()) { out.push("P2") }
+    if !p3_add_column_tables_exist(p.clone(), existing) { out.push("P3") }
+    out
+}

@@ -1,0 +1,337 @@
+namespace clot.migrate
+
+priv fn t_col(name: str, ty: str, not_null: bool, def: Option<str>, pk: bool, unique: bool) -> ColCat {
+    ColCat {
+        name: name.clone(),
+        sql_type: ty.clone(),
+        not_null: not_null,
+        default_expr: def.clone(),
+        pk: pk,
+        unique: unique,
+    }
+}
+
+priv fn t_tab(name: str, cols: Vec<ColCat>, fks: Vec<FkCat>, idxs: Vec<IdxCat>) -> TableCat {
+    TableCat { name: name.clone(), columns: cols.clone(), fks: fks.clone(), indexes: idxs.clone() }
+}
+
+priv fn t_cat(tables: Vec<TableCat>) -> Catalog {
+    Catalog { tables: tables.clone() }
+}
+
+priv fn t_basic(cols: Vec<ColCat>) -> TableCat {
+    t_tab("t", cols, [], [])
+}
+
+priv fn t_count_kind(p: clot.Plan, kind: clot.ProblemKind) -> u64 {
+    let n: u64 = 0u64
+    for i in 0u64..p.problems.len() {
+        if p.problems[i].kind == kind { n += 1u64 }
+    }
+    n
+}
+
+priv fn t_has_problem(p: clot.Plan, column: str, kind: clot.ProblemKind) -> bool {
+    for i in 0u64..p.problems.len() {
+        if p.problems[i].column == column && p.problems[i].kind == kind { return true }
+    }
+    false
+}
+
+test "diff: table du modèle absente -> CREATE TABLE non destructif" {
+    let model = t_cat([t_basic([t_col("id", "INTEGER", false, Option<str>.None, true, false),
+                                t_col("name", "TEXT", true, Option<str>.None, false, false)])])
+    let ddl = "CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+    let p = diff([clot.Table { name: "t", create_sql: ddl.clone() }], model, t_cat([]), [])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 1u64
+    assert p.steps[0u64].sql == ddl
+    assert !p.steps[0u64].destructive
+    assert p.steps[0u64].table == "t"
+    assert p1_no_destructive_with_problems(p)
+}
+
+test "diff: table du modèle absente sans DDL -> Problem NeedsRewrite" {
+    let model = t_cat([t_tab("t", [t_col("id", "INTEGER", false, Option<str>.None, true, false)], [], [])])
+    let p = diff([], model, t_cat([]), [])
+    assert p.steps.len() == 0u64
+    assert p.problems.len() == 1u64
+    assert p.problems[0u64].kind == clot.ProblemKind.NeedsRewrite
+    assert p.problems[0u64].table == "t"
+}
+
+test "diff: colonne nullable ou avec défaut ajoutée -> ADD COLUMN" {
+    let model = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", true, Option<str>.None, false, false),
+        t_col("email", "TEXT", false, Option<str>.None, false, false),
+        t_col("age", "INTEGER", false, Option.Some("0"), false, false),
+        t_col("code", "TEXT", true, Option.Some("'x'"), false, false),
+    ])])
+    let target = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", true, Option<str>.None, false, false),
+    ])])
+    let p = diff([], model, target, [])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 3u64
+    assert p.steps[0u64].sql == "ALTER TABLE \"t\" ADD COLUMN \"email\" TEXT"
+    assert !p.steps[0u64].destructive
+    assert p.steps[1u64].sql == "ALTER TABLE \"t\" ADD COLUMN \"age\" INTEGER DEFAULT 0"
+    assert p.steps[2u64].sql == "ALTER TABLE \"t\" ADD COLUMN \"code\" TEXT NOT NULL DEFAULT 'x'"
+}
+
+test "diff: colonne NOT NULL sans défaut ajoutée -> Problem NeedsRewrite" {
+    let model = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", true, Option<str>.None, false, false),
+        t_col("code", "TEXT", true, Option<str>.None, false, false),
+    ])])
+    let target = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", true, Option<str>.None, false, false),
+    ])])
+    let p = diff([], model, target, [])
+    assert p.steps.len() == 0u64
+    assert p.problems.len() == 1u64
+    assert t_has_problem(p, "code", clot.ProblemKind.NeedsRewrite)
+}
+
+test "diff: colonne absente du modèle -> Problem MissingInDb, jamais de DROP" {
+    let model = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", true, Option<str>.None, false, false),
+    ])])
+    let target = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", true, Option<str>.None, false, false),
+        t_col("legacy", "TEXT", false, Option<str>.None, false, false),
+    ])])
+    let p = diff([], model, target, [])
+    assert p.steps.len() == 0u64
+    assert p.problems.len() == 1u64
+    assert t_has_problem(p, "legacy", clot.ProblemKind.MissingInDb)
+    for i in 0u64..p.steps.len() {
+        let u = std.text.ascii_upper_str(p.steps[i].sql.clone())
+        assert !u.contains("DROP")
+    }
+}
+
+test "diff: type, nullabilité, défaut, unique, pk, fk différents -> Problems" {
+    let fk = FkCat { from: "org_id", to_table: "orgs", to_col: "id", on_delete: "CASCADE", on_update: "NO ACTION" }
+    let model = t_cat([t_tab("t", [
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("a", "TEXT", false, Option<str>.None, false, false),
+        t_col("b", "TEXT", false, Option<str>.None, false, false),
+        t_col("c", "INTEGER", false, Option.Some("1"), false, false),
+        t_col("d", "TEXT", false, Option<str>.None, false, true),
+        t_col("org_id", "INTEGER", false, Option<str>.None, false, false),
+    ], [fk], [])])
+    let target = t_cat([t_tab("t", [
+        t_col("id", "INTEGER", false, Option<str>.None, false, false),
+        t_col("a", "INTEGER", false, Option<str>.None, false, false),
+        t_col("b", "TEXT", true, Option<str>.None, false, false),
+        t_col("c", "INTEGER", false, Option.Some("2"), false, false),
+        t_col("d", "TEXT", false, Option<str>.None, false, false),
+        t_col("org_id", "INTEGER", false, Option<str>.None, false, false),
+    ], [], [])])
+    let p = diff([], model, target, [])
+    assert p.steps.len() == 0u64
+    assert p.problems.len() == 6u64
+    assert t_count_kind(p.clone(), clot.ProblemKind.TypeChanged) == 1u64
+    assert t_count_kind(p.clone(), clot.ProblemKind.NullabilityChanged) == 1u64
+    assert t_count_kind(p.clone(), clot.ProblemKind.DefaultChanged) == 1u64
+    assert t_count_kind(p.clone(), clot.ProblemKind.UniqueChanged) == 1u64
+    assert t_count_kind(p.clone(), clot.ProblemKind.PrimaryKeyChanged) == 1u64
+    assert t_count_kind(p, clot.ProblemKind.ForeignKeyChanged) == 1u64
+}
+
+test "diff: index manquant -> CREATE [UNIQUE] INDEX ; index présent -> rien" {
+    let cols: Vec<ColCat> = [
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", false, Option<str>.None, false, false),
+        t_col("email", "TEXT", false, Option<str>.None, false, false),
+    ]
+    let idx_name = IdxCat { name: "idx_t_name", unique: false, columns: ["name"] }
+    let idx_email = IdxCat { name: "", unique: true, columns: ["email"] }
+    let model = t_cat([t_tab("t", cols.clone(), [], [idx_name.clone(), idx_email.clone()])])
+    let target = t_cat([t_tab("t", cols.clone(), [], [])])
+    let p = diff([], model.clone(), target.clone(), [])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 2u64
+    assert p.steps[0u64].sql == "CREATE INDEX \"idx_t_name\" ON \"t\" (\"name\")"
+    assert p.steps[1u64].sql == "CREATE UNIQUE INDEX \"idx_t_email\" ON \"t\" (\"email\")"
+    assert !p.steps[0u64].destructive
+
+    let same = t_cat([t_tab("t", cols, [], [idx_email, idx_name])])
+    let p2 = diff([], model, same, [])
+    assert p2.steps.len() == 0u64
+    assert p2.problems.len() == 0u64
+}
+
+test "diff: rename -> Step destructif sans Problem" {
+    let model = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("full_name", "TEXT", false, Option<str>.None, false, false),
+    ])])
+    let target = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", false, Option<str>.None, false, false),
+    ])])
+    let r = Rename { table: "t", from: "name", to: "full_name" }
+    let p = diff([], model, target, [r])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 1u64
+    assert p.steps[0u64].sql == "ALTER TABLE \"t\" RENAME COLUMN \"name\" TO \"full_name\""
+    assert p.steps[0u64].destructive
+    assert p.steps[0u64].table == "t"
+    assert p1_no_destructive_with_problems(p)
+}
+
+test "diff: sans rename, le couple disparu/apparu reste deux Problems" {
+    let model = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("full_name", "TEXT", true, Option<str>.None, false, false),
+    ])])
+    let target = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", false, Option<str>.None, false, false),
+    ])])
+    let p = diff([], model, target, [])
+    assert p.problems.len() == 2u64
+    assert t_has_problem(p.clone(), "name", clot.ProblemKind.MissingInDb)
+    assert t_has_problem(p, "full_name", clot.ProblemKind.NeedsRewrite)
+}
+
+test "diff: rename destructif retenu dès qu'un Problem existe" {
+    let model = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("full_name", "TEXT", false, Option<str>.None, false, false),
+        t_col("code", "TEXT", true, Option<str>.None, false, false),
+    ])])
+    let target = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", false, Option<str>.None, false, false),
+        t_col("legacy", "TEXT", false, Option<str>.None, false, false),
+    ])])
+    let r = Rename { table: "t", from: "name", to: "full_name" }
+    let p = diff([], model, target, [r])
+    assert p.problems.len() == 2u64
+    assert p.steps.len() == 0u64
+    assert p1_no_destructive_with_problems(p)
+}
+
+test "diff: parents avant enfants dans l'ordre des CREATE TABLE" {
+    let fk = FkCat { from: "org_id", to_table: "orgs", to_col: "id", on_delete: "NO ACTION", on_update: "NO ACTION" }
+    let users = t_tab("users", [
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("org_id", "INTEGER", false, Option<str>.None, false, false),
+    ], [fk], [])
+    let orgs = t_tab("orgs", [
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", true, Option<str>.None, false, false),
+    ], [], [])
+    let model = t_cat([users.clone(), orgs.clone()])
+    let tables = [
+        clot.Table { name: "users", create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, org_id INTEGER)" },
+        clot.Table { name: "orgs", create_sql: "CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL)" },
+    ]
+    let p = diff(tables, model, t_cat([]), [])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 2u64
+    assert p.steps[0u64].table == "orgs"
+    assert p.steps[1u64].table == "users"
+    assert p2_no_duplicate_create(p)
+}
+
+test "diff: colonnes avant index ; table existante" {
+    let model = t_cat([t_tab("t", [
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", false, Option<str>.None, false, false),
+        t_col("extra", "TEXT", false, Option<str>.None, false, false),
+    ], [], [IdxCat { name: "idx_t_name", unique: false, columns: ["name"] }])])
+    let target = t_cat([t_tab("t", [
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", false, Option<str>.None, false, false),
+    ], [], [])])
+    let p = diff([], model, target, [])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 2u64
+    assert is_add_column_step(p.steps[0u64].clone())
+    assert p.steps[0u64].sql == "ALTER TABLE \"t\" ADD COLUMN \"extra\" TEXT"
+    assert p.steps[1u64].sql == "CREATE INDEX \"idx_t_name\" ON \"t\" (\"name\")"
+    assert p3_add_column_tables_exist(p.clone(), ["t"])
+    assert check_plan(p, ["t"]).len() == 0u64
+}
+
+test "diff: catalogues identiques -> plan vide" {
+    let fk = FkCat { from: "org_id", to_table: "orgs", to_col: "id", on_delete: "CASCADE", on_update: "NO ACTION" }
+    let cat = t_cat([
+        t_tab("orgs", [t_col("id", "INTEGER", false, Option<str>.None, true, false)], [], []),
+        t_tab("users", [
+            t_col("id", "INTEGER", false, Option<str>.None, true, false),
+            t_col("email", "TEXT", true, Option<str>.None, false, true),
+            t_col("org_id", "INTEGER", false, Option<str>.None, false, false),
+        ], [fk], [IdxCat { name: "sqlite_autoindex_users_1", unique: true, columns: ["email"] }]),
+    ])
+    let p = diff([], cat.clone(), cat, [])
+    assert p.steps.len() == 0u64
+    assert p.problems.len() == 0u64
+    assert p4_empty(p)
+}
+
+test "plan: base scratch vierge -> CREATE TABLE ; dialecte incompatible -> sql.Error.Usage" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let tables = [clot.Table {
+            name: "items",
+            create_sql: "CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+        }]
+        let p = plan(tables, sql.Dialect.Sqlite)?
+        assert p.problems.len() == 0u64
+        assert p.steps.len() == 1u64
+        assert p.steps[0u64].table == "items"
+        assert p.steps[0u64].sql == "CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+    }
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let got_usage: bool = try {
+            let _ = plan([], sql.Dialect.Postgres)?
+            false
+        } catch {
+            sql.Error.Usage => true
+            _ => ?
+        }
+        assert got_usage
+    }
+}
+
+test "diff: modèle issu de model_catalog contre cible vide via SQLite mémoire" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let tables = [
+            clot.Table { name: "orgs", create_sql: "CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL)" },
+            clot.Table { name: "users", create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES orgs(id), email TEXT NOT NULL UNIQUE)" },
+        ]
+        let target = live_catalog()?
+        let model = model_catalog(tables.clone())?
+        let p = diff(tables.clone(), model, target, [])
+        assert p.problems.len() == 0u64
+        assert p.steps.len() == 2u64
+        assert p.steps[0u64].table == "orgs"
+        assert p.steps[1u64].table == "users"
+    }
+}
+
+test "diff: propriétés P1..P4 sur un scénario mixte" {
+    let model = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "TEXT", false, Option<str>.None, false, false),
+        t_col("added", "TEXT", false, Option<str>.None, false, false),
+    ])])
+    let target = t_cat([t_basic([
+        t_col("id", "INTEGER", false, Option<str>.None, true, false),
+        t_col("name", "INTEGER", false, Option<str>.None, false, false),
+    ])])
+    let p = diff([], model, target, [])
+    assert p.problems.len() == 1u64
+    assert check_plan(p.clone(), ["t"]).len() == 0u64
+    assert p1_no_destructive_with_problems(p)
+}

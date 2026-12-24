@@ -1,0 +1,129 @@
+namespace clot.migrate
+
+priv fn p_step(sql: str, destructive: bool, table: str) -> clot.Step {
+    clot.Step { sql: sql.clone(), destructive: destructive, table: table.clone() }
+}
+
+priv fn p_plan(steps: Vec<clot.Step>, problems: Vec<clot.Problem>) -> clot.Plan {
+    clot.Plan { steps: steps.clone(), problems: problems.clone(), notes: [] }
+}
+
+priv fn p_prob(table: str, column: str) -> clot.Problem {
+    clot.Problem {
+        table: table.clone(),
+        column: column.clone(),
+        kind: clot.ProblemKind.NeedsRewrite,
+        message: "test",
+    }
+}
+
+priv fn p_col(name: str, ty: str, not_null: bool, def: Option<str>, pk: bool) -> ColCat {
+    ColCat {
+        name: name.clone(),
+        sql_type: ty.clone(),
+        not_null: not_null,
+        default_expr: def.clone(),
+        pk: pk,
+        unique: false,
+    }
+}
+
+priv fn p_cat(n_tables: u64, seed: u64) -> Catalog {
+    let state: u64 = seed
+    let tables: Vec<TableCat> = []
+    for ti in 0u64..n_tables {
+        state = (state * 1103515245u64 + 12345u64) % 2147483648u64
+        let n_cols: u64 = 1u64 + (state % 4u64)
+        let cols: Vec<ColCat> = []
+        for ci in 0u64..n_cols {
+            state = (state * 1103515245u64 + 12345u64) % 2147483648u64
+            let n: str = "c${ci}"
+            let is_text: bool = (state % 2u64) == 0u64
+            let ty: str = if is_text { "TEXT" } else { "INTEGER" }
+            state = (state * 1103515245u64 + 12345u64) % 2147483648u64
+            let nn: bool = (state % 3u64) == 0u64
+            state = (state * 1103515245u64 + 12345u64) % 2147483648u64
+            let def: Option<str> = if (state % 4u64) == 0u64 { Option.Some("0") } else { Option<str>.None }
+            cols.push(p_col(n, ty, nn, def, ci == 0u64))
+        }
+        tables.push(TableCat { name: "t${ti}", columns: cols, fks: [], indexes: [] })
+    }
+    Catalog { tables: tables }
+}
+
+test "props: P1 un Problem interdit tout step destructif" {
+    let bad = p_plan([p_step("ALTER TABLE \"t\" RENAME COLUMN \"a\" TO \"b\"", true, "t")], [p_prob("t", "a")])
+    assert !p1_no_destructive_with_problems(bad.clone())
+    let ok_problem_no_step = p_plan([], [p_prob("t", "a")])
+    assert p1_no_destructive_with_problems(ok_problem_no_step)
+    let ok_destructive_no_problem = p_plan([p_step("ALTER TABLE \"t\" RENAME COLUMN \"a\" TO \"b\"", true, "t")], [])
+    assert p1_no_destructive_with_problems(ok_destructive_no_problem)
+    let ok_nondestructive_with_problem = p_plan([p_step("ALTER TABLE \"t\" ADD COLUMN \"x\" TEXT", false, "t")], [p_prob("t", "x")])
+    assert p1_no_destructive_with_problems(ok_nondestructive_with_problem)
+}
+
+test "props: P2 pas de doublon de CREATE TABLE" {
+    let dup = p_plan([
+        p_step("CREATE TABLE a(id INTEGER)", false, "a"),
+        p_step("CREATE TABLE b(id INTEGER)", false, "b"),
+        p_step("CREATE TABLE a(id INTEGER)", false, "a"),
+    ], [])
+    assert !p2_no_duplicate_create(dup)
+    let distinct = p_plan([
+        p_step("CREATE TABLE a(id INTEGER)", false, "a"),
+        p_step("ALTER TABLE a ADD COLUMN x TEXT", false, "a"),
+        p_step("CREATE TABLE b(id INTEGER)", false, "b"),
+    ], [])
+    assert p2_no_duplicate_create(distinct)
+}
+
+test "props: P3 tout ADD COLUMN cible une table existante ou créée" {
+    let p = p_plan([
+        p_step("CREATE TABLE a(id INTEGER)", false, "a"),
+        p_step("ALTER TABLE a ADD COLUMN x TEXT", false, "a"),
+        p_step("ALTER TABLE t ADD COLUMN y TEXT", false, "t"),
+    ], [])
+    assert p3_add_column_tables_exist(p.clone(), ["t"])
+    assert !p3_add_column_tables_exist(p, ["other"])
+    let orphan = p_plan([p_step("ALTER TABLE ghost ADD COLUMN x TEXT", false, "ghost")], [])
+    assert !p3_add_column_tables_exist(orphan, ["t"])
+    assert p3_add_column_tables_exist(orphan, ["ghost"])
+}
+
+test "props: P4 et check_plan" {
+    assert p4_empty(p_plan([], []))
+    let non_empty = p_plan([p_step("CREATE TABLE a(id INTEGER)", false, "a")], [])
+    assert !p4_empty(non_empty.clone())
+    assert check_plan(non_empty.clone(), []).len() == 0u64
+    let clean = p_plan([p_step("ALTER TABLE t ADD COLUMN x TEXT", false, "t")], [p_prob("t", "y")])
+    assert check_plan(clean, ["t"]).len() == 0u64
+}
+
+test "props: diff(cat, cat) est vide sur catalogues pseudo-aléatoires" {
+    let seed: u64 = 7u64
+    let empty: Vec<str> = []
+    for i in 0u64..200u64 {
+        seed = (seed * 1103515245u64 + 12345u64) % 2147483648u64
+        let n: u64 = seed % 5u64
+        let cat: Catalog = p_cat(n, seed + i)
+        let p: clot.Plan = diff([], cat.clone(), cat, [])
+        assert p4_empty(p.clone())
+        assert p1_no_destructive_with_problems(p.clone())
+        assert p2_no_duplicate_create(p.clone())
+        assert p3_add_column_tables_exist(p.clone(), empty)
+    }
+}
+
+test "props: diff avec Problems n'émet aucun step destructif (pseudo-aléatoire)" {
+    let seed: u64 = 42u64
+    for i in 0u64..200u64 {
+        seed = (seed * 1103515245u64 + 12345u64) % 2147483648u64
+        let n: u64 = 1u64 + (seed % 4u64)
+        let model: Catalog = p_cat(n, seed)
+        let target: Catalog = p_cat(n, seed + i + 1u64)
+        let r = Rename { table: "t0", from: "c0", to: "c1" }
+        let p: clot.Plan = diff([], model, target, [r])
+        assert p1_no_destructive_with_problems(p.clone())
+        assert p2_no_duplicate_create(p.clone())
+    }
+}
