@@ -73,6 +73,14 @@ pub struct RelUserPosts {
 
 @derive(clot.Relations)
 @clot.Relations(parent: "RelUser")
+pub struct RelUserOnePost {
+    @clot.Relations(kind: "has_one", fk: "author_id", order: "views")
+    pub top: Option<RelPost>,
+    pub _parent: Option<RelUser> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "RelUser")
 pub struct RelUserTopPosts {
     @clot.Relations(kind: "has_many", fk: "author_id", order: "views", limit: 2)
     pub posts: Vec<RelPost>,
@@ -188,9 +196,69 @@ test "derive(clot.Relations): has_one takes the first in order" {
         let other = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
         let _ = spatter.insert(RelProfile.table()).values(.{ user_id: u.id, bio: "first" }).returning_one()?
         let _ = spatter.insert(RelProfile.table()).values(.{ user_id: u.id, bio: "second" }).returning_one()?
-        let loaded = RelUserRels.load([u.clone(), other.clone()])?
+        let loaded = provide { sql.QueryBudget(2u64) } {
+            RelUserRels.load([u.clone(), other.clone()])?
+        }
         assert loaded[0].rels.profile is .Some { value: p } && p.bio == "first"
         assert loaded[1].rels.profile is .None
+    }
+}
+
+test "derive(clot.Relations): has_one SQL window limit picks first per parent by order then pk" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let u1 = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
+        let u2 = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
+        let u3 = spatter.insert(RelUser.table()).values(.{ name: "Cid" }).returning_one()?
+        let u4 = spatter.insert(RelUser.table()).values(.{ name: "Dan" }).returning_one()?
+        let _ = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "a", views: 30 }).returning_one()?
+        let _ = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "b", views: 10 }).returning_one()?
+        let _ = spatter.insert(RelPost.table()).values(.{ author_id: u1.id, org_id: .None, title: "c", views: 20 }).returning_one()?
+        let _ = spatter.insert(RelPost.table()).values(.{ author_id: u2.id, org_id: .None, title: "d", views: 10 }).returning_one()?
+        let _ = spatter.insert(RelPost.table()).values(.{ author_id: u2.id, org_id: .None, title: "e", views: 10 }).returning_one()?
+        let _ = spatter.insert(RelPost.table()).values(.{ author_id: u3.id, org_id: .None, title: "f", views: 5 }).returning_one()?
+        let loaded = provide { sql.QueryBudget(1u64) } {
+            RelUserOnePost.load([u1.clone(), u2.clone(), u3.clone(), u4.clone()])?
+        }
+        assert loaded[0].rels.top is .Some { value: p } && p.title == "b"
+        assert loaded[1].rels.top is .Some { value: p } && p.title == "d"
+        assert loaded[2].rels.top is .Some { value: p } && p.title == "f"
+        assert loaded[3].rels.top is .None
+    }
+}
+
+test "derive(clot.Relations): has_one SQL window limit stays 1 query per 500-parent chunk" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let news: Vec<RelUser.ClotNew> = Vec.with_capacity(501u64)
+        for _ in 0..501u64 {
+            news.push(.{ name: "u" })
+        }
+        let parents = RelUser.create_many(news)?
+        for v in [30i64, 10i64, 20i64] {
+            let _ = spatter.insert(RelPost.table()).values(.{ author_id: parents[0].id, org_id: .None, title: "a", views: v }).returning_one()?
+        }
+        for v in [40i64, 15i64] {
+            let _ = spatter.insert(RelPost.table()).values(.{ author_id: parents[500].id, org_id: .None, title: "b", views: v }).returning_one()?
+        }
+        let loaded = provide { sql.QueryBudget(2u64) } {
+            RelUserOnePost.load(parents.view_of())?
+        }
+        assert loaded.len() == 501u64
+        assert loaded[0].rels.top is .Some { value: p } && p.views == 10i64
+        assert loaded[1].rels.top is .None
+        assert loaded[500].rels.top is .Some { value: p } && p.views == 15i64
+    }
+}
+
+test "derive(clot.Relations): has_one SQL window limit with empty parents emits 0 queries" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        setup_rel_tables()?
+        let empty: Vec<RelUser> = Vec.new<RelUser>()
+        let loaded = provide { sql.QueryBudget(0u64) } {
+            RelUserOnePost.load(empty.view_of())?
+        }
+        assert loaded.len() == 0u64
     }
 }
 

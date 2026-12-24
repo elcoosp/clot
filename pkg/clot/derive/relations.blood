@@ -326,7 +326,8 @@ priv fn rel_build_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.me
             let rows_local: std.meta.Expr = std.meta.local(mut b, rows_name)
             let keys_local: std.meta.Expr = std.meta.local(mut b, keys_name)
             let j_local: std.meta.Expr = std.meta.local(mut b, j_name)
-            let rows_limit_lit: std.meta.Expr = std.meta.push_expr(mut b, .LitI64 { value: if sp.kind == "has_many" { sp.limit } else { 0i64 } })
+            let rows_limit: i64 = if sp.kind == "has_many" { sp.limit } else if sp.kind == "has_one" { 1i64 } else { 0i64 }
+            let rows_limit_lit: std.meta.Expr = std.meta.push_expr(mut b, .LitI64 { value: rows_limit })
             let rows_call: std.meta.Expr = quote { $(u.children)::<$(dialect_ty), $(m_ty), $(sp.target_ty)>($p0, $fk_lit, $order_lit, $rows_limit_lit)? }
             let rows_len1: std.meta.Expr = quote { $(u.vec_len)::<$(sp.target_ty)>($rows_local) }
             let rows_len2: std.meta.Expr = quote { $(u.vec_len)::<$(sp.target_ty)>($rows_local) }

@@ -69,6 +69,14 @@ pub struct GsRelUserPosts {
 }
 
 @derive(clot.Relations)
+@clot.Relations(parent: "GsRelUser")
+pub struct GsRelUserProfile {
+    @clot.Relations(kind: "has_one", fk: "user_id")
+    pub profile: Option<GsRelProfile>,
+    pub _parent: Option<GsRelUser> = .None,
+}
+
+@derive(clot.Relations)
 @clot.Relations(parent: "GsRelPost")
 pub struct GsRelPostOrg {
     @clot.Relations(kind: "belongs_to", fk: "org_id")
@@ -147,6 +155,16 @@ test "golden SQL relations: ordered has_many with window limit (views, id), boun
         sql.RecorderCtrl.push_rows(grl_empty())
         let _ = GsRelUserPosts.load([u1, u2])?
         assert grl_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_rel_posts\".\"id\", \"gs_rel_posts\".\"author_id\", \"gs_rel_posts\".\"org_id\", \"gs_rel_posts\".\"title\", \"gs_rel_posts\".\"views\" FROM (SELECT \"gs_rel_posts\".\"id\", \"gs_rel_posts\".\"author_id\", \"gs_rel_posts\".\"org_id\", \"gs_rel_posts\".\"title\", \"gs_rel_posts\".\"views\", ROW_NUMBER() OVER (PARTITION BY \"gs_rel_posts\".\"author_id\" ORDER BY \"gs_rel_posts\".\"views\" ASC, \"gs_rel_posts\".\"id\" ASC) AS \"__clot_rn\" FROM \"gs_rel_posts\" WHERE \"gs_rel_posts\".\"author_id\" IN (?, ?)) AS \"gs_rel_posts\" WHERE \"__clot_rn\" <= ? ORDER BY \"gs_rel_posts\".\"views\" ASC, \"gs_rel_posts\".\"id\" ASC  ||  int:1, int:2, int:2  <<3>>\n"
+    }
+}
+
+test "golden SQL relations: has_one window limit 1 (default pk order), bound IN + limit" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        let u1 = GsRelUser { id: 1i64, name: "Ada" }
+        let u2 = GsRelUser { id: 2i64, name: "Bob" }
+        sql.RecorderCtrl.push_rows(grl_empty())
+        let _ = GsRelUserProfile.load([u1, u2])?
+        assert grl_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_rel_profiles\".\"id\", \"gs_rel_profiles\".\"user_id\", \"gs_rel_profiles\".\"bio\" FROM (SELECT \"gs_rel_profiles\".\"id\", \"gs_rel_profiles\".\"user_id\", \"gs_rel_profiles\".\"bio\", ROW_NUMBER() OVER (PARTITION BY \"gs_rel_profiles\".\"user_id\" ORDER BY \"gs_rel_profiles\".\"id\" ASC, \"gs_rel_profiles\".\"id\" ASC) AS \"__clot_rn\" FROM \"gs_rel_profiles\" WHERE \"gs_rel_profiles\".\"user_id\" IN (?, ?)) AS \"gs_rel_profiles\" WHERE \"__clot_rn\" <= ? ORDER BY \"gs_rel_profiles\".\"id\" ASC, \"gs_rel_profiles\".\"id\" ASC  ||  int:1, int:2, int:1  <<3>>\n"
     }
 }
 
