@@ -62,6 +62,16 @@ test "derive(clot.Entity): page keyset sur la PK" {
     }
 }
 
+test "derive(clot.Entity): page avec limit 0 renvoie une page vide" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpUser.create_table_sql(), [])?
+        let _ = spatter.insert(WpUser.table()).values(.{ email: "u@x.dev", name: "n" }).exec()?
+        let p = WpUser.page(.None, 0u64)?
+        assert p.items.len() == 0u64
+        assert p.next_after is .None
+    }
+}
+
 test "derive(clot.Entity): soft_delete, alive(), restore" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpNote.create_table_sql(), [])?

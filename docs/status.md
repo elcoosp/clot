@@ -1,15 +1,17 @@
-# État clot — v0.1.0 (pré-alpha, 2026-12-24)
+# État clot — v0.2.0 (pré-alpha, 2026-12-24)
 
 Base : `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` et les rapports de WP.
 Vérifié le 2026-12-24 : `blood check` ok ; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`
-→ 124 tests passés, 0 échec.
+→ 146 tests passés, 0 échec (+2 `examples/inventory`, hors CI → 148 au total).
+
+Audit « production ready » (12 axes, statut + preuves) : [`docs/production-readiness.md`](production-readiness.md).
 
 Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes 0/1/2, `--rename`,
 `--allow-destructive`, `introspect`) · 12 recettes vérifiées [`docs/cookbook.md`](cookbook.md).
 
 | Composant | État | Tests | Limites / écarts |
 | --- | --- | --- | --- |
-| `@derive(clot.Entity)` — CRUD, timestamps, version CAS, upsert, pagination, `_in(tx)` | Livré (WP-1.1, WP-1.1b) | `entity_tests`, `entity_save_tests`, `entity_version_tests`, `entity_upsert_tests`, `entity_tx_tests` | `alive`/`soft_delete`/`restore` toujours émis, même sans `soft_delete: true` (WP-1.1c) ; helpers ciblent SQLite ; pas de `find_by_<champ>` ; payloads `T.ClotNew`/`T.ClotPatch` |
+| `@derive(clot.Entity)` — CRUD, timestamps, version CAS, upsert, pagination, `_in(tx)` | Livré (WP-1.1, WP-1.1b) | `entity_tests`, `entity_save_tests`, `entity_version_tests`, `entity_upsert_tests`, `entity_tx_tests` | `alive`/`soft_delete`/`restore` viennent de `@derive(clot.SoftDelete)` (WP-5.4) ; helpers ciblent SQLite ; pas de `find_by_<champ>` ; payloads `T.ClotNew`/`T.ClotPatch` |
 | `@derive(clot.Relations)` — `has_many`, `has_one`, `belongs_to`, `many_to_many`, chunk 500 | Livré (WP-3.1) | `relations_tests` + `P-loader` | Champ sentinelle `_parent` obligatoire ; cibles `belongs_to`/`many_to_many` doivent dériver `clot.Entity` |
 | `clot.test` — harnais SQLite mémoire, `QueryBudget` | Livré (WP-1.3) | `harness_tests` | SQLite mémoire uniquement |
 | `clot.migrate` SQLite — catalogue, hash, diff, plan, propriétés P1–P4 | Livré (WP-2.1/2.2, WP-7.1, WP-8.1) | `catalog_tests`, `parse_sqlite_ddl_tests` (équivalence parse DDL ↔ replay, 64 schémas), `diff_tests`, `props_tests`, `pbt_tests` (`P-diff`, `P-safety`, `P-create`, `P-catalog`) | Aucun `DROP`/`ALTER COLUMN`/reconstruction ; chaque cas non automatique est un `Problem` bloquant ; `model_catalog_direct` (parse DDL spatter, sans base) est le chemin par défaut de `diff.plan` et du CLI ; `model_catalog` (replay SQLite) reste la référence d'équivalence des tests |
@@ -20,7 +22,7 @@ Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes
 | Concurrence, transactions, retries (`docs/concurrency.md`) | Livré (WP-7.2) | `concurrency_tests` (8) : tx multi-op commit/rollback, `tx_retry_write` Busy puis succès/épuisement, CAS `Conflict { expected, actual }`, 500 `create_in` en une tx, pagination 200/25, `scope`/`fork` | SQLite mémoire ; `std.tasks.Tasks.Deterministic` (inline) car `pkg/clot` n'a pas `.Scheduler` dans `test_caps` : pas de `PoolTasks` ni de contention réelle de writers ; retries immédiats sans backoff |
 | Fuzz de convergence | Livré (WP-4.5b) | `convergence_tests` (24 seeds LCG ; ~46 s en dev) | Convergence interne `diff → apply → canonical`, pas différentiel `sqlite3` CLI ; 3 000 cas visés non atteints |
 | Bench | Livré (WP-4.5b, WP-7.1, WP-8.1) | `bench/src/bench_tests.blood` | Release : catalogue replay 100 tables ≈ 35–49 ms, catalogue direct (parse DDL, chemin par défaut) 100 tables ≈ 0,22 ms (WP-8.1 : 218 500 ns), `diff(cat, cat)` 100 tables ≈ 0,105 ms ; dev : catalogue direct 100 tables ≈ 1,47 ms, replay ≈ 1,28 s (variable) |
-| `examples/blog` | Livré (WP-4.3/4.4) | `examples/blog/src/blog_tests.blood` (7 tests) | Seul exemple livré (`inventory`, `ci` restent à faire) |
+| `examples/blog` | Livré (WP-4.3/4.4) | `examples/blog/src/blog_tests.blood` (7 tests) | `examples/inventory` (2 tests, hors CI) et `examples/ci` (workflow `clot.yml`, 0 test Blood) livrés en 0.2.0 |
 | Observabilité (`clot.LogQueries`, [`docs/observability.md`](observability.md)) | Livré (WP-8.3) | `observe_tests` (2) : `create`/`find` + DML/batch/transactions/savepoint, cible `clot.query`, aucune fuite hors couche | Pas de `clot.Observer` Noop/Metrics ; pas de timing dans `clot.query` (utiliser `sql.SlowLog`) ; détection de table simple (1 token) |
 
 ## Audit API publique (WP-7.3, 2026-12-24)
@@ -31,7 +33,9 @@ Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes
   `clot.migrate.is_rename_step`, `clot.internal.find_by`, `clot.REL_CHUNK` (privé).
 - `docs/contracts.md` réécrit : types publics exacts, correspondance des erreurs, API `clot.migrate` complète,
   section « Surface publique stable » ; `clot.migrate.apply` (cité à tort) remplacé par `sql.migrate`.
-- Hors périmètre : `docs/spec.md` cite encore les variantes d'erreur retirées (§4.4) et `clot.migrate.apply` (§4.5).
+- Vérifié (WP-9.2) : `docs/spec.md` ne cite plus les variantes d'erreur retirées ni `clot.migrate.apply` ;
+  il reste périmé sur §4.2 (noms `T.New`/`T.Patch`/`T.update`/`T.delete`/`find_by_`, MySQL) — voir
+  `docs/production-readiness.md` §11.
 
 ## Gates et CI
 
