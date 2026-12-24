@@ -65,6 +65,12 @@ R.load(parents: [M]) -> Vec<clot.With<M, R>>    needs { sql.Db } fails { sql.Err
 | `belongs_to` | 1 | par pk cible, depuis fk du parent |
 | `many_to_many` | 2 | via (`from`→`to`) puis cibles par pk |
 
+> **Révision 2026-12-24 (WP-3.1, contrainte toolchain 0.0.21)** : le deriver ne peut pas résoudre `parent: "User"`
+> en `Def` ; le struct de relations doit donc référencer le type parent dans un champ sentinelle ignoré, en plus
+> de l'attribut : `pub _parent: Option<User> = .None,`. Sans ce champ, le deriver refuse avec un message d'aide.
+> Les cibles de `belongs_to` et `many_to_many` doivent dériver `clot.Entity` (impl `clot.InternalPk`).
+> Chunking : 500 clés par requête ; `parents` vide ⇒ 0 requête.
+
 ## Types publics (pkg/clot/entity.blood — owner WP-1.1)
 
 ```blood
