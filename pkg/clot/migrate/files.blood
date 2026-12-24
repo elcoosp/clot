@@ -1,0 +1,215 @@
+/// Fichiers de migration `NNNN_name.sql` : lecture, nommage, détection destructif.
+namespace clot
+
+/// Une migration lue depuis `migrations/NNNN_name.sql`.
+/// `destructive` vaut vrai si le marqueur `-- clot: destructive` est présent en première ligne non vide.
+pub struct MigrationFile {
+    pub version: i64,
+    pub name: str,
+    pub up: str,
+    pub destructive: bool,
+}
+
+namespace clot.migrate
+
+/// Un fichier `.sql` mal nommé est signalé comme `clot.Error.Usage` ; les autres fichiers (hors `.sql`)
+/// et les sous-dossiers sont ignorés. Les versions en double sont refusées (`clot.Error.Usage`).
+/// Les trous de version sont permis.
+pub fn files(dir: str) -> Vec<clot.MigrationFile> needs { std.sys.Fs } fails { std.sys.IoError, clot.Error } {
+    let entries = std.sys.Fs.list(dir)?
+    let out: Vec<clot.MigrationFile> = []
+    let n = entries.len()
+    for i in 0..n {
+        let e = entries[i]
+        if !e.name.ends_with(".sql") { continue }
+        let is_file: bool = match e.kind {
+            .File => true
+            _ => false
+        }
+        if !is_file { continue }
+        let parsed = parse_file_name(e.name)?
+        let path = std.path.join(dir, e.name)
+        let content: str = std.sys.Fs.read_text(path) catch {
+            std.Malformed { .. } => fail clot.Error.Usage
+            _ => ?
+        }
+        out.push(clot.MigrationFile {
+            version: parsed.version,
+            name: parsed.name,
+            up: content,
+            destructive: has_marker(content),
+        })
+    }
+    out.sort_by(|a: clot.MigrationFile, b: clot.MigrationFile| -> std.Ordering {
+        if a.version < b.version {
+            std.Ordering.Less
+        } else if a.version > b.version {
+            std.Ordering.Greater
+        } else {
+            std.Ordering.Equal
+        }
+    })
+    let m = out.len()
+    for i in 1u64..m {
+        if out[i].version == out[i - 1u64].version {
+            fail clot.Error.Usage
+        }
+    }
+    out
+}
+
+priv struct ParsedName {
+    version: i64,
+    name: str,
+}
+
+priv fn parse_file_name(file: str) -> ParsedName fails { clot.Error } {
+    let n = file.len()
+    if n < 10u64 || !file.ends_with(".sql") { fail clot.Error.Usage }
+    if std.text.byte(file, 4u64) != 95u8 { fail clot.Error.Usage }
+    let d0 = digit_value(std.text.byte(file, 0u64))?
+    let d1 = digit_value(std.text.byte(file, 1u64))?
+    let d2 = digit_value(std.text.byte(file, 2u64))?
+    let d3 = digit_value(std.text.byte(file, 3u64))?
+    let name = file[5u64..(n - 4u64)].clone()
+    if !migration_name_valid(name) { fail clot.Error.Usage }
+    let version: i64 = d0 * 1000i64 + d1 * 100i64 + d2 * 10i64 + d3
+    ParsedName { version: version, name: name }
+}
+
+priv fn digit_value(c: u8) -> i64 fails { clot.Error } {
+    if c < 48u8 || c > 57u8 { fail clot.Error.Usage }
+    (c - 48u8).to_i64()
+}
+
+/// Vrai si `name` est non vide et ne contient que `[a-z0-9_]`.
+pub fn migration_name_valid(name: str) -> bool from {} {
+    let n = name.len()
+    if n == 0u64 { return false }
+    for i in 0..n {
+        let c = std.text.byte(name, i)
+        let ok = (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8) || c == 95u8
+        if !ok { return false }
+    }
+    true
+}
+
+/// `NNNN_name.sql` (version zéro-paddée sur 4 chiffres ; bornée à 0..=9999).
+pub fn file_name(version: i64, name: str) -> str from {} {
+    let v: u64 = if version < 0i64 { 0u64 } else { version.to_u64() % 10000u64 }
+    let s: str = ""
+    s.push_u64(v / 1000u64)
+    s.push_u64((v / 100u64) % 10u64)
+    s.push_u64((v / 10u64) % 10u64)
+    s.push_u64(v % 10u64)
+    s.push("_")
+    s.push(name)
+    s.push(".sql")
+    s
+}
+
+/// Version suivante : max + 1, ou 1 pour une liste vide.
+pub fn next_version(files: [clot.MigrationFile]) -> i64 from {} {
+    let max: i64 = 0i64
+    for i in 0..files.len() {
+        if files[i].version > max { max = files[i].version }
+    }
+    max + 1i64
+}
+
+/// Détection lexicale conservatrice : hors commentaires (`--`, `/* */`) et littéraux (`'...'`, `"..."`,
+/// `` `...` ``), vrai si le texte contient un mot-clé `DROP`, `TRUNCATE`, `RENAME`, ou la suite
+/// `DELETE FROM`. Les faux positifs sont acceptés ; les littéraux et commentaires sont ignorés.
+/// Limites : les chaînes dollar-quotées PostgreSQL (`$$...$$`) ne sont pas reconnues (leur contenu est
+/// analysé, ce qui peut produire un faux positif), et un mot-clé composé via un COMMENT ON n'est pas
+/// détecté (aucun ne l'est, ce n'est pas du SQL exécuté). Les identifiants entre guillemets sont ignorés.
+pub fn is_destructive(sql_text: str) -> bool from {} {
+    let n = sql_text.len()
+    let bs: [u8] = sql_text
+    let i: u64 = 0u64
+    let seen_delete: bool = false
+    while i < n {
+        let c = bs[i]
+        if c == 45u8 && i + 1u64 < n && bs[i + 1u64] == 45u8 {
+            i += 2u64
+            while i < n && bs[i] != 10u8 { i += 1u64 }
+            if i < n { i += 1u64 }
+            continue
+        }
+        if c == 47u8 && i + 1u64 < n && bs[i + 1u64] == 42u8 {
+            i += 2u64
+            while i + 1u64 < n && !(bs[i] == 42u8 && bs[i + 1u64] == 47u8) { i += 1u64 }
+            if i + 1u64 < n { i += 2u64 } else { i = n }
+            continue
+        }
+        if c == 39u8 || c == 34u8 || c == 96u8 {
+            let q = c
+            i += 1u64
+            while i < n {
+                if bs[i] == q {
+                    if i + 1u64 < n && bs[i + 1u64] == q {
+                        i += 2u64
+                    } else {
+                        i += 1u64
+                        break
+                    }
+                } else {
+                    i += 1u64
+                }
+            }
+            seen_delete = false
+            continue
+        }
+        if is_word_start(c) {
+            let start = i
+            while i < n && is_word_byte(bs[i]) { i += 1u64 }
+            let w = sql_text[start..i]
+            if word_eq_ci(w, "DROP") || word_eq_ci(w, "TRUNCATE") || word_eq_ci(w, "RENAME") {
+                return true
+            }
+            if seen_delete && word_eq_ci(w, "FROM") { return true }
+            seen_delete = word_eq_ci(w, "DELETE")
+            continue
+        }
+        if !is_ascii_space(c) { seen_delete = false }
+        i += 1u64
+    }
+    false
+}
+
+/// Vrai si la première ligne non vide commence par `-- clot: destructive`.
+pub fn has_marker(sql_text: str) -> bool from {} {
+    let lines = sql_text.lines()
+    let n = lines.len()
+    for i in 0..n {
+        let t = lines[i].trim()
+        if !t.is_empty() {
+            return t.starts_with("-- clot: destructive")
+        }
+    }
+    false
+}
+
+priv fn is_ascii_space(c: u8) -> bool {
+    c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8
+}
+
+priv fn is_word_byte(c: u8) -> bool {
+    (c >= 97u8 && c <= 122u8) || (c >= 65u8 && c <= 90u8) || (c >= 48u8 && c <= 57u8) || c == 95u8
+}
+
+priv fn is_word_start(c: u8) -> bool {
+    (c >= 97u8 && c <= 122u8) || (c >= 65u8 && c <= 90u8) || c == 95u8
+}
+
+priv fn ascii_upper(c: u8) -> u8 {
+    if c >= 97u8 && c <= 122u8 { c - 32u8 } else { c }
+}
+
+priv fn word_eq_ci(w: str, upper_kw: str) -> bool {
+    if w.len() != upper_kw.len() { return false }
+    for i in 0..w.len() {
+        if ascii_upper(std.text.byte(w, i)) != std.text.byte(upper_kw, i) { return false }
+    }
+    true
+}
