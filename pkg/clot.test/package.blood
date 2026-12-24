@@ -1,4 +1,4 @@
-/// Harnais de test clot : installation du schéma, budget de requêtes, fixtures.
+/// clot test harness: schema installation, query budget, fixtures.
 Package {
     name: "clot.test"
     version: "0.5.0"

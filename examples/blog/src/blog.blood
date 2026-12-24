@@ -1,4 +1,4 @@
-/// Blog : schéma + relations + point d'entrée CLI de l'application.
+/// Blog: schema + relations + application CLI entry point.
 namespace blog
 
 @derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
@@ -78,7 +78,7 @@ pub struct PostRels {
     pub _parent: Option<Post> = .None,
 }
 
-/// Source de vérité des migrations : lue par `clot plan/generate/check/snapshot`.
+/// Migration source of truth: read by `clot plan/generate/check/snapshot`.
 pub fn tables() -> Vec<clot.Table> {
     let list: Vec<clot.Table> = [
         clot.Table { name: "users", create_sql: clot.TableDef.create_sql<User>().clone() },
@@ -89,7 +89,7 @@ pub fn tables() -> Vec<clot.Table> {
     list
 }
 
-/// Point d'entrée : `blood run blog.main -- --help` (le CLI est une bibliothèque).
+/// Entry point: `blood run blog.main -- --help` (the CLI is a library).
 pub fn main() -> u8 needs { std.sys.Host } {
     clot.cli.run(tables().view_of(), std.os.args())
 }

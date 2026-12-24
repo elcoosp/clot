@@ -6,18 +6,18 @@ priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bo
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: impossible de lire les migrations dans ${dir}")
+            errln("clot: unable to read migrations in ${dir}")
             return 1u8
         },
     }
     let problems: Vec<clot.Problem> = clot.migrate.verify_files(files.view_of())
     if problems.len() > 0u64 {
         write_out(text_problems(problems))
-        errln("clot migrate: migrations invalides")
+        errln("clot migrate: invalid migrations")
         return 1u8
     }
     if any_destructive_file(files.view_of()) && !allow_destructive {
-        errln("clot migrate: migration destructive présente ; relancer avec --allow-destructive")
+        errln("clot migrate: destructive migration present; rerun with --allow-destructive")
         return 1u8
     }
     let migs: Vec<sql.Migration> = []
@@ -36,13 +36,13 @@ priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bo
         Option.Some(n)
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot migrate: échec SQL sur ${db_path}")
+            std.sys.Stdio.eprintln("clot migrate: SQL failure on ${db_path}")
             Option.None
         }
     }
     match applied {
         Option.Some(n) => {
-            let out: str = "migrations appliquées: "
+            let out: str = "applied migrations: "
             out.push_u64(n)
             out.push("\n")
             write_out(out)

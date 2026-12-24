@@ -1,4 +1,4 @@
-/// Blog : exemple de bout en bout de clot (entités, relations, migrations CLI, tests SQLite mémoire).
+/// Blog: end-to-end clot example (entities, relations, CLI migrations, in-memory SQLite tests).
 Package {
     name: "blog"
     src: "src"

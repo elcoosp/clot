@@ -1,11 +1,11 @@
-/// `clot verify [--dir DIR] [--json]` et `clot snapshot [--dir DIR]`.
+/// `clot verify [--dir DIR] [--json]` and `clot snapshot [--dir DIR]`.
 namespace clot.cli
 
 pub fn cmd_verify(dir: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: impossible de lire les migrations dans ${dir}")
+            errln("clot: unable to read migrations in ${dir}")
             return 1u8
         },
     }
@@ -15,7 +15,7 @@ pub fn cmd_verify(dir: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio 
         let no_steps: Vec<clot.Step> = []
         write_out(json_report(ok, no_steps, problems))
     } else if ok {
-        write_out("ok: migrations valides\n")
+        write_out("ok: valid migrations\n")
     } else {
         write_out(text_problems(problems))
     }
@@ -26,7 +26,7 @@ pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Fs, st
     let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
         Option.Some(c) => c,
         Option.None => {
-            errln("clot: impossible de construire le catalogue modèle")
+            errln("clot: unable to build the model catalog")
             return 1u8
         },
     }
@@ -43,10 +43,10 @@ pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Fs, st
         std.sys.Fs.write(path, std.bytes.of_str(content))?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot snapshot: écriture impossible : ${path}")
+            std.sys.Stdio.eprintln("clot snapshot: write failed: ${path}")
             return 1u8
         }
     }
-    write_out("écrit ${path}\n")
+    write_out("wrote ${path}\n")
     0u8
 }

@@ -1,12 +1,12 @@
 namespace clot.cli
 
-test "json_escape couvre guillemets, contrôles et UTF-8" {
+test "json_escape covers quotes, controls and UTF-8" {
     assert json_escape("a\"b\\c") == "a\\\"b\\\\c"
     assert json_escape("l1\nl2\tl3\r") == "l1\\nl2\\tl3\\r"
     assert json_escape("é") == "é"
 }
 
-test "problem_kind_name rend les neuf noms" {
+test "problem_kind_name returns the nine names" {
     assert problem_kind_name(clot.ProblemKind.MissingInDb) == "MissingInDb"
     assert problem_kind_name(clot.ProblemKind.MissingInModel) == "MissingInModel"
     assert problem_kind_name(clot.ProblemKind.TypeChanged) == "TypeChanged"
@@ -18,7 +18,7 @@ test "problem_kind_name rend les neuf noms" {
     assert problem_kind_name(clot.ProblemKind.NeedsRewrite) == "NeedsRewrite"
 }
 
-test "json_report est déterministe et échappe" {
+test "json_report is deterministic and escapes" {
     let steps: Vec<clot.Step> = [
         clot.Step { sql: "CREATE TABLE \"t\"(id INTEGER)", destructive: false, table: "t" },
     ]
@@ -27,22 +27,22 @@ test "json_report est déterministe et échappe" {
             table: "t",
             column: "c",
             kind: clot.ProblemKind.TypeChanged,
-            message: "type \"x\"\nchangé",
+            message: "type \"x\"\nchanged",
         },
     ]
     let got: str = json_report(false, steps, problems)
-    assert got == "{\"ok\":false,\"exit\":1,\"steps\":[{\"sql\":\"CREATE TABLE \\\"t\\\"(id INTEGER)\",\"destructive\":false,\"table\":\"t\"}],\"problems\":[{\"table\":\"t\",\"column\":\"c\",\"kind\":\"TypeChanged\",\"message\":\"type \\\"x\\\"\\nchangé\"}]}\n"
+    assert got == "{\"ok\":false,\"exit\":1,\"steps\":[{\"sql\":\"CREATE TABLE \\\"t\\\"(id INTEGER)\",\"destructive\":false,\"table\":\"t\"}],\"problems\":[{\"table\":\"t\",\"column\":\"c\",\"kind\":\"TypeChanged\",\"message\":\"type \\\"x\\\"\\nchanged\"}]}\n"
     let empty_steps: Vec<clot.Step> = []
     let empty_problems: Vec<clot.Problem> = []
     assert json_report(true, empty_steps, empty_problems) == "{\"ok\":true,\"exit\":0,\"steps\":[],\"problems\":[]}\n"
 }
 
-test "text_plan: aucun changement" {
+test "text_plan: no changes" {
     let p = clot.Plan { steps: [], problems: [], notes: [] }
-    assert text_plan(p) == "aucun changement\n"
+    assert text_plan(p) == "no changes\n"
 }
 
-test "migration_sql: en-tête generated et marqueur destructif" {
+test "migration_sql: generated header and destructive marker" {
     let safe: Vec<clot.Step> = [
         clot.Step { sql: "CREATE TABLE t(id INTEGER)", destructive: false, table: "t" },
     ]
@@ -60,7 +60,7 @@ test "migration_sql: en-tête generated et marqueur destructif" {
     assert clot.migrate.is_destructive(s2)
 }
 
-test "json_migrations et snapshot_json" {
+test "json_migrations and snapshot_json" {
     let migs: Vec<sql.Migration> = [
         sql.Migration { version: 1, name: "init", up: "CREATE TABLE t(id INTEGER);" },
     ]

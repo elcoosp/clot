@@ -1,5 +1,5 @@
-/// Point d'entrée bibliothèque du CLI `clot` (contrat complet dans docs/spec.md §5.6).
-/// L'app fournit ses tables : `clot.cli.run(tables, argv)` — pas de binaire autonome.
+/// Library entry point of the `clot` CLI (full contract in docs/spec.md §5.6).
+/// The app provides its tables: `clot.cli.run(tables, argv)` — no standalone binary.
 namespace clot.cli
 
 pub fn run(tables: [clot.Table], argv: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
@@ -11,7 +11,7 @@ pub fn run(tables: [clot.Table], argv: Vec<str>) -> u8 needs { std.sys.Clock, st
         },
         Command.Invalid { message } => {
             errln("clot: ${message}")
-            errln("essayez: clot --help")
+            errln("try: clot --help")
             2u8
         },
         Command.Plan { json, dir, renames } => cmd_plan(tables.clone(), json, dir, to_renames(renames.view_of())),
@@ -28,7 +28,7 @@ pub fn run(tables: [clot.Table], argv: Vec<str>) -> u8 needs { std.sys.Clock, st
 }
 
 pub fn help_text() -> str from {} {
-    "clot — ORM Blood (migrations)\n\nUsage:\n  clot plan [--json] [--dir DIR] [--rename SPEC]...\n  clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...\n  clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]\n  clot check [--db PATH] [--dir DIR] [--json]\n  clot verify [--dir DIR] [--json]\n  clot snapshot [--dir DIR]\n  clot introspect --db PATH [--out FILE]\n  clot doctor\n  clot --help\n\nOptions:\n  --db PATH        base SQLite (défaut: app.db)\n  --dir DIR        dossier des migrations (défaut: migrations)\n  --gen PATH       module généré (défaut: migrations.gen.blood)\n  --out PATH       fichier de sortie de introspect (défaut: stdout)\n  --json           sortie JSON déterministe\n  --dry-run        n'applique rien (imprime les migrations en JSON)\n  --allow-destructive  autorise les migrations destructives marquées\n  --rename T.F:T   renomme la colonne F de T en T (répétable, plan/generate ; destructif)\n\nExit codes: 0 ok, 1 bloqué/drift/problème, 2 usage.\n"
+    "clot — Blood ORM (migrations)\n\nUsage:\n  clot plan [--json] [--dir DIR] [--rename SPEC]...\n  clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...\n  clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]\n  clot check [--db PATH] [--dir DIR] [--json]\n  clot verify [--dir DIR] [--json]\n  clot snapshot [--dir DIR]\n  clot introspect --db PATH [--out FILE]\n  clot doctor\n  clot --help\n\nOptions:\n  --db PATH        SQLite database (default: app.db)\n  --dir DIR        migrations directory (default: migrations)\n  --gen PATH       generated module (default: migrations.gen.blood)\n  --out PATH       introspect output file (default: stdout)\n  --json           deterministic JSON output\n  --dry-run        applies nothing (prints migrations as JSON)\n  --allow-destructive  allows marked destructive migrations\n  --rename T.F:T   renames column F of T to T (repeatable, plan/generate; destructive)\n\nExit codes: 0 ok, 1 blocked/drift/problem, 2 usage.\n"
 }
 
 priv fn to_renames(specs: [RenameSpec]) -> Vec<clot.migrate.Rename> from {} {

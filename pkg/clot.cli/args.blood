@@ -1,7 +1,7 @@
-/// Parsing pur des arguments du CLI `clot` (argv sans le nom du programme).
+/// Pure parsing of CLI `clot` arguments (argv without the program name).
 namespace clot.cli
 
-/// Renommage explicite demandé par `--rename <table>.<from>:<to>`.
+/// Explicit rename requested by `--rename <table>.<from>:<to>`.
 @derive(Eq, Show)
 pub struct RenameSpec {
     pub table: str,
@@ -9,7 +9,7 @@ pub struct RenameSpec {
     pub to: str,
 }
 
-/// Commande résolue à partir de `argv`. `Invalid` porte un message d'usage (exit 2).
+/// Command resolved from `argv`. `Invalid` carries a usage message (exit 2).
 @derive(Eq, Show)
 pub enum Command {
     Help,
@@ -26,7 +26,7 @@ pub enum Command {
 
 pub fn parse_args(argv: Vec<str>) -> Command from {} {
     let n: u64 = argv.len()
-    if n == 0u64 { return invalid("commande manquante (essayez --help)") }
+    if n == 0u64 { return invalid("missing command (try --help)") }
     let first: str = argv[0u64].clone()
     if first == "--help" || first == "-h" || first == "help" { return Command.Help }
     let cmd: str = first.clone()
@@ -52,15 +52,15 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         } else if a == "--dry-run" {
             dry = true
         } else if a == "--rename" {
-            if i + 1u64 >= n { return invalid("valeur manquante pour --rename") }
+            if i + 1u64 >= n { return invalid("missing value for --rename") }
             let spec: str = argv[i + 1u64].clone()
             match parse_rename_spec(spec) {
                 Option.Some(r) => renames.push(r),
-                Option.None => return invalid("renommage invalide: ${spec} (attendu <table>.<from>:<to>)"),
+                Option.None => return invalid("invalid rename: ${spec} (expected <table>.<from>:<to>)"),
             }
             i += 1u64
         } else if a == "--db" || a == "--dir" || a == "--gen" || a == "--out" {
-            if i + 1u64 >= n { return invalid("valeur manquante pour ${a}") }
+            if i + 1u64 >= n { return invalid("missing value for ${a}") }
             let v: str = argv[i + 1u64].clone()
             if a == "--db" {
                 db = v
@@ -73,10 +73,10 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
             }
             i += 1u64
         } else if a.starts_with("-") {
-            return invalid("option inconnue: ${a}")
+            return invalid("unknown option: ${a}")
         } else {
-            if cmd != "generate" { return invalid("argument inattendu: ${a}") }
-            if !name.is_empty() { return invalid("argument en trop: ${a}") }
+            if cmd != "generate" { return invalid("unexpected argument: ${a}") }
+            if !name.is_empty() { return invalid("too many arguments: ${a}") }
             name = a
         }
         i += 1u64
@@ -95,8 +95,8 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
     }
     if cmd == "generate" {
         if json || dry || has_db || has_out { return invalid("usage: generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...") }
-        if !has_name { return invalid("generate exige un NAME ([a-z0-9_]+)") }
-        if !clot.migrate.migration_name_valid(name) { return invalid("nom de migration invalide: ${name}") }
+        if !has_name { return invalid("generate requires a NAME ([a-z0-9_]+)") }
+        if !clot.migrate.migration_name_valid(name) { return invalid("invalid migration name: ${name}") }
         return Command.Generate {
             name: name,
             allow_destructive: allow,
@@ -138,13 +138,13 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         if json || allow || dry || has_dir || has_gen || has_name || has_renames {
             return invalid("usage: introspect --db PATH [--out FILE]")
         }
-        if !has_db { return invalid("introspect exige --db PATH") }
+        if !has_db { return invalid("introspect requires --db PATH") }
         return Command.Introspect { db: db, out: out }
     }
-    invalid("commande inconnue: ${cmd}")
+    invalid("unknown command: ${cmd}")
 }
 
-/// `--rename <table>.<from>:<to>` : identifiants `[a-z_][a-z0-9_]*`, un seul `.` et un seul `:`.
+/// `--rename <table>.<from>:<to>`: identifiers `[a-z_][a-z0-9_]*`, a single `.` and a single `:`.
 pub fn parse_rename_spec(spec: str) -> Option<RenameSpec> from {} {
     let n: u64 = spec.len()
     let dot: i64 = -1i64

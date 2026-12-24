@@ -1,6 +1,6 @@
-/// Harnais de test clot : installation de schéma et assertion de budget de requêtes.
+/// clot test harness: schema installation and query-budget assertion.
 ///
-/// Budget de requêtes — le pattern officiel est la layer `sql.QueryBudget(N)` :
+/// Query budget — the official pattern is the `sql.QueryBudget(N)` layer:
 ///
 ///     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
 ///         clot.test.install([clot.Table { name: ..., create_sql: ... }])?
@@ -10,25 +10,25 @@
 ///         }
 ///     }
 ///
-/// Un dépassement échoue `sql.Error.Usage`. Il n'y a volontairement pas de wrapper générique
-/// `count_queries(budget, f)` : une closure est résolue lexicalement chez l'appelant et ne voit
-/// donc pas la layer `QueryBudget` installée dans le corps d'un helper.
+/// Exceeding the budget fails `sql.Error.Usage`. There is deliberately no generic
+/// `count_queries(budget, f)` wrapper: a closure is resolved lexically in the caller and therefore
+/// does not see the `QueryBudget` layer installed inside a helper's body.
 namespace clot.test
 
-/// Exécute les `create_sql` des tables fournies dans la base courante, dans l'ordre.
+/// Runs the `create_sql` of the provided tables in the current database, in order.
 pub fn install(tables: [clot.Table]) -> () needs { sql.Db } fails { sql.Error } {
     for i in 0u64..tables.len() {
         sql.exec_script(tables[i].create_sql)?
     }
 }
 
-/// Nombre de statements facturés au budget de requêtes courant (`sql.QueryBudgetCtrl.used()`).
+/// Number of statements charged to the current query budget (`sql.QueryBudgetCtrl.used()`).
 pub fn queries_used() -> u64 needs { sql.QueryBudgetCtrl } {
     sql.QueryBudgetCtrl.used()
 }
 
-/// Vérifie que le bloc sous `provide { sql.QueryBudget(n) }` a facturé exactement `expected`
-/// statements. Échoue `sql.Error.Usage`, la même erreur qu'un dépassement de budget.
+/// Checks that the block under `provide { sql.QueryBudget(n) }` charged exactly `expected`
+/// statements. Fails `sql.Error.Usage`, the same error as a budget overrun.
 pub fn assert_queries(expected: u64) -> () needs { sql.QueryBudgetCtrl } fails { sql.Error } {
     if sql.QueryBudgetCtrl.used() != expected {
         fail sql.Error.Usage

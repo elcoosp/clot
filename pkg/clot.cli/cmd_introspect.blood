@@ -1,4 +1,4 @@
-/// `clot introspect --db PATH [--out FILE]` : scaffold Blood depuis une base SQLite existante.
+/// `clot introspect --db PATH [--out FILE]`: Blood scaffold from an existing SQLite database.
 namespace clot.cli
 
 pub fn cmd_introspect(db_path: str, out_path: str)
@@ -10,7 +10,7 @@ pub fn cmd_introspect(db_path: str, out_path: str)
         Option.Some(c)
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot introspect: lecture de la base impossible : ${db_path}")
+            std.sys.Stdio.eprintln("clot introspect: unable to read database: ${db_path}")
             Option.None
         },
     }
@@ -27,7 +27,7 @@ pub fn cmd_introspect(db_path: str, out_path: str)
         std.sys.Fs.write(out_path, std.bytes.of_str(src))?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot introspect: écriture impossible : ${out_path}")
+            std.sys.Stdio.eprintln("clot introspect: write failed: ${out_path}")
             return 1u8
         },
     }

@@ -1,5 +1,5 @@
 /// `clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...`.
-/// Écrit `NNNN_NAME.sql` puis régénère `migrations.gen.blood` ; n'écrit rien en cas de problème.
+/// Writes `NNNN_NAME.sql` then regenerates `migrations.gen.blood`; writes nothing on problem.
 namespace clot.cli
 
 pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, dir: str, gen_path: str,
@@ -7,7 +7,7 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: impossible de lire les migrations dans ${dir}")
+            errln("clot: unable to read migrations in ${dir}")
             return 1u8
         },
     }
@@ -17,16 +17,16 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
     }
     if plan.problems.len() > 0u64 {
         write_out(text_plan(plan))
-        errln("clot generate: problèmes bloquants, aucun fichier écrit")
+        errln("clot generate: blocking problems, no file written")
         return 1u8
     }
     if plan.steps.len() == 0u64 {
-        write_out("aucun changement\n")
+        write_out("no changes\n")
         return 1u8
     }
     let destructive: bool = steps_destructive(plan.steps.view_of())
     if destructive && !allow_destructive {
-        errln("clot generate: un step est destructif ; relancer avec --allow-destructive")
+        errln("clot generate: a step is destructive; rerun with --allow-destructive")
         return 1u8
     }
     let version: i64 = clot.migrate.next_version(files.view_of())
@@ -36,12 +36,12 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         std.sys.Fs.exists(path)?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot generate: état du fichier cible illisible : ${path}")
+            std.sys.Stdio.eprintln("clot generate: unreadable target file state: ${path}")
             true
         }
     }
     if exists {
-        errln("clot generate: fichier déjà présent (jamais écrasé) : ${path}")
+        errln("clot generate: file already exists (never overwritten): ${path}")
         return 1u8
     }
     let content: str = migration_sql(plan.steps)
@@ -50,7 +50,7 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         std.sys.Fs.write(path, std.bytes.of_str(content))?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot generate: écriture impossible : ${path}")
+            std.sys.Stdio.eprintln("clot generate: write failed: ${path}")
             return 1u8
         }
     }
@@ -66,11 +66,11 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         std.sys.Fs.write(gen_path, std.bytes.of_str(gen_src))?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot generate: écriture impossible : ${gen_path}")
+            std.sys.Stdio.eprintln("clot generate: write failed: ${gen_path}")
             return 1u8
         }
     }
-    write_out("écrit ${path}\n")
-    write_out("écrit ${gen_path}\n")
+    write_out("wrote ${path}\n")
+    write_out("wrote ${gen_path}\n")
     0u8
 }
