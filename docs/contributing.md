@@ -43,7 +43,11 @@ CI: `.github/workflows/ci.yml` — all jobs are blocking:
 
 Every job starts with `actions/checkout@v7`; the jobs that run Blood call `blood pkg fetch` right after
 installing the toolchain (package provenance receipts are required on a fresh checkout).
-`.github/workflows/clot.yml` covers the `examples/ci` example.
+`.github/workflows/clot.yml` covers the `examples/ci` example (job `migrate-check`, 15 min timeout).
+`.github/workflows/bench.yml` is informational and non-blocking (no `push`/`pull_request` trigger): it
+runs the full release bench (`./bench/run.sh`, 200 iterations) on `workflow_dispatch` and weekly
+(Monday 04:17 UTC), and uploads `bench/results.json` as the `bench-results` artifact
+(`actions/upload-artifact@v7`). All three workflows share the same Blood install snippet.
 
 ## 2. Development loop
 
