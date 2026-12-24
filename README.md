@@ -148,6 +148,31 @@ blood run app.main -- verify
 `-- clot: destructive (<reason>)` and applied with `--allow-destructive`
 (see [`docs/migrations.md`](docs/migrations.md)).
 
+## Benchmarks
+
+Measured on a Mac mini (Apple M4), Blood 0.0.21, release, single-threaded SQLite; full scenarios,
+baselines, caveats and the `bench/results.json` schema are in [`docs/benchmarks.md`](docs/benchmarks.md).
+
+- **Realistic blog + stock workload** (one measured loop = create user + 5 posts, upsert 3 tags +
+  10 links, load `has_many`/`belongs_to`/`many_to_many` relations, keyset page, patch, upsert,
+  soft-delete/restore, stock transaction): **0.53 ms per iteration**, **2 453 ops/s**, **1.07×** the
+  hand-written spatter/raw-SQL baseline (0.96–1.07× across five 100-iteration runs).
+- **ORM overhead on single operations**: CRUD **1.00–1.02×** of direct spatter; `find` **1.17×**
+  the raw `SELECT` `sql.query_opt`.
+- **No N+1**: `R.load` on 1 000 parents (2 000 children) in 2 queries — **0.13–0.21×** the naive
+  N+1 (1 000 SELECTs), i.e. **~5–7× faster** (~10.8–12 ms vs ~62 ms+ on an idle host).
+- **Workload operations**: `upsert_user` **20.9 µs**, `soft_delete` + `restore` **27.0 µs**,
+  stock transaction **52.1 µs** (1.01–1.13× the baseline); relations load **122.8 µs** (1.23×).
+- **Migrations**: 100-table `model_catalog_direct` + `canonical` + `hash` **0.11–0.20 ms** vs
+  **36–174 ms** SQLite replay; `diff(cat, cat)` on 100 tables **2.4 µs**; 6-table blog plan **15.3 µs**.
+- **File-backed WAL cost**: best iteration **0.64 ms** on disk (`sqlite.Open`, WAL) vs **0.43 ms**
+  in memory (~+50 %); disk p50 is dominated by WAL/IO stalls on a loaded shared host (0.97× baseline
+  in the committed run, 0.37–10.17× across runs).
+
+Methodology caveat: these are single-threaded Blood release measurements on a shared Mac mini
+(host load ≈ 48–53 during the last runs), in-memory unless labelled file-backed, with no PostgreSQL
+or cross-language comparison — treat p50s as indicative and `min` as the stable lower bound.
+
 ## What clot is not
 
 Not an ActiveRecord (`row.save()`), no lazy loading, no dirty checking, no identity map,
