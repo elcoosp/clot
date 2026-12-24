@@ -67,6 +67,7 @@ priv struct Uses {
     priv table_def: std.meta.Def,
     priv internal_pk: std.meta.Def,
     priv table_fn: std.meta.Def,
+    priv col_fn: std.meta.Def,
     priv find_fn: std.meta.Def,
     priv find_or_fail_fn: std.meta.Def,
     priv exists_fn: std.meta.Def,
@@ -90,6 +91,53 @@ priv struct Uses {
     priv patch_with: std.meta.Def,
     priv patch_with_ts: std.meta.Def,
     priv now_ms: std.meta.Def,
+    priv sql_tx: std.meta.Def,
+    priv set_excluded: std.meta.Def,
+    priv now_assign_fn: std.meta.Def,
+    priv save_cas_fn: std.meta.Def,
+    priv patch_cas_fn: std.meta.Def,
+    priv patch_cas_ts_fn: std.meta.Def,
+    priv upsert_with_fn: std.meta.Def,
+    priv find_in_fn: std.meta.Def,
+    priv find_or_fail_in_fn: std.meta.Def,
+    priv exists_in_fn: std.meta.Def,
+    priv page_in_fn: std.meta.Def,
+    priv soft_delete_in_fn: std.meta.Def,
+    priv restore_in_fn: std.meta.Def,
+    priv delete_in_fn: std.meta.Def,
+    priv create_with_in_fn: std.meta.Def,
+    priv create_many_with_in_fn: std.meta.Def,
+    priv patch_with_in_fn: std.meta.Def,
+    priv patch_with_ts_in_fn: std.meta.Def,
+    priv update_row_in_fn: std.meta.Def,
+    priv save_cas_in_fn: std.meta.Def,
+    priv patch_cas_in_fn: std.meta.Def,
+    priv patch_cas_ts_in_fn: std.meta.Def,
+    priv upsert_with_in_fn: std.meta.Def,
+}
+
+priv fn split_commas(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.is_empty() { return out }
+    let n: u64 = s.len()
+    let start: u64 = 0u64
+    for i in 0u64..n {
+        if std.text.byte(s, i) == 44u8 {
+            let part: str = std.text.trim(s[start..i])
+            if !part.is_empty() { out.push(part) }
+            start = i + 1u64
+        }
+    }
+    let tail: str = std.text.trim(s[start..n])
+    if !tail.is_empty() { out.push(tail) }
+    out
+}
+
+priv fn has_str(v: Vec<str>, x: str) -> bool {
+    for i in 0..v.len() {
+        if v[i] == x { return true }
+    }
+    false
 }
 
 priv fn load_uses(s: std.meta.Schema) -> Uses fails { std.meta.Refused } {
@@ -108,6 +156,7 @@ priv fn load_uses(s: std.meta.Schema) -> Uses fails { std.meta.Refused } {
         table_def: std.meta.declared_use(s, "clot.TableDef")?,
         internal_pk: std.meta.declared_use(s, "clot.InternalPk")?,
         table_fn: std.meta.declared_use(s, "clot.internal.table")?,
+        col_fn: std.meta.declared_use(s, "clot.internal.col")?,
         find_fn: std.meta.declared_use(s, "clot.internal.find")?,
         find_or_fail_fn: std.meta.declared_use(s, "clot.internal.find_or_fail")?,
         exists_fn: std.meta.declared_use(s, "clot.internal.exists")?,
@@ -131,6 +180,29 @@ priv fn load_uses(s: std.meta.Schema) -> Uses fails { std.meta.Refused } {
         patch_with: std.meta.declared_use(s, "clot.internal.patch_with")?,
         patch_with_ts: std.meta.declared_use(s, "clot.internal.patch_with_ts")?,
         now_ms: std.meta.declared_use(s, "clot.now_ms")?,
+        sql_tx: std.meta.declared_use(s, "sql.Tx")?,
+        set_excluded: std.meta.declared_use(s, "spatter.set_excluded")?,
+        now_assign_fn: std.meta.declared_use(s, "clot.internal.now_assign")?,
+        save_cas_fn: std.meta.declared_use(s, "clot.internal.save_cas")?,
+        patch_cas_fn: std.meta.declared_use(s, "clot.internal.patch_cas")?,
+        patch_cas_ts_fn: std.meta.declared_use(s, "clot.internal.patch_cas_ts")?,
+        upsert_with_fn: std.meta.declared_use(s, "clot.internal.upsert_with")?,
+        find_in_fn: std.meta.declared_use(s, "clot.internal.find_in")?,
+        find_or_fail_in_fn: std.meta.declared_use(s, "clot.internal.find_or_fail_in")?,
+        exists_in_fn: std.meta.declared_use(s, "clot.internal.exists_in")?,
+        page_in_fn: std.meta.declared_use(s, "clot.internal.page_in")?,
+        soft_delete_in_fn: std.meta.declared_use(s, "clot.internal.soft_delete_in")?,
+        restore_in_fn: std.meta.declared_use(s, "clot.internal.restore_in")?,
+        delete_in_fn: std.meta.declared_use(s, "clot.internal.delete_in")?,
+        create_with_in_fn: std.meta.declared_use(s, "clot.internal.create_with_in")?,
+        create_many_with_in_fn: std.meta.declared_use(s, "clot.internal.create_many_with_in")?,
+        patch_with_in_fn: std.meta.declared_use(s, "clot.internal.patch_with_in")?,
+        patch_with_ts_in_fn: std.meta.declared_use(s, "clot.internal.patch_with_ts_in")?,
+        update_row_in_fn: std.meta.declared_use(s, "clot.internal.update_row_in")?,
+        save_cas_in_fn: std.meta.declared_use(s, "clot.internal.save_cas_in")?,
+        patch_cas_in_fn: std.meta.declared_use(s, "clot.internal.patch_cas_in")?,
+        patch_cas_ts_in_fn: std.meta.declared_use(s, "clot.internal.patch_cas_ts_in")?,
+        upsert_with_in_fn: std.meta.declared_use(s, "clot.internal.upsert_with_in")?,
     }
 }
 
@@ -170,11 +242,18 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let version: bool = std.meta.attr_bool(hdr, "version")?
     let soft_delete: bool = std.meta.attr_bool(hdr, "soft_delete")?
     let conflict: str = std.meta.attr_str(hdr, "conflict", "")?
-    if conflict != "" {
-        fail refuse(owner, "`conflict` is not supported by clot.Entity derive in this build (upsert is not emitted)")
-    }
     if version {
-        fail refuse(owner, "`version` is not supported by clot.Entity derive in this build")
+        match find_field(fields, "version") {
+            .Some(f) => if !is_i64(s, f.ty) { fail refuse(f.name, "version requires `version: i64`") },
+            .None => fail refuse(owner, "version requires a `version: i64` field"),
+        }
+    }
+    let conflict_cols: Vec<str> = split_commas(conflict)
+    for i in 0..conflict_cols.len() {
+        match find_field(fields, conflict_cols[i]) {
+            .Some(_) => {},
+            .None => fail refuse(owner, "`conflict` names unknown field `".concat(conflict_cols[i].clone()).concat("`")),
+        }
     }
     if timestamps {
         let ca: Option<std.meta.Field> = find_field(fields, "created_at")
@@ -237,6 +316,11 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
 
     let p0: std.meta.Expr = std.meta.param(mut b, 0u32)
     let p1: std.meta.Expr = std.meta.param(mut b, 1u32)
+    let p2: std.meta.Expr = std.meta.param(mut b, 2u32)
+    let p3: std.meta.Expr = std.meta.param(mut b, 3u32)
+    let x0: std.meta.Expr = std.meta.param(mut b, 1u32)
+    let sql_tx_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.sql_tx, args: [] })
+    let ver_name: str = "version"
 
     let body_query: std.meta.Expr = quote { spatter.select($(u.table_fn)::<$(target_ty)>()) }
     let body_find: std.meta.Expr = quote { $(u.find_fn)::<$(target_ty)>($p0)? }
@@ -262,13 +346,18 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     let new_inner_tys: Vec<std.meta.Ty> = Vec.with_capacity<std.meta.Ty>(fields.len())
     let p_new: std.meta.Expr = std.meta.param(mut b, 0u32)
     let p_patch: std.meta.Expr = std.meta.param(mut b, 0u32)
+    let save_assign_exprs: Vec<std.meta.Expr> = Vec.with_capacity<std.meta.Expr>(fields.len())
+    let save_in_assign_exprs: Vec<std.meta.Expr> = Vec.with_capacity<std.meta.Expr>(fields.len())
+    let upsert_set_exprs: Vec<std.meta.Expr> = Vec.with_capacity<std.meta.Expr>(fields.len())
+    let upsert_in_set_exprs: Vec<std.meta.Expr> = Vec.with_capacity<std.meta.Expr>(fields.len())
 
     for i in 0..fields.len() {
         let f: std.meta.Field = fields[i].clone()
         let col_lit: std.meta.Expr = std.meta.str_lit(mut b, f.name)
         let opt_inner: Option<std.meta.Ty> = option_inner(s, f.ty)
         let is_ts_field: bool = timestamps && (f.name == "created_at" || f.name == "updated_at")
-        let mirror_opt: bool = opt_inner is .Some { .. } || f.name == "id" || is_ts_field
+        let is_ver_field: bool = version && f.name == "version"
+        let mirror_opt: bool = opt_inner is .Some { .. } || f.name == "id" || is_ts_field || is_ver_field
         let inner_ty: std.meta.Ty = match opt_inner {
             .Some(inner) => inner,
             .None => i64_ty,
@@ -280,6 +369,15 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
             })
             new_struct_fields.push(std.meta.StructField {
                 name: f.name.clone(), ty: f.ty, default: .Some(none_expr),
+            })
+        } else if is_ver_field {
+            let zero_lit: std.meta.Expr = quote { 0i64 }
+            let some_zero: std.meta.Expr = std.meta.push_expr(mut b, .EnumInit {
+                ty: u.option, type_args: [i64_ty], variant: "Some",
+                fields: [std.meta.FieldInit { name: "value", value: zero_lit }],
+            })
+            new_struct_fields.push(std.meta.StructField {
+                name: f.name.clone(), ty: opt_i64_ty, default: .Some(some_zero),
             })
         } else if f.name == "id" || is_ts_field {
             let none_expr: std.meta.Expr = std.meta.push_expr(mut b, .EnumInit {
@@ -325,7 +423,37 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
             let pcell: std.meta.Expr = quote { $(u.patch_field)::<$(f.ty)>($col_lit, $pval) }
             patch_cell_exprs.push(pcell)
         }
+        // save / upsert : assignments (version exclu, updated_at rafraîchi si timestamps)
+        if !is_ver_field {
+            if timestamps && f.name == "updated_at" {
+                let a1: std.meta.Expr = quote { $(u.now_assign_fn)::<$(target_ty)>($col_lit) }
+                let a2: std.meta.Expr = quote { $(u.now_assign_fn)::<$(target_ty)>($col_lit) }
+                save_assign_exprs.push(a1)
+                save_in_assign_exprs.push(a2)
+                let a3: std.meta.Expr = quote { $(u.now_assign_fn)::<$(target_ty)>($col_lit) }
+                let a4: std.meta.Expr = quote { $(u.now_assign_fn)::<$(target_ty)>($col_lit) }
+                upsert_set_exprs.push(a3)
+                upsert_in_set_exprs.push(a4)
+            } else {
+                let rv: std.meta.Expr = quote { $p0.$(f.name) }
+                let rv_in: std.meta.Expr = quote { $x0.$(f.name) }
+                save_assign_exprs.push(quote { $(u.assign_val)::<$(dialect_ty), $(f.ty)>($col_lit, $rv) })
+                save_in_assign_exprs.push(quote { $(u.assign_val)::<$(dialect_ty), $(f.ty)>($col_lit, $rv_in) })
+                let in_conflict: bool = has_str(conflict_cols, f.name)
+                let skip_created: bool = timestamps && f.name == "created_at"
+                if f.name != pk.name && !in_conflict && !skip_created {
+                    let s1: std.meta.Expr = quote { $(u.set_excluded)::<$(dialect_ty), $(f.ty)>($(u.col_fn)::<$(target_ty), $(f.ty)>($col_lit)) }
+                    let s2: std.meta.Expr = quote { $(u.set_excluded)::<$(dialect_ty), $(f.ty)>($(u.col_fn)::<$(target_ty), $(f.ty)>($col_lit)) }
+                    upsert_set_exprs.push(s1)
+                    upsert_in_set_exprs.push(s2)
+                }
+            }
+        }
     }
+    let save_assigns_expr: std.meta.Expr = quote { [..$save_assign_exprs] }
+    let save_in_assigns_expr: std.meta.Expr = quote { [..$save_in_assign_exprs] }
+    let upsert_sets_expr: std.meta.Expr = quote { [..$upsert_set_exprs] }
+    let upsert_in_sets_expr: std.meta.Expr = quote { [..$upsert_in_set_exprs] }
     let insert_cells_body: std.meta.Expr = quote { [..$insert_cell_exprs] }
     let patch_opts_list: std.meta.Expr = quote { [..$patch_cell_exprs] }
     let patch_cells_body: std.meta.Expr = quote { $(u.collect_patch_cells)($patch_opts_list) }
@@ -355,10 +483,104 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
     } else {
         p0
     }
+    let build_new_row_in: std.meta.Expr = if timestamps {
+        let inits2: Vec<std.meta.FieldInit> = Vec.with_capacity<std.meta.FieldInit>(fields.len())
+        let some_now_val2: std.meta.Expr = std.meta.push_expr(mut b, .EnumInit {
+            ty: u.option, type_args: [i64_ty], variant: "Some",
+            fields: [std.meta.FieldInit { name: "value", value: now_call }],
+        })
+        for i in 0..fields.len() {
+            let f: std.meta.Field = fields[i].clone()
+            let v: std.meta.Expr = if f.name == "created_at" || f.name == "updated_at" {
+                some_now_val2
+            } else {
+                quote { $x0.$(f.name) }
+            }
+            inits2.push(std.meta.FieldInit { name: f.name.clone(), value: v })
+        }
+        quote { $(std.meta.emitted_def(0u64)) { ..$inits2 } }
+    } else {
+        x0
+    }
     let body_create: std.meta.Expr = quote { $(u.create_with)::<$(target_ty), $(new_ty)>($build_new_row)? }
     let body_create_many: std.meta.Expr = quote { $(u.create_many_with)::<$(target_ty), $(new_ty)>($p0)? }
     let body_patch: std.meta.Expr =         if timestamps { quote { $(u.patch_with_ts)::<$(target_ty), $(patch_ty)>($p0, $p1)? } }         else { quote { $(u.patch_with)::<$(target_ty), $(patch_ty)>($p0, $p1)? } }
     let patch_needs: Vec<std.meta.Ty> = if timestamps { [db_ty, clock_ty] } else { [db_ty] }
+    let save_needs: Vec<std.meta.Ty> = if timestamps { [db_ty, clock_ty] } else { [db_ty] }
+    let tss_needs: Vec<std.meta.Ty> = if timestamps { [db_ty, clock_ty] } else { [db_ty] }
+
+    let body_destroy: std.meta.Expr = quote { $(u.delete_fn)::<$(target_ty)>($p0)? }
+    let body_save: std.meta.Expr = if version {
+        quote { $(u.save_cas_fn)::<$(target_ty)>($p0.$(pk.name), $p0.$(ver_name), $save_assigns_expr)? }
+    } else {
+        quote { $(u.update_row_fn)::<$(target_ty)>($p0.$(pk.name), $save_assigns_expr)? }
+    }
+    let body_patch_at: std.meta.Expr = if version {
+        if timestamps {
+            quote { $(u.patch_cas_ts_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
+        } else {
+            quote { $(u.patch_cas_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
+        }
+    } else {
+        if timestamps {
+            quote { $(u.patch_with_ts)::<$(target_ty), $(patch_ty)>($p0, $p2)? }
+        } else {
+            quote { $(u.patch_with)::<$(target_ty), $(patch_ty)>($p0, $p2)? }
+        }
+    }
+    let target_col_exprs: Vec<std.meta.Expr> = Vec.with_capacity<std.meta.Expr>(conflict_cols.len())
+    for i in 0..conflict_cols.len() {
+        target_col_exprs.push(std.meta.str_lit(mut b, conflict_cols[i]))
+    }
+    let target_cols_expr: std.meta.Expr = quote { [..$target_col_exprs] }
+    let body_upsert: std.meta.Expr = if conflict_cols.len() > 0u64 {
+        quote {
+            $(u.upsert_with_fn)::<$(target_ty), $(new_ty)>($build_new_row, $target_cols_expr, $upsert_sets_expr)?
+        }
+    } else {
+        quote { fail sql.Error.Usage }
+    }
+
+    // variantes _in(tx, ...) : wrappers runtime rebindant sql.Db via sql.InTx(tx.id())
+    let body_find_in: std.meta.Expr = quote { $(u.find_in_fn)::<$(target_ty)>($p0, $p1)? }
+    let body_find_or_fail_in: std.meta.Expr = quote { $(u.find_or_fail_in_fn)::<$(target_ty)>($p0, $p1)? }
+    let body_exists_in: std.meta.Expr = quote { $(u.exists_in_fn)::<$(target_ty)>($p0, $p1)? }
+    let body_page_in: std.meta.Expr = quote { $(u.page_in_fn)::<$(target_ty)>($p0, $p1, $p2)? }
+    let body_soft_delete_in: std.meta.Expr = quote { $(u.soft_delete_in_fn)::<$(target_ty)>($p0, $p1)? }
+    let body_restore_in: std.meta.Expr = quote { $(u.restore_in_fn)::<$(target_ty)>($p0, $p1)? }
+    let body_destroy_in: std.meta.Expr = quote { $(u.delete_in_fn)::<$(target_ty)>($p0, $p1)? }
+    let body_create_in: std.meta.Expr = quote { $(u.create_with_in_fn)::<$(target_ty), $(new_ty)>($p0, $build_new_row_in)? }
+    let body_create_many_in: std.meta.Expr = quote { $(u.create_many_with_in_fn)::<$(target_ty), $(new_ty)>($p0, $p1)? }
+    let body_patch_in: std.meta.Expr = if timestamps {
+        quote { $(u.patch_with_ts_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
+    } else {
+        quote { $(u.patch_with_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2)? }
+    }
+    let body_save_in: std.meta.Expr = if version {
+        quote { $(u.save_cas_in_fn)::<$(target_ty)>($p0, $p1.$(pk.name), $p1.$(ver_name), $save_in_assigns_expr)? }
+    } else {
+        quote { $(u.update_row_in_fn)::<$(target_ty)>($p0, $p1.$(pk.name), $save_in_assigns_expr)? }
+    }
+    let body_patch_at_in: std.meta.Expr = if version {
+        if timestamps {
+            quote { $(u.patch_cas_ts_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2, $p3)? }
+        } else {
+            quote { $(u.patch_cas_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p2, $p3)? }
+        }
+    } else {
+        if timestamps {
+            quote { $(u.patch_with_ts_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p3)? }
+        } else {
+            quote { $(u.patch_with_in_fn)::<$(target_ty), $(patch_ty)>($p0, $p1, $p3)? }
+        }
+    }
+    let body_upsert_in: std.meta.Expr = if conflict_cols.len() > 0u64 {
+        quote {
+            $(u.upsert_with_in_fn)::<$(target_ty), $(new_ty)>($p0, $build_new_row_in, $target_cols_expr, $upsert_in_sets_expr)?
+        }
+    } else {
+        quote { fail sql.Error.Usage }
+    }
 
     let items: Vec<std.meta.Item> = []
     // Item 0: ClotNew
@@ -382,7 +604,7 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
         owner.concat(".patch"),
         [param("id", i64_ty), move_param("patch", patch_ty)],
         target_ty,
-        patch_needs,
+        patch_needs.clone(),
         body_patch,
     ))
 
@@ -406,6 +628,72 @@ priv fn build_entity_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std
         body_soft_delete,
     ))
     items.push(meta_fn(owner.concat(".restore"), [param("id", i64_ty)], i64_ty, [db_ty], body_restore))
+    items.push(meta_fn(owner.concat(".destroy"), [param("id", i64_ty)], i64_ty, [db_ty], body_destroy))
+    items.push(meta_fn(owner.concat(".save"), [param("row", target_ty)], target_ty, save_needs.clone(), body_save))
+    items.push(meta_fn(
+        owner.concat(".patch_at"),
+        [param("id", i64_ty), param("expected_version", i64_ty), move_param("patch", patch_ty)],
+        target_ty,
+        patch_needs.clone(),
+        body_patch_at,
+    ))
+    items.push(meta_fn(owner.concat(".upsert"), [move_param("new", new_ty)], target_ty, tss_needs.clone(), body_upsert))
+    // variantes transactionnelles
+    items.push(meta_fn(owner.concat(".find_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], opt_target_ty, [db_ty], body_find_in))
+    items.push(meta_fn(owner.concat(".find_or_fail_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], target_ty, [db_ty], body_find_or_fail_in))
+    items.push(meta_fn(owner.concat(".exists_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], bool_ty, [db_ty], body_exists_in))
+    items.push(meta_fn(
+        owner.concat(".page_in"),
+        [param("tx", sql_tx_ty), param("after", opt_i64_ty), param("limit", u64_ty)],
+        page_ty,
+        [db_ty],
+        body_page_in,
+    ))
+    items.push(meta_fn(
+        owner.concat(".soft_delete_in"),
+        [param("tx", sql_tx_ty), param("id", i64_ty)],
+        i64_ty,
+        [db_ty, clock_ty],
+        body_soft_delete_in,
+    ))
+    items.push(meta_fn(owner.concat(".restore_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], i64_ty, [db_ty], body_restore_in))
+    items.push(meta_fn(owner.concat(".destroy_in"), [param("tx", sql_tx_ty), param("id", i64_ty)], i64_ty, [db_ty], body_destroy_in))
+    items.push(meta_fn(owner.concat(".create_in"), [param("tx", sql_tx_ty), move_param("new", new_ty)], target_ty, [db_ty], body_create_in))
+    items.push(meta_fn(
+        owner.concat(".create_many_in"),
+        [param("tx", sql_tx_ty), move_param("rows", vec_new_ty)],
+        vec_target_ty,
+        [db_ty],
+        body_create_many_in,
+    ))
+    items.push(meta_fn(
+        owner.concat(".patch_in"),
+        [param("tx", sql_tx_ty), param("id", i64_ty), move_param("patch", patch_ty)],
+        target_ty,
+        patch_needs.clone(),
+        body_patch_in,
+    ))
+    items.push(meta_fn(
+        owner.concat(".save_in"),
+        [param("tx", sql_tx_ty), param("row", target_ty)],
+        target_ty,
+        save_needs.clone(),
+        body_save_in,
+    ))
+    items.push(meta_fn(
+        owner.concat(".patch_at_in"),
+        [param("tx", sql_tx_ty), param("id", i64_ty), param("expected_version", i64_ty), move_param("patch", patch_ty)],
+        target_ty,
+        patch_needs.clone(),
+        body_patch_at_in,
+    ))
+    items.push(meta_fn(
+        owner.concat(".upsert_in"),
+        [param("tx", sql_tx_ty), move_param("new", new_ty)],
+        target_ty,
+        tss_needs.clone(),
+        body_upsert_in,
+    ))
 
     items.push(std.meta.Item.Impl {
         trait_def: u.table_def,

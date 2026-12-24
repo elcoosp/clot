@@ -1,0 +1,72 @@
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11b_accounts", strict: true)
+@clot.Entity(conflict: "email", timestamps: true)
+pub struct WpAccount {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub email: str,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11b_plain", strict: true)
+@clot.Entity()
+pub struct WpPlain {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub label: str,
+}
+
+test "derive(clot.Entity): upsert insère puis met à jour sur la cible de conflit" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpAccount.create_table_sql(), [])?
+        let first = spatter.insert(WpAccount.table())
+            .values(.{ email: "ada@acme.dev", name: "Ada", created_at: .Some(42i64), updated_at: .Some(42i64) })
+            .returning_one()?
+        let up = WpAccount.upsert(.{ email: "ada@acme.dev", name: "Ada L." })?
+        assert up.id == first.id
+        assert up.name == "Ada L."
+        assert up.created_at == 42i64
+        assert up.updated_at == 0i64
+        let inserted = WpAccount.upsert(.{ email: "bob@acme.dev", name: "Bob" })?
+        assert inserted.id != first.id
+        assert inserted.email == "bob@acme.dev" && inserted.name == "Bob"
+        assert WpAccount.query().order(WpAccount.cols().id.asc()).all()?.len() == 2u64
+    }
+}
+
+test "derive(clot.Entity): upsert_in met à jour dans une transaction" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpAccount.create_table_sql(), [])?
+        let up = sql.tx() { tx =>
+            WpAccount.upsert_in(tx, .{ email: "cy@acme.dev", name: "Cy" })?
+        }?
+        assert up.id == 1i64 && up.name == "Cy"
+        let up2 = sql.tx() { tx =>
+            WpAccount.upsert_in(tx, .{ email: "cy@acme.dev", name: "Cy 2" })?
+        }?
+        assert up2.id == 1i64 && up2.name == "Cy 2"
+    }
+}
+
+test "derive(clot.Entity): upsert sans cible de conflit échoue Usage" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpPlain.create_table_sql(), [])?
+        let usage: bool = try {
+            let _ = WpPlain.upsert(.{ label: "x" })?
+            false
+        } catch {
+            sql.Error.Usage => true
+            _ => ?
+        }
+        assert usage
+        assert WpPlain.query().all()?.len() == 0u64
+    }
+}

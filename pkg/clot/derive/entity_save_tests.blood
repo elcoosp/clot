@@ -1,0 +1,58 @@
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11b_save_users", strict: true)
+@clot.Entity()
+pub struct WpSaveUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub email: str,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp11b_save_docs", strict: true)
+@clot.Entity(timestamps: true)
+pub struct WpSaveDoc {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub title: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+}
+
+test "derive(clot.Entity): save remplace toute la ligne par PK" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpSaveUser.create_table_sql(), [])?
+        let u = WpSaveUser.create(.{ email: "ada@acme.dev", name: "Ada" })?
+        let saved = WpSaveUser.save(WpSaveUser { id: u.id, email: "ada@new.dev", name: "Ada L." })?
+        assert saved == WpSaveUser { id: 1i64, email: "ada@new.dev", name: "Ada L." }
+        assert WpSaveUser.find(1i64)? == .Some(WpSaveUser { id: 1i64, email: "ada@new.dev", name: "Ada L." })
+    }
+}
+
+test "derive(clot.Entity): save avec timestamps garde created_at et rafraîchit updated_at" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpSaveDoc.create_table_sql(), [])?
+        let row = spatter.insert(WpSaveDoc.table())
+            .values(.{ title: "t", created_at: .Some(10i64), updated_at: .Some(20i64) })
+            .returning_one()?
+        assert row.created_at == 10i64 && row.updated_at == 20i64
+        let saved = WpSaveDoc.save(WpSaveDoc { id: row.id, title: "t2", created_at: 10i64, updated_at: 20i64 })?
+        assert saved.title == "t2"
+        assert saved.created_at == 10i64
+        assert saved.updated_at == 0i64
+    }
+}
+
+test "derive(clot.Entity): destroy supprime la ligne et renvoie le nombre affecté" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(WpSaveUser.create_table_sql(), [])?
+        let u = WpSaveUser.create(.{ email: "a@x.dev", name: "A" })?
+        assert WpSaveUser.destroy(u.id)? == 1i64
+        assert WpSaveUser.find(u.id)? is .None
+        assert WpSaveUser.destroy(u.id)? == 0i64
+    }
+}
