@@ -223,3 +223,238 @@ test "concurrency: tasks/scope — deux lectures concurrentes sur sqlite Memory"
         assert r2 == Result.Ok(10u64)
     }
 }
+
+// ---------------------------------------------------------------------------
+// WP-10.4 — vraie concurrence (PoolTasks) : writers SQLite, Busy, CAS
+
+priv fn conc_write_worker(prefix: str, rows: u64) -> u64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    sql.tx_retry_write(5u64, |mut tx: sql.Tx| -> Result<u64, sql.Error> {
+        for i in 0u64..rows {
+            let _ = try ConcProduct.create_in(tx, .{ sku: "${prefix}-${i}", name: "${prefix} ${i}" })
+        }
+        Result.Ok(rows)
+    })?
+}
+
+priv fn conc_write_four()
+    -> (
+        Result<u64, sql.Error>,
+        Result<u64, sql.Error>,
+        Result<u64, sql.Error>,
+        Result<u64, sql.Error>,
+    ) needs { sql.Db, std.sys.Clock, std.tasks.Tasks } {
+    scope {
+        let f0 = fork { conc_write_worker("W0", 25u64)? }
+        let f1 = fork { conc_write_worker("W1", 25u64)? }
+        let f2 = fork { conc_write_worker("W2", 25u64)? }
+        let f3 = fork { conc_write_worker("W3", 25u64)? }
+        (
+            std.tasks.Task.join(move f0),
+            std.tasks.Task.join(move f1),
+            std.tasks.Task.join(move f2),
+            std.tasks.Task.join(move f3),
+        )
+    }
+}
+
+test "concurrency: PoolTasks — 4 writers × 25 create_in sous tx_retry_write" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let (r0, r1, r2, r3) = conc_write_four()
+        assert r0 == Result.Ok(25u64)
+        assert r1 == Result.Ok(25u64)
+        assert r2 == Result.Ok(25u64)
+        assert r3 == Result.Ok(25u64)
+        assert conc_count()? == 100u64
+        assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("W0-24")).opt()? is .Some
+        assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("W1-24")).opt()? is .Some
+        assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("W2-24")).opt()? is .Some
+        assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("W3-24")).opt()? is .Some
+    }
+}
+
+priv fn conc_cas_once(id: i64, move name: str) -> u64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    try {
+        let row = ConcProduct.patch_at(id, 0i64, .{ name: .Set(name) })?
+        if row.version == 1i64 { 1u64 } else { 3u64 }
+    } catch {
+        clot.Error.Conflict { expected, actual } => if expected == 0i64 && actual == 1i64 { 2u64 } else { 3u64 }
+        clot.Error.Usage => 4u64
+        e => fail e
+    }
+}
+
+priv fn conc_cas_two(id: i64)
+    -> (Result<u64, sql.Error>, Result<u64, sql.Error>) needs { sql.Db, std.sys.Clock, std.tasks.Tasks } {
+    scope {
+        let f0 = fork { conc_cas_once(id, "CAS-A")? }
+        let f1 = fork { conc_cas_once(id, "CAS-B")? }
+        (
+            std.tasks.Task.join(move f0),
+            std.tasks.Task.join(move f1),
+        )
+    }
+}
+
+test "concurrency: PoolTasks — CAS concurrent, deux patch_at(v0) → 1 gagnant + 1 Conflict" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let created = ConcProduct.create(.{ sku: "CASRACE-1", name: "v0" })?
+        let (a, b) = conc_cas_two(created.id)
+        assert a == Result.Ok(1u64) || a == Result.Ok(2u64)
+        assert b == Result.Ok(1u64) || b == Result.Ok(2u64)
+        assert !(a == Result.Ok(1u64) && b == Result.Ok(1u64))
+        assert !(a == Result.Ok(2u64) && b == Result.Ok(2u64))
+        let after = ConcProduct.find_or_fail(created.id)?
+        assert after.version == 1i64
+        let a_won: bool = a == Result.Ok(1u64)
+        assert after.name == if a_won { "CAS-A" } else { "CAS-B" }
+    }
+}
+
+priv fn conc_arrive(arrived: std.sync.Shared<std.sync.Atomic<u64>>) {
+    let _: u64 = std.sync.Shared.with<std.sync.Atomic<u64>, u64>(arrived, |a: std.sync.Atomic<u64>| {
+        std.sync.Atomic.fetch_add<u64>(a, 1u64, std.sync.Ordering.AcqRel)
+    })
+    let waiting: bool = true
+    while waiting {
+        let n: u64 = std.sync.Shared.with<std.sync.Atomic<u64>, u64>(arrived, |a: std.sync.Atomic<u64>| {
+            std.sync.Atomic.load<u64>(a, std.sync.Ordering.Acquire)
+        })
+        if n >= 2u64 { break }
+    }
+}
+
+priv fn conc_cas_reread(
+    id: i64,
+    name: str,
+    arrived: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> u64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let current = ConcProduct.find_or_fail(id)?
+    conc_arrive(arrived)
+    let v: i64 = current.version
+    let wins = 0u64
+    let tries = 0u64
+    while wins == 0u64 && tries < 16u64 {
+        tries += 1u64
+        let ok: bool = try {
+            let _ = ConcProduct.patch_at(id, v, .{ name: .Set(name.clone()) })?
+            true
+        } catch {
+            clot.Error.Conflict { .. } => false
+            clot.Error.Usage => fail sql.Error.Usage
+            e => fail e
+        }
+        if ok {
+            wins = 1u64
+        } else {
+            v = ConcProduct.find_or_fail(id)?.version
+        }
+    }
+    wins
+}
+
+test "concurrency: PoolTasks — CAS concurrent avec relecture, les deux écritures réussissent" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let created = ConcProduct.create(.{ sku: "CASREREAD-1", name: "v0" })?
+        let arrived = std.sync.Shared.new_atomic<u64>(0u64)
+        let (a, b) = scope {
+            let f0 = fork { conc_cas_reread(created.id, "R-A", arrived)? }
+            let f1 = fork { conc_cas_reread(created.id, "R-B", arrived)? }
+            (
+                std.tasks.Task.join(move f0),
+                std.tasks.Task.join(move f1),
+            )
+        }
+        std.sync.Shared.release_atomic<u64>(move arrived)
+        assert a == Result.Ok(1u64)
+        assert b == Result.Ok(1u64)
+        let after = ConcProduct.find_or_fail(created.id)?
+        assert after.version == 2i64
+        assert after.name == "R-A" || after.name == "R-B"
+    }
+}
+
+priv fn conc_busy_holder(
+    started: std.sync.Shared<std.sync.Atomic<u64>>,
+    release: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    sql.tx_write() { mut tx =>
+        let row = ConcProduct.create_in(tx, .{ sku: "BUSY-HOLDER", name: "holder" })?
+        let _: () = std.sync.Shared.with<std.sync.Atomic<u64>, ()>(started, |a: std.sync.Atomic<u64>| {
+            std.sync.Atomic.store<u64>(a, 1u64, std.sync.Ordering.Release)
+        })
+        let spinning: bool = true
+        while spinning {
+            let r: u64 = std.sync.Shared.with<std.sync.Atomic<u64>, u64>(release, |a: std.sync.Atomic<u64>| {
+                std.sync.Atomic.load<u64>(a, std.sync.Ordering.Acquire)
+            })
+            if r != 0u64 { break }
+        }
+        row.id
+    }?
+}
+
+priv fn conc_busy_contender(
+    started: std.sync.Shared<std.sync.Atomic<u64>>,
+    release: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> Result<i64, sql.Error> needs { sql.Db, std.sys.Clock } {
+    let waiting: bool = true
+    while waiting {
+        let s: u64 = std.sync.Shared.with<std.sync.Atomic<u64>, u64>(started, |a: std.sync.Atomic<u64>| {
+            std.sync.Atomic.load<u64>(a, std.sync.Ordering.Acquire)
+        })
+        if s != 0u64 { break }
+    }
+    let attempt: Result<i64, sql.Error> = try {
+        sql.tx_write() { mut tx =>
+            let row = ConcProduct.create_in(tx, .{ sku: "BUSY-CONTENDER", name: "contender" })?
+            row.id
+        }?
+    }
+    let _: () = std.sync.Shared.with<std.sync.Atomic<u64>, ()>(release, |a: std.sync.Atomic<u64>| {
+        std.sync.Atomic.store<u64>(a, 1u64, std.sync.Ordering.Release)
+    })
+    attempt
+}
+
+priv fn conc_busy_contender_fail(
+    started: std.sync.Shared<std.sync.Atomic<u64>>,
+    release: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    match conc_busy_contender(started, release) {
+        Result.Ok(id) => id,
+        Result.Err(e) => fail e,
+    }
+}
+
+priv fn conc_busy_two(
+    started: std.sync.Shared<std.sync.Atomic<u64>>,
+    release: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> (Result<i64, sql.Error>, Result<i64, sql.Error>) needs { sql.Db, std.sys.Clock, std.tasks.Tasks } {
+    scope {
+        let fh = fork { conc_busy_holder(started, release)? }
+        let fc = fork { conc_busy_contender_fail(started, release)? }
+        (
+            std.tasks.Task.join(move fh),
+            std.tasks.Task.join(move fc),
+        )
+    }
+}
+
+test "concurrency: PoolTasks — Busy sans retry → le contender échoue Busy, aucun commit" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.MemoryWith(busy_ms: 0u64), std.tasks.Tasks = std.tasks.PoolTasks } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        let started = std.sync.Shared.new_atomic<u64>(0u64)
+        let release = std.sync.Shared.new_atomic<u64>(0u64)
+        let (holder, contender) = conc_busy_two(started, release)
+        std.sync.Shared.release_atomic<u64>(move started)
+        std.sync.Shared.release_atomic<u64>(move release)
+        assert holder.ok() is .Some
+        assert contender == Result.Err(sql.Error.Busy)
+        assert conc_count()? == 1u64
+        assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("BUSY-HOLDER")).opt()? is .Some
+        assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("BUSY-CONTENDER")).opt()? is .None
+    }
+}

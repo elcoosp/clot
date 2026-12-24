@@ -165,22 +165,40 @@ Tests : `concurrency: tx_retry_write — Busy au 1er essai puis commit au 2e` et
   test `concurrency: pagination complète — 200 lignes, pages de 25, ordre déterministe`.
   `next_after` vaut `.None` quand il n'y a plus de lignes (pas de page vide finale).
 
-## 7. `tasks` / `scope` sur SQLite Memory
+## 7. `tasks` / `scope` : vraie concurrence (`PoolTasks`) et SQLite
 
-`scope { fork { ... } }` compile et s'exécute sur `sql.sqlite.Memory` avec
-`std.tasks.Tasks = std.tasks.Tasks.Deterministic` (tâches exécutées inline, ordre déterministe) :
+`pkg/clot/package.blood` déclare `.Scheduler` dans `test_caps` ; `blood check` et `blood test`
+l'acceptent. Un test force donc des tâches OS réelles avec
+`provide { std.tasks.Tasks = std.tasks.PoolTasks }` (les tests qui ne le forcent pas restent sur
+le défaut de la VM de test).
+
+- **Writers multiples (4 × 25)** : `scope { fork ×4 }`, chaque tâche écrit 25 lignes via
+  `ConcProduct.create_in` dans `sql.tx_retry_write(5, …)` sur `sql.sqlite.Memory`. Le pool SQLite
+  sérialise les writers (Channel writer + `busy_ms` = 5000 par défaut) : résultat 4 × `Ok(25)`,
+  100 lignes en base, zéro échec non récupéré. Avec ce `busy_ms` par défaut, `begin` attend le
+  verrou au lieu de rendre `Busy` : `tx_retry_write` reste actif mais ne déclenche aucun retry ;
+  c'est le test Busy qui force la contention. `Memory` suffit — aucun fichier WAL n'est requis.
+- **Busy non retenté** : avec `sql.sqlite.MemoryWith(busy_ms: 0)`, un holder ouvre
+  `sql.tx_write`, insère une ligne, puis attend (atomics `Shared`) qu'un contender tente sa
+  propre transaction. Le contender échoue `sql.Error.Busy` sans retry, sa ligne n'est pas
+  commitée, total = 1. Déterministe : le holder ne relâche le verrou qu'après la tentative du
+  contender.
+- **CAS concurrent** : deux tâches `patch_at(id, 0, …)` en `PoolTasks` → exactement une gagne
+  (version 0 → 1), l'autre rend `Conflict { expected: 0, actual: 1 }` ; version finale = 1.
+  Avec relecture (`find_or_fail` puis `patch_at` après `Conflict`, boucle bornée), les deux
+  tâches réussissent et la version finale vaut 2 (incrémentée une fois par écriture réussie).
+
+Ce qui est réellement concurrent : les quatre tests `PoolTasks` (threads OS, `fork`, barrière
+atomique, contention sur le pool SQLite). Le test historique `tasks/scope` reste en
+`Tasks.Deterministic` (inline, ordre déterministe) pour vérifier que `scope/fork` compile et
+partage le `sql.Db`. `sql.sqlite.Open` / `MemoryWith(busy_ms: …)` exposent le même pool.
 
 ```blood
-provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
     let (r1, r2) = conc_counts_two()   // scope { fork { count } ; fork { count } }
     assert r1 == Result.Ok(10u64) && r2 == Result.Ok(10u64)
 }
 ```
-
-Limite connue : `pkg/clot/package.blood` n'a pas `.Scheduler` dans `test_caps`, donc les tests
-de ce paquet ne lancent pas `std.tasks.PoolTasks` (vrais threads). La contention réelle de
-writers SQLite et les retries sous course ne sont donc pas couverts ici ; le chemin de retry
-est couvert de façon déterministe par un `Busy` scripté dans `tx_retry_write`.
 
 ## 8. PostgreSQL et pool
 
@@ -203,3 +221,7 @@ par l'adaptateur), et jamais de handle `sql.Tx` partagé entre tasks.
 | stress — 500 create_in | 500 inserts dans une seule tx + count |
 | pagination 200 / 25 | 8 pages, 200 ids strictement croissants |
 | tasks/scope — deux lectures | `scope { fork }` compile et lit 2× le même état (Tasks.Deterministic) |
+| PoolTasks — 4 writers × 25 | 4 tâches réelles écrivent 100 lignes via `tx_retry_write(5)`, 0 échec |
+| PoolTasks — CAS concurrent deux `patch_at(v0)` | 1 gagnant (version 1), 1 `Conflict { 0, 1 }`, version finale 1 |
+| PoolTasks — CAS concurrent avec relecture | les deux écrivent, version finale 2 |
+| PoolTasks — Busy sans retry | `MemoryWith(busy_ms: 0)`, contender échoue `Busy`, aucun commit partiel |
