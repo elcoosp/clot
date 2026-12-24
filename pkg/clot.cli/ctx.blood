@@ -18,19 +18,9 @@ priv fn load_files(dir: str) -> Option<Vec<clot.MigrationFile>> needs { std.sys.
     }
 }
 
-/// Catalogue modèle : exécute les `create_sql` dans une base SQLite mémoire puis introspecte.
-priv fn model_catalog_of(tables: [clot.Table]) -> Option<clot.migrate.Catalog> needs { std.sys.Clock, std.sys.Stdio } {
-    try {
-        let cat: clot.migrate.Catalog = provide { sql.sqlite.Memory } {
-            clot.migrate.model_catalog(tables.clone())?
-        }
-        Option.Some(cat)
-    } catch {
-        _ => {
-            std.sys.Stdio.eprintln("clot: construction du catalogue modèle impossible")
-            Option.None
-        }
-    }
+/// Catalogue modèle : parse les `create_sql` en mémoire (aucune base requise).
+priv fn model_catalog_of(tables: [clot.Table]) -> Option<clot.migrate.Catalog> from {} {
+    Option.Some(clot.migrate.model_catalog_direct(tables))
 }
 
 /// Catalogue cible : rejoue chaque `up` dans une base SQLite mémoire puis introspecte.

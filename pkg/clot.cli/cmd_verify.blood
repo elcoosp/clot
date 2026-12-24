@@ -22,7 +22,7 @@ pub fn cmd_verify(dir: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio 
     if ok { 0u8 } else { 1u8 }
 }
 
-pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
         Option.Some(c) => c,
         Option.None => {

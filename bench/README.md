@@ -57,8 +57,29 @@ cas limites (défauts avec espaces/quotes, `STRICT`, `WITHOUT ROWID`, PK/UNIQUE 
 
 Limites explicites du parseur : `CREATE TABLE` seulement (les index explicites `CREATE INDEX`
 ne font pas partie de `clot.Table.create_sql`) ; formes SQLite hors sortie spatter (tables sans
-parenthèses, `SELECT ... AS`, index partiels) ignorées. `model_catalog` (replay) reste le chemin
-de référence ; `model_catalog_direct` n'est pas encore branché dans `diff`/`plan`.
+parenthèses, `SELECT ... AS`, index partiels) ignorées.
+
+### WP-8.1 — `model_catalog_direct` chemin par défaut
+
+`diff.plan` et le CLI (`model_catalog_of`) construisent désormais le catalogue modèle via
+`model_catalog_direct` : plus aucune base SQLite mémoire n'est nécessaire pour le catalogue modèle
+(`clot.cli.cmd_snapshot` n'a plus besoin de `std.sys.Clock`). `model_catalog` (replay SQLite) reste
+public comme référence d'équivalence dans `parse_sqlite_ddl_tests` et les tests de convergence.
+
+| Mesure (release, médiane, 2026-12-24) | WP-7.1 | WP-8.1 |
+| --- | ---: | ---: |
+| catalog 100 tables — replay (`model_catalog`) | 35 610 000 ns (35,61 ms) | 48 700 750 ns (48,70 ms) |
+| catalog 100 tables — direct (`model_catalog_direct`, défaut) | 224 500 ns (0,22 ms) | 218 500 ns (0,22 ms) |
+| catalog 3 tables — direct | 6 708 ns (0,0067 ms) | 6 500 ns (0,0067 ms) |
+| diff(cat, cat) 100 tables | 105 250 ns (0,105 ms) | 108 958 ns (0,109 ms) |
+| CRUD create + find | 17 250 ns (0,017 ms) | 17 916 ns (0,018 ms) |
+
+Le replay reste dans la fourchette 35–65 ms selon la charge machine ; le parse direct reste
+sous 0,3 ms. En dev (`./bench/run.sh --dev`, même machine) : direct 3 tables 31 500 ns,
+direct 100 tables 1 468 792 ns, replay 3 tables 3 559 000 ns, replay 100 tables 1 284 942 916 ns,
+`diff(cat, cat)` 100 tables 294 834 ns, CRUD 212 792 ns. En dev, le cas `bench` seul dure ~33 s
+et dépasse donc le timeout par défaut de 30 s de `blood test` ; le statut CI/bench n'est pas
+affecté (le job bench lancé via `bench/run.sh` passe).
 
 Mode dev (`blood test bench --dev`) :
 
