@@ -1,43 +1,43 @@
-# Observabilité — clot
+# Observability — clot
 
-> Vérifié contre Blood 0.0.21, `pkg/sql` et `sql.sqlite` de la toolchain.
-> Tests de `clot.LogQueries` : `pkg/clot/observe_tests.blood`
+> Verified against Blood 0.0.21, `pkg/sql` and `sql.sqlite` from the toolchain.
+> `clot.LogQueries` tests: `pkg/clot/observe_tests.blood`
 > (`blood test pkg/clot -k "observe:"`).
 
-`clot` n'a aucune dépendance dure à l'observabilité : rien n'est installé par défaut, aucune
-horloge n'est requise et aucun coût n'est payé hors des couches fournies explicitement. Toutes
-les couches sont des `sql.Db` optionnelles, empilables avec `provide`, qui enveloppent le
-`Db` sous-jacent sans changer l'API des entités ni le SQL généré.
+`clot` has no hard dependency on observability: nothing is installed by default, no clock is
+required, and no cost is paid outside the layers provided explicitly. All
+layers are optional `sql.Db` wrappers, stackable with `provide`, which wrap the
+underlying `Db` without changing the entities' API or the generated SQL.
 
-## 1. Couches disponibles
+## 1. Available layers
 
-| Couche | `needs` | Rôle |
+| Layer | `needs` | Role |
 | --- | --- | --- |
-| `clot.LogQueries` | `sql.Db, std.Log` | Journalise chaque opération SQL dans `std.Log`, target `"clot.query"`, niveau `Info`. Champs : `kind`, `table` (si détectable), `param_count`. Sans état ni horloge. |
-| `sql.SlowLog(threshold_ms)` | `sql.Db, std.sys.Clock, std.Log` | Émet un événement `Warn` sur `"sql.slow"` quand une requête dépasse `threshold_ms`. Champs : `op`, `sql`, `elapsed_ms`, `elapsed_ns`. |
-| `sql.QueryBudget(max_queries)` | `sql.Db` | Plafonne le nombre de statements de la portée (`sql.Error.Usage` au dépassement). Inspection via `sql.QueryBudgetCtrl` : `used()`, `remaining()`, `limit()`. |
-| `sql.ReadOnly` | `sql.Db` | Refuse les écritures (`Exec`, `Returning`, `exec_script`, transactions non `ReadOnly`) avec `sql.Error.Usage`. |
-| `sql.Recorder(dialect)` | — | Double de test `sql.Db` qui enregistre les appels ; inspection via `sql.RecorderCtrl` (`push_*`, `calls()`, `call_count()`, `clear_calls()`, `reset()`). |
+| `clot.LogQueries` | `sql.Db, std.Log` | Logs each SQL operation to `std.Log`, target `"clot.query"`, level `Info`. Fields: `kind`, `table` (if detectable), `param_count`. Stateless, no clock. |
+| `sql.SlowLog(threshold_ms)` | `sql.Db, std.sys.Clock, std.Log` | Emits a `Warn` event on `"sql.slow"` when a query exceeds `threshold_ms`. Fields: `op`, `sql`, `elapsed_ms`, `elapsed_ns`. |
+| `sql.QueryBudget(max_queries)` | `sql.Db` | Caps the number of statements in scope (`sql.Error.Usage` on overflow). Inspect via `sql.QueryBudgetCtrl`: `used()`, `remaining()`, `limit()`. |
+| `sql.ReadOnly` | `sql.Db` | Rejects writes (`Exec`, `Returning`, `exec_script`, non-`ReadOnly` transactions) with `sql.Error.Usage`. |
+| `sql.Recorder(dialect)` | — | Test double `sql.Db` that records calls; inspect via `sql.RecorderCtrl` (`push_*`, `calls()`, `call_count()`, `clear_calls()`, `reset()`). |
 
-### `clot.LogQueries` en détail
+### `clot.LogQueries` in detail
 
-- Un événement par appel de `Db.run`, par opération de `Db.run_batch` (le batch n'est délégué
-  qu'une fois au `Db` sous-jacent), plus `exec_script`, `begin`, `commit`, `rollback` et
+- One event per `Db.run` call, per `Db.run_batch` operation (the batch is delegated
+  only once to the underlying `Db`), plus `exec_script`, `begin`, `commit`, `rollback`, and
   `run_savepoint`.
-- `kind` vaut `query` / `exec` / `returning`, préfixé `tx_` dans une transaction (`tx_query`,
-  `tx_exec`, `tx_returning`), ou `begin`, `commit`, `rollback`, `savepoint`, `exec_script`.
-- `table` est extraite du SQL quand le motif est simple : `INSERT INTO "t"`, `UPDATE "t"`,
-  `DELETE FROM "t"`, `SELECT ... FROM "t"` (identifiants entre guillemets, crochets ou nus).
-  Le champ est omis si aucune table n'est détectable.
-- `param_count` est le nombre de paramètres liés ; **les valeurs ne sont jamais journalisées**
-  (pas de fuite de secrets), ni le texte SQL.
-- Aucun `elapsed_ns` : pour le timing, empiler `sql.SlowLog` (qui exige une horloge) ou
-  fournir `std.Log` de son choix. `std.Log` par défaut est `std.Log.Null` (aucun coût).
+- `kind` is `query` / `exec` / `returning`, prefixed with `tx_` inside a transaction (`tx_query`,
+  `tx_exec`, `tx_returning`), or `begin`, `commit`, `rollback`, `savepoint`, `exec_script`.
+- `table` is extracted from the SQL when the pattern is simple: `INSERT INTO "t"`, `UPDATE "t"`,
+  `DELETE FROM "t"`, `SELECT ... FROM "t"` (identifiers in quotes, brackets, or bare).
+  The field is omitted if no table is detectable.
+- `param_count` is the number of bound parameters; **values are never logged**
+  (no secret leakage), nor is the SQL text.
+- No `elapsed_ns`: for timing, stack `sql.SlowLog` (which requires a clock) or
+  provide a `std.Log` of your choice. The default `std.Log` is `std.Log.Null` (no cost).
 
-## 2. Empiler les couches
+## 2. Stacking layers
 
-L'ordre de `provide` détermine l'ordre effectif : la couche la plus interne fournit le `Db` que
-voient les couches externes. Pour observer à la fois le timing, le budget et le journal :
+The order of `provide` determines the effective order: the innermost layer provides the `Db`
+seen by the outer layers. To observe timing, budget, and logging at once:
 
 ```blood
 provide { std.sys.Clock.Live, sql.sqlite.Memory } {
@@ -54,14 +54,14 @@ provide { std.sys.Clock.Live, sql.sqlite.Memory } {
 }
 ```
 
-Dans cet empilement, chaque statement passe par `QueryBudget` → `SlowLog` → `LogQueries` →
-`sql.sqlite.Memory`. Le budget voit les mêmes appels que les autres couches ; les événements
-`clot.query` sont émis même si une couche externe refuse ou si le `Db` échoue.
+In this stack, each statement goes through `QueryBudget` → `SlowLog` → `LogQueries` →
+`sql.sqlite.Memory`. The budget sees the same calls as the other layers; `clot.query`
+events are emitted even if an outer layer rejects or if the `Db` fails.
 
-Empilements usuels :
+Common stacks:
 
 ```blood
-// Lecture seule, sans journalisation (ex. requête de reporting)
+// Read-only, without logging (e.g. reporting query)
 provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
     provide { sql.ReadOnly } {
         provide { sql.QueryBudget(10u64) } {
@@ -70,7 +70,7 @@ provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
     }
 }
 
-// Harnais de test : Recorder remplace le backend, SlowLog + LogQueries restent testables
+// Test harness: Recorder replaces the backend, SlowLog + LogQueries remain testable
 provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Sqlite) } {
     sql.RecorderCtrl.push_rows(...)
     provide { sql.SlowLog(10u64) } {
@@ -79,28 +79,28 @@ provide { std.sys.Clock.Fixed, sql.Recorder(sql.Dialect.Sqlite) } {
 }
 ```
 
-Notes d'ordre :
+Ordering notes:
 
-- `sql.ReadOnly` doit envelopper `sql.InTx` pour que `sql.savepoint` et les `_in(tx)` restent
-  utilisables ; un `ReadOnly` interne rejette `Db.begin(TxMode.Deferred)`.
-- `sql.SlowLog` et `clot.LogQueries` ne lisent pas le SQL pour gating : ils se composent dans
-  n'importe quel ordre avec `QueryBudget` et `ReadOnly`.
-- `clot.LogQueries` n'exige pas `std.sys.Clock` ; il fonctionne sous `std.Log.Null` sans
-  allocation quand le niveau `Info`/target `"clot.query"` est désactivé.
+- `sql.ReadOnly` must wrap `sql.InTx` so that `sql.savepoint` and the `_in(tx)` variants remain
+  usable; an inner `ReadOnly` rejects `Db.begin(TxMode.Deferred)`.
+- `sql.SlowLog` and `clot.LogQueries` do not read the SQL for gating: they compose in
+  any order with `QueryBudget` and `ReadOnly`.
+- `clot.LogQueries` does not require `std.sys.Clock`; it works under `std.Log.Null` without
+  allocation when the `Info` level / `"clot.query"` target is disabled.
 
-## 3. Capturer les logs dans les tests
+## 3. Capturing logs in tests
 
-Fournir une couche `std.Log` de test (comme `MwLogBuf` dans `pkg/sql/middleware_tests.blood`)
-qui accumule `(level, target, msg, fields)` dans un `Mutex`, puis `drain()` après le bloc
-`provide { clot.LogQueries }`. Vérifier le nombre exact d'entrées, `target == "clot.query"`,
-`kind`, `table` et `param_count`, et qu'une requête hors couche n'ajoute rien.
+Provide a test `std.Log` layer (like `MwLogBuf` in `pkg/sql/middleware_tests.blood`)
+that accumulates `(level, target, msg, fields)` in a `Mutex`, then `drain()` after the
+`provide { clot.LogQueries }` block. Check the exact number of entries, `target == "clot.query"`,
+`kind`, `table`, and `param_count`, and that a query outside the layer adds nothing.
 
-## 4. Limites
+## 4. Limitations
 
-- Pas de compteur global `count_ops()` : la couche est sans état ; compter les événements
-  revient à compter les entrées du sink `std.Log`.
-- Pas de `elapsed_ns` dans `clot.query` : utiliser `sql.SlowLog` pour le temps.
-- Détection de table volontairement simple (passe 1 token) : sous-requêtes, `FROM` de jointure
-  et alias ne sont pas résolus ; `table` est omis ou approché dans ces cas.
-- `clot.Observer` (Noop/Metrics) resté au backlog v1.1 : `clot.LogQueries` est la couche
-  d'observabilité livrée en v0.1.
+- No global `count_ops()` counter: the layer is stateless; counting events
+  amounts to counting entries in the `std.Log` sink.
+- No `elapsed_ns` in `clot.query`: use `sql.SlowLog` for timing.
+- Table detection is deliberately simple (1-token pass): subqueries, join `FROM`,
+  and aliases are not resolved; `table` is omitted or approximate in those cases.
+- `clot.Observer` (Noop/Metrics) remains in the v1.1 backlog: `clot.LogQueries` is the
+  observability layer shipped in v0.1.

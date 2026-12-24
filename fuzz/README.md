@@ -1,82 +1,82 @@
-# Fuzz des migrations clot
+# clot migration fuzzing
 
-## 1. Fuzz différentiel contre sqlite3 (`differential.py`)
+## 1. Differential fuzzing against sqlite3 (`differential.py`)
 
-Compare la décision de clot (`clot.migrate.model_catalog_direct` / `catalog_from_ddl` et
-`clot.migrate.diff`) à la vérité du moteur SQLite (module Python `sqlite3`).
+Compares clot's decision (`clot.migrate.model_catalog_direct` / `catalog_from_ddl` and
+`clot.migrate.diff`) with the SQLite engine's ground truth (Python `sqlite3` module).
 
 ```sh
 python3 fuzz/differential.py --cases 1000 --seed 1
 ```
 
-Options : `--cases N` (défaut 200), `--seed S` (défaut 1). Sortie 1 si un échec, et les
-10 premiers cas fautifs.
+Options: `--cases N` (default 200), `--seed S` (default 1). Exits 1 on a failure, and prints the
+first 10 faulty cases.
 
-### Ce qui est généré
+### What is generated
 
-Pour chaque cas, un schéma SQLite aléatoire (1 à 4 tables `t0..tN`) avec :
+For each case, a random SQLite schema (1 to 4 tables `t0..tN`) with:
 
-- clés primaires : `INTEGER PRIMARY KEY`, `INTEGER PRIMARY KEY AUTOINCREMENT`,
-  `TEXT PRIMARY KEY`, ou composite `PRIMARY KEY (a, b)` ;
-- colonnes `INTEGER` / `TEXT` / `REAL` / `BLOB` / `NUMERIC` (ce dernier et `TRUE`/`FALSE`
-  pour les défauts boolean, représentés par `INTEGER` comme chez spatter) avec `NOT NULL`,
-  `UNIQUE`, la combinaison `NOT NULL UNIQUE`, et `DEFAULT` littéral (`0`, `1`, `-5`,
+- primary keys: `INTEGER PRIMARY KEY`, `INTEGER PRIMARY KEY AUTOINCREMENT`,
+  `TEXT PRIMARY KEY`, or composite `PRIMARY KEY (a, b)`;
+- `INTEGER` / `TEXT` / `REAL` / `BLOB` / `NUMERIC` columns (the latter and `TRUE`/`FALSE`
+  for boolean defaults, represented as `INTEGER` as in spatter) with `NOT NULL`,
+  `UNIQUE`, the `NOT NULL UNIQUE` combination, and literal `DEFAULT` (`0`, `1`, `-5`,
   `TRUE`, `FALSE`, `NULL`, `'x'`, `'a b'`, `''`, `'it''s'`, `'NULL'`, `1.5`, `-2.25`,
-  `x'00'`, `x'abcd'`) ;
-- `STRICT` (25 % des tables, types limités à `INTEGER`/`TEXT`/`REAL`/`BLOB`) et
-  `WITHOUT ROWID` (20 %, clé primaire obligatoire, jamais avec `AUTOINCREMENT`), seuls ou
-  combinés (`WITHOUT ROWID, STRICT`) ;
-- `CHECK` de colonne et de table, avec ou sans nom `CONSTRAINT` ;
-- clés étrangères vers une table précédente (`REFERENCES t (id)` avec colonne cible explicite,
-  `ON DELETE` / `ON UPDATE` parmi `NO ACTION`, `CASCADE`, `SET NULL`, `RESTRICT`) ;
-- contraintes de table `UNIQUE(c0)` / `UNIQUE(c0, c1)`, avec ou sans nom `CONSTRAINT`.
+  `x'00'`, `x'abcd'`);
+- `STRICT` (25% of tables, types limited to `INTEGER`/`TEXT`/`REAL`/`BLOB`) and
+  `WITHOUT ROWID` (20%, primary key required, never with `AUTOINCREMENT`), alone or
+  combined (`WITHOUT ROWID, STRICT`);
+- column and table `CHECK` constraints, with or without a `CONSTRAINT` name;
+- foreign keys to a preceding table (`REFERENCES t (id)` with explicit target column,
+  `ON DELETE` / `ON UPDATE` among `NO ACTION`, `CASCADE`, `SET NULL`, `RESTRICT`);
+- table constraints `UNIQUE(c0)` / `UNIQUE(c0, c1)`, with or without a `CONSTRAINT` name.
 
-Les DDL suivent exactement les formes que `spatter.sqlite.create_table_sql` sait émettre :
-`CREATE TABLE IF NOT EXISTS`, identifiants quotés, ordre des contraintes de colonne
-(`PRIMARY KEY`, `NOT NULL`, `UNIQUE`, `DEFAULT`, `REFERENCES`, `CHECK`), puis
-`PRIMARY KEY`/`UNIQUE`/`CHECK` de table et suffixe `WITHOUT ROWID, STRICT`. Ne sont donc pas
-générés : `GENERATED`, `REFERENCES` sans colonne cible, `FOREIGN KEY` de table,`COLLATE`,
-ni `NUMERIC` dans une table `STRICT` (refusé par SQLite).
+The DDLs follow exactly the shapes `spatter.sqlite.create_table_sql` can emit:
+`CREATE TABLE IF NOT EXISTS`, quoted identifiers, column constraint order
+(`PRIMARY KEY`, `NOT NULL`, `UNIQUE`, `DEFAULT`, `REFERENCES`, `CHECK`), then
+table-level `PRIMARY KEY`/`UNIQUE`/`CHECK` and the `WITHOUT ROWID, STRICT` suffix. Therefore the
+following are not generated: `GENERATED`, `REFERENCES` without a target column, table-level `FOREIGN KEY`, `COLLATE`,
+or `NUMERIC` in a `STRICT` table (rejected by SQLite).
 
-Puis 1 à 3 évolutions aléatoires (cible = vivant + évolutions) :
+Then 1 to 3 random changes (target = live + changes):
 
-- ajout de colonne (`nullable`, `DEFAULT`, ou `NOT NULL DEFAULT`, types compatibles
-  `STRICT`) ;
-- ajout de table ;
-- suppression de colonne ;
-- changement de type ;
-- ajout d'`UNIQUE` sur une colonne existante.
+- adding a column (`nullable`, `DEFAULT`, or `NOT NULL DEFAULT`, `STRICT`-compatible
+  types);
+- adding a table;
+- dropping a column;
+- changing a type;
+- adding `UNIQUE` to an existing column.
 
-### Sonde Blood
+### Blood probe
 
-Le côté clot est exécuté par une sonde Blood, `pkg/clot/migrate/differential_probe_tests.blood`
-(test `differential probe`, no-op sans variables d'environnement) : le harnais écrit un lot de cas
-dans un fichier temporaire, positionne `CLOT_PROBE_IN` / `CLOT_PROBE_OUT`, lance
-`blood test pkg/clot -k "differential probe"`, et relit une ligne JSON par cas. Une seule
-invocation Blood traite tout le lot (pas un processus par cas).
+The clot side is executed by a Blood probe, `pkg/clot/migrate/differential_probe_tests.blood`
+(test `differential probe`, no-op without environment variables): the harness writes a batch of cases
+to a temporary file, sets `CLOT_PROBE_IN` / `CLOT_PROBE_OUT`, runs
+`blood test pkg/clot -k "differential probe"`, and reads back one JSON line per case. A single
+Blood invocation processes the whole batch (not one process per case).
 
-La sonde renvoie, par cas : le rendu canonique du catalogue direct de la cible
-(`model_catalog_direct`), le rendu canonique de la base vivante (SQLite mémoire via
-`live_catalog`), et le plan (`steps` avec sql/destructive/table, `problems` avec
+For each case, the probe returns: the canonical rendering of the target's direct catalog
+(`model_catalog_direct`), the canonical rendering of the live database (in-memory SQLite via
+`live_catalog`), and the plan (`steps` with sql/destructive/table, `problems` with
 table/column/kind/message).
 
-### Ce qui est vérifié
+### What is checked
 
-1. **Équivalence du catalogue** : `canonical(catalog_from_ddl(cible))` == canonique de
-   l'introspection `sqlite3` de la cible (PRAGMA `table_info`/`index_list`/`index_info`/
-   `foreign_key_list` + `sqlite_master`). Même vérification pour le catalogue vivant
+1. **Catalog equivalence**: `canonical(catalog_from_ddl(target))` == canonical rendering of
+   the `sqlite3` introspection of the target (PRAGMA `table_info`/`index_list`/`index_info`/
+   `foreign_key_list` + `sqlite_master`). Same check for the live catalog
    (`introspect_sqlite`).
-2. **Plan sans problème** : si `diff` ne renvoie aucun `Problem`, tous les steps sont non
-   destructifs, et leur application à une base `sqlite3` chargée avec le schéma vivant donne
-   exactement le catalogue de la cible.
-3. **Plan bloquant** : si `diff` renvoie au moins un `Problem`, les catalogues `sqlite3`
-   vivant et cible diffèrent réellement, et chaque problème correspond à une différence réelle
-   (type, nullabilité, défaut, unique, PK, FK, colonne manquante ou réécriture requise).
-4. Aucun step destructif n'est émis quand le plan bloque (P1).
+2. **Problem-free plan**: if `diff` returns no `Problem`, all steps are non-
+   destructive, and applying them to a `sqlite3` database loaded with the live schema yields
+   exactly the target catalog.
+3. **Blocking plan**: if `diff` returns at least one `Problem`, the live and target `sqlite3`
+   catalogs really differ, and each problem corresponds to a real difference
+   (type, nullability, default, unique, PK, FK, missing column, or required rewrite).
+4. No destructive step is emitted when the plan blocks (P1).
 
-### Résultats observés
+### Observed results
 
-Mac mini, macOS arm64, Blood 0.0.21, Python 3.9.6 / SQLite 3.51.0 (2026-12-24, WP-11.3) :
+Mac mini, macOS arm64, Blood 0.0.21, Python 3.9.6 / SQLite 3.51.0 (2026-12-24, WP-11.3):
 
 ```text
 $ python3 fuzz/differential.py --cases 500 --seed 1
@@ -96,48 +96,48 @@ plans sans problem: 574 (appliqués), bloquants: 1426, steps: 1587
 ok
 ```
 
-Autres passes : seeds 2 et 3 (2 000 cas chacune) → 0 échec ; seed 42, 5 000 cas →
-1 532 plans appliqués, 3 468 bloquants, 3 983 steps, 0 échec (~15 s).
+Other passes: seeds 2 and 3 (2,000 cases each) → 0 failures; seed 42, 5,000 cases →
+1,532 applied plans, 3,468 blocking, 3,983 steps, 0 failures (~15 s).
 
-La première passe étendue (500 cas, seed 1) a révélé une divergence réelle : pour une table
-`WITHOUT ROWID` dont la clé primaire est une seule colonne `INTEGER`, SQLite numérote
-l'index de la clé primaire après les index `UNIQUE` (`sqlite_autoindex_t_2` quand un
-`UNIQUE` existe, `_3` avec deux `UNIQUE`), sauf si un `UNIQUE` porte sur la même colonne
-(il est alors dédoublonné). `catalog_from_ddl` attribuait `_1` à la clé primaire. Corrigé
-dans `ddl_finish_table` et couvert par le test Blood
+The first extended pass (500 cases, seed 1) revealed a real divergence: for a table
+`WITHOUT ROWID` whose primary key is a single `INTEGER` column, SQLite numbers the
+primary key index after the `UNIQUE` indexes (`sqlite_autoindex_t_2` when one
+`UNIQUE` exists, `_3` with two `UNIQUE`s), unless a `UNIQUE` covers the same column
+(it is then deduplicated). `catalog_from_ddl` assigned `_1` to the primary key. Fixed
+in `ddl_finish_table` and covered by the Blood test
 `parse_ddl: WITHOUT ROWID cle INTEGER PK numerote son index apres les UNIQUE`.
 
-### Limites
+### Limitations
 
-- Les évolutions sont un sous-ensemble volontairement restreint (pas de `RENAME`, pas de
-  changement de FK, pas de table supprimée, pas de données) ; le fuzz cible le chemin
-  `diff → apply → catalogue`, pas les migrations de données.
-- Pas de `GENERATED` (non productible par spatter), ni `REFERENCES` sans colonne cible,
-  `FOREIGN KEY` de table ou `COLLATE` dans les schémas générés (alignés sur spatter).
-- `CHECK` n'apparaît pas dans le `Catalog` : le fuzz vérifie que son parsing ne perturbe pas
-  le reste du DDL, pas une équivalence sémantique de la contrainte. `STRICT`/`WITHOUT ROWID`
-  ne sont comparés qu'à travers leurs effets d'introspection (`not_null` implicite, index
-  `pk`), pas comme attributs de table.
-- Quand clot bloque, le harnais vérifie la réalité de chaque problème mais n'exécute pas de
-  réécriture manuelle.
-- Dépend de la toolchain Blood (test compilé à la première invocation, ~25 s à froid).
+- The changes are a deliberately restricted subset (no `RENAME`, no
+  FK change, no dropped table, no data); the fuzzer targets the
+  `diff → apply → catalog` path, not data migrations.
+- No `GENERATED` (not producible by spatter), nor `REFERENCES` without a target column,
+  table-level `FOREIGN KEY`, or `COLLATE` in generated schemas (aligned with spatter).
+- `CHECK` does not appear in the `Catalog`: the fuzzer checks that its parsing does not disturb
+  the rest of the DDL, not semantic equivalence of the constraint. `STRICT`/`WITHOUT ROWID`
+  are compared only through their introspection effects (implicit `not_null`, `pk`
+  index), not as table attributes.
+- When clot blocks, the harness checks the reality of each problem but does not perform a
+  manual rewrite.
+- Depends on the Blood toolchain (test compiled on first invocation, ~25 s cold).
 
-## 2. Fuzz de convergence (historique)
+## 2. Convergence fuzzing (historical)
 
-Le générateur Blood de `pkg/clot/migrate/convergence_tests.blood` s'exécute comme test du
-package `clot` :
+The Blood generator in `pkg/clot/migrate/convergence_tests.blood` runs as a test of the
+`clot` package:
 
 ```sh
 ./fuzz/run.sh
-# équivalent à : blood test pkg/clot -k convergence
+# equivalent to: blood test pkg/clot -k convergence
 ```
 
-24 seeds LCG fixées construisent 1 à 4 tables `t0..tN` (`id INTEGER PRIMARY KEY` plus 1 à 3
-colonnes `INTEGER`/`TEXT`/`REAL`, contraintes nullable/DEFAULT/NOT NULL/UNIQUE/FK) et un DDL
-cible partiel qui ne produit que des `CREATE TABLE` et `ADD COLUMN`. Invariants vérifiés :
-`diff` sans `Problem`, P1/P2, application sur base SQLite mémoire, `canonical(applied) ==
-canonical(model)`, second diff vide (P4).
+24 fixed LCG seeds build 1 to 4 tables `t0..tN` (`id INTEGER PRIMARY KEY` plus 1 to 3
+`INTEGER`/`TEXT`/`REAL` columns, nullable/DEFAULT/NOT NULL/UNIQUE/FK constraints) and a partial
+target DDL that only produces `CREATE TABLE` and `ADD COLUMN`. Invariants checked:
+problem-free `diff`, P1/P2, application to an in-memory SQLite database, `canonical(applied) ==
+canonical(model)`, empty second diff (P4).
 
-Résultat observé (Blood 0.0.21) : `ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0
-refused=0` (24 seeds, ~46 s en mode dev). C'est une convergence interne, pas un différentiel
-`sqlite3` — le différentiel est `differential.py` ci-dessus.
+Observed result (Blood 0.0.21): `ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0
+refused=0` (24 seeds, ~46 s in dev mode). This is internal convergence, not a
+`sqlite3` differential — the differential is `differential.py` above.
