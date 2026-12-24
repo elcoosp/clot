@@ -1,0 +1,301 @@
+/// Tests adverses (WP-9.4) : identifiants hostiles, valeurs liées, scaffold, fichiers, logs.
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp94_items", strict: true)
+@clot.Entity()
+pub struct Wp94Item {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub label: str,
+    pub note: str,
+}
+
+priv fn sec_col(name: str, ty: str, not_null: bool, default_expr: Option<str>, pk: bool, unique: bool) -> clot.migrate.ColCat {
+    clot.migrate.ColCat {
+        name: name.clone(),
+        sql_type: ty.clone(),
+        not_null: not_null,
+        default_expr: default_expr.clone(),
+        pk: pk,
+        unique: unique,
+    }
+}
+
+priv fn sec_table(name: str, cols: Vec<clot.migrate.ColCat>, indexes: Vec<clot.migrate.IdxCat>) -> clot.migrate.TableCat {
+    clot.migrate.TableCat { name: name.clone(), columns: cols.clone(), fks: [], indexes: indexes.clone() }
+}
+
+priv fn sec_cat(tables: Vec<clot.migrate.TableCat>) -> clot.migrate.Catalog {
+    clot.migrate.Catalog { tables: tables.clone() }
+}
+
+test "security: diff quote les identifiants hostiles (table, colonne)" {
+    let hostile_table: str = "users\"; DROP TABLE x; --"
+    let hostile_col: str = "weird\"quote"
+    let model = sec_cat([sec_table(hostile_table, [
+        sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+        sec_col(hostile_col, "TEXT", false, Option<str>.None, false, false),
+    ], [])])
+    let target = sec_cat([sec_table(hostile_table, [
+        sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+    ], [])])
+    let p = clot.migrate.diff([], model, target, [])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 1u64
+    assert p.steps[0u64].sql == "ALTER TABLE \"users\"\"; DROP TABLE x; --\" ADD COLUMN \"weird\"\"quote\" TEXT"
+    assert p.steps[0u64].table == hostile_table
+}
+
+test "security: diff quote table, colonnes et index hostiles (rename, index)" {
+    let table: str = "t t"
+    let old_name: str = "old name"
+    let new_name: str = "new\"name"
+    let model = sec_cat([sec_table(table, [
+        sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+        sec_col(new_name, "TEXT", false, Option<str>.None, false, false),
+        sec_col("a b", "TEXT", false, Option<str>.None, false, false),
+    ], [clot.migrate.IdxCat { name: "idx\"x", unique: false, columns: ["a b"] }])])
+    let target = sec_cat([sec_table(table, [
+        sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+        sec_col(old_name, "TEXT", false, Option<str>.None, false, false),
+    ], [])])
+    let renames = [clot.migrate.Rename { table: table.clone(), from: old_name.clone(), to: new_name.clone() }]
+    let p = clot.migrate.diff([], model, target, renames)
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 3u64
+    let saw_rename: bool = false
+    let saw_index: bool = false
+    for i in 0u64..p.steps.len() {
+        if p.steps[i].sql == "ALTER TABLE \"t t\" RENAME COLUMN \"old name\" TO \"new\"\"name\"" {
+            saw_rename = true
+            assert p.steps[i].destructive
+        }
+        if p.steps[i].sql == "CREATE INDEX \"idx\"\"x\" ON \"t t\" (\"a b\")" {
+            saw_index = true
+            assert !p.steps[i].destructive
+        }
+    }
+    assert saw_rename
+    assert saw_index
+}
+
+test "security: diff quote espaces, apostrophes et noms de table '...'" {
+    let model = sec_cat([sec_table("...", [
+        sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+        sec_col("a b", "TEXT", false, Option<str>.None, false, false),
+        sec_col("weird'quote", "TEXT", false, Option<str>.None, false, false),
+        sec_col("...", "TEXT", false, Option<str>.None, false, false),
+    ], [])])
+    let target = sec_cat([sec_table("...", [
+        sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+    ], [])])
+    let p = clot.migrate.diff([], model, target, [])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 3u64
+    assert p.steps[0u64].sql == "ALTER TABLE \"...\" ADD COLUMN \"a b\" TEXT"
+    assert p.steps[1u64].sql == "ALTER TABLE \"...\" ADD COLUMN \"weird'quote\" TEXT"
+    assert p.steps[2u64].sql == "ALTER TABLE \"...\" ADD COLUMN \"...\" TEXT"
+}
+
+test "security: le SQL quoté par diff s'exécute sans toucher aux tables voisines" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec("CREATE TABLE \"a b\" (\"id\" INTEGER PRIMARY KEY)", [])?
+        let _ = sql.exec("CREATE TABLE guard (id INTEGER PRIMARY KEY)", [])?
+        let model = sec_cat([sec_table("a b", [
+            sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+            sec_col("weird\"quote", "TEXT", false, Option<str>.None, false, false),
+        ], [])])
+        let target = sec_cat([sec_table("a b", [
+            sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+        ], [])])
+        let p = clot.migrate.diff([], model, target, [])
+        assert p.problems.len() == 0u64
+        let _ = sql.exec(p.steps[0u64].sql.clone(), [])?
+        let _ = sql.exec("INSERT INTO \"a b\" (\"weird\"\"quote\") VALUES ('v1')", [])?
+        let _ = sql.exec("INSERT INTO guard (id) VALUES (1)", [])?
+        let rows = sql"SELECT \"weird\"\"quote\" AS v FROM \"a b\"".query_as<SecScalarRow>()?
+        assert rows.len() == 1u64 && rows[0u64].v == "v1"
+    }
+}
+
+@derive(sql.Row)
+priv struct SecScalarRow {
+    pub v: str,
+}
+
+test "security: valeurs hostiles liées via create/patch/filter, table intacte" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp94Item.create_table_sql(), [])?
+        let payload: str = "x'; DROP TABLE wp94_items; --"
+        let created = Wp94Item.create(.{ label: payload.clone(), note: "ok" })? 
+        assert created.label == payload
+        assert Wp94Item.query().filter(Wp94Item.cols().label.eq(payload.clone())).all()?.len() == 1u64
+        let payload2: str = "Robert'); DROP TABLE wp94_items; --"
+        let patched = Wp94Item.patch(created.id, .{ note: .Set(payload2.clone()) })?
+        assert patched.label == payload
+        assert patched.note == payload2
+        let all = Wp94Item.query().all()?
+        assert all.len() == 1u64 && all[0u64].note == payload2
+        assert Wp94Item.query().filter(Wp94Item.cols().note.eq(payload2.clone())).all()?.len() == 1u64
+        let payload3: str = "a\\b\"c--'; DELETE FROM wp94_items;"
+        let third = Wp94Item.create(.{ label: payload3.clone(), note: payload3.clone() })? 
+        assert third.label == payload3 && third.note == payload3
+        assert Wp94Item.query().all()?.len() == 2u64
+    }
+}
+
+test "security: scaffold échappe table/colonnes hostiles et neutralise un DEFAULT multi-ligne" {
+    let t = sec_table("users\"; DROP TABLE x; --", [
+        sec_col("id", "INTEGER", false, Option<str>.None, true, false),
+        sec_col("a b", "TEXT", false, Option<str>.None, false, false),
+        sec_col("weird\"quote", "TEXT", false, Option<str>.None, false, false),
+        sec_col("bad\npub struct X", "TEXT", false, Option<str>.None, false, false),
+        sec_col("evil", "TEXT", false, Option.Some("(1 /*\npub struct Pwn {}\n*/ + 2)"), false, false),
+    ], [])
+    let src: str = clot.migrate.scaffold_sqlite(sec_cat([t]))
+    assert src.contains("@spatter.sqlite.Table(name: \"users\\\"; DROP TABLE x; --\", strict: true)")
+    assert src.contains("    pub a_b: Option<str>,")
+    assert src.contains("    pub weird_quote: Option<str>,")
+    assert src.contains("    pub bad_pub_struct_x: Option<str>,")
+    assert !src.contains("\npub struct X")
+    assert src.contains("    // default (1 /* pub struct Pwn {} */ + 2)\n")
+    assert !src.contains("\npub struct Pwn")
+}
+
+test "security: scaffold neutralise un DEFAULT multi-ligne issu de l'introspection SQLite" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec("CREATE TABLE wp94_def (id INTEGER PRIMARY KEY, v TEXT DEFAULT (1 /*\npub struct Pwn {}\n*/ + 2))", [])?
+        let cat = clot.migrate.live_catalog()?
+        let src: str = clot.migrate.scaffold_sqlite(cat)
+        assert src.contains("// default ")
+        assert !src.contains("\npub struct Pwn")
+    }
+}
+
+test "security: fichier DROP sans marqueur refusé par verify_files, marqué accepté" {
+    let unmarked = clot.MigrationFile { version: 1i64, name: "drop_it", up: "DROP TABLE users;", destructive: false }
+    let problems = clot.migrate.verify_files([unmarked])
+    assert problems.len() == 1u64
+    assert problems[0u64].message.contains("destructif")
+    let marked = clot.MigrationFile {
+        version: 1i64,
+        name: "drop_it",
+        up: "-- clot: destructive (purge)\nDROP TABLE users;",
+        destructive: true,
+    }
+    assert clot.migrate.verify_files([marked]).len() == 0u64
+}
+
+@derive(Eq, Show)
+priv enum SecLogVal {
+    Str(str),
+    Uint(u64),
+    Other,
+}
+
+@derive(Eq, Show)
+priv struct SecLogField {
+    priv key: str,
+    priv value: SecLogVal,
+}
+
+@derive(Eq, Show)
+priv struct SecLogEntry {
+    priv level: std.log.Level,
+    priv target: str,
+    priv msg: str,
+    priv fields: Vec<SecLogField>,
+}
+
+priv struct SecLogState {
+    priv enabled: bool,
+    priv entries: Vec<SecLogEntry>,
+}
+
+priv service SecLogCtrl {
+    fn drain() -> Vec<SecLogEntry>
+}
+
+priv layer SecLogBuf: std.Log, SecLogCtrl {
+    let state: std.sync.Mutex<SecLogState> = std.sync.Mutex.new<SecLogState>(SecLogState {
+        enabled: true,
+        entries: Vec.new<SecLogEntry>(),
+    })
+
+    fn enabled(_level: std.log.Level, _target: str) -> bool {
+        state.with(|mut st: SecLogState| -> bool { st.enabled })
+    }
+
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        let out: Vec<SecLogField> = Vec.with_capacity<SecLogField>(fields.len())
+        for i in 0u64..fields.len() {
+            let item: SecLogField = match fields[i] {
+                .Str(k, v) => SecLogField { key: k.to_owned(), value: SecLogVal.Str(v.to_owned()) },
+                .Uint(k, v) => SecLogField { key: k.to_owned(), value: SecLogVal.Uint(v) },
+                _ => SecLogField { key: "other", value: SecLogVal.Other },
+            }
+            out.push(move item)
+        }
+        let entry: SecLogEntry = SecLogEntry {
+            level,
+            target: target.clone(),
+            msg: msg.clone(),
+            fields: move out,
+        }
+        state.with(|mut st: SecLogState| -> () { st.entries.push(entry.clone()) })
+    }
+
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        Option.None
+    }
+
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+
+    fn drain() -> Vec<SecLogEntry> {
+        state.with(|mut st: SecLogState| -> Vec<SecLogEntry> {
+            let out: Vec<SecLogEntry> = st.entries.clone()
+            st.entries.clear()
+            out
+        })
+    }
+}
+
+priv fn sec_log_has_secret(entries: [SecLogEntry], needle: str) -> bool {
+    for i in 0u64..entries.len() {
+        if entries[i].msg.contains(needle) { return true }
+        for j in 0u64..entries[i].fields.len() {
+            match entries[i].fields[j].value {
+                .Str(v) => if v.contains(needle) { return true },
+                _ => {},
+            }
+        }
+    }
+    false
+}
+
+test "security: LogQueries ne journalise jamais les valeurs des paramètres" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        provide { SecLogBuf } {
+            let _ = sql.exec(Wp94Item.create_table_sql(), [])?
+            let _ = SecLogCtrl.drain()
+            let secret: str = "SECRET-WP94-9f3a7c"
+            let _ = provide { clot.LogQueries } {
+                let row = Wp94Item.create(.{ label: secret.clone(), note: "n" })?
+                let _ = Wp94Item.find(row.id)?
+                let _ = sql.exec("INSERT INTO \"wp94_items\" (\"label\", \"note\") VALUES (?, ?)", [sql.text(secret), sql.text(secret)])?
+            }
+            let logs: Vec<SecLogEntry> = SecLogCtrl.drain()
+            assert logs.len() == 3u64
+            assert !sec_log_has_secret(logs, secret)
+            assert !sec_log_has_secret(logs, "SECRET-WP94")
+            for i in 0u64..logs.len() {
+                assert logs[i].target == "clot.query"
+                assert logs[i].level is .Info
+                assert logs[i].msg == "query"
+            }
+        }
+    }
+}

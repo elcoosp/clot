@@ -52,7 +52,7 @@ priv fn render_column(mut out: str, t: view TableCat, c: view ColCat) from {} {
                 if is_simple_default(raw) {
                     add_attr(mut attrs, "default_sql: \"${attr_escape(raw)}\"")
                 } else {
-                    default_note = "// default ${raw}"
+                    default_note = "// default ${attr_escape(raw)}"
                 }
             }
         },
