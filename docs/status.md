@@ -1,8 +1,8 @@
 # État clot — v0.1.0 (pré-alpha, 2026-12-24)
 
 Base : `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` et les rapports de WP.
-Vérifié le 2026-12-24 : `blood check` ok ; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`
-→ 124 tests passés, 0 échec.
+Vérifié le 2026-12-24 (WP-9.4) : `blood check` ok ; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog bench`
+→ 163 tests passés, 0 échec.
 
 Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes 0/1/2, `--rename`,
 `--allow-destructive`, `introspect`) · 12 recettes vérifiées [`docs/cookbook.md`](cookbook.md).
@@ -22,6 +22,15 @@ Documentation d'usage : guide pas-à-pas [`docs/usage.md`](usage.md) (CLI, codes
 | Bench | Livré (WP-4.5b, WP-7.1, WP-8.1) | `bench/src/bench_tests.blood` | Release : catalogue replay 100 tables ≈ 35–49 ms, catalogue direct (parse DDL, chemin par défaut) 100 tables ≈ 0,22 ms (WP-8.1 : 218 500 ns), `diff(cat, cat)` 100 tables ≈ 0,105 ms ; dev : catalogue direct 100 tables ≈ 1,47 ms, replay ≈ 1,28 s (variable) |
 | `examples/blog` | Livré (WP-4.3/4.4) | `examples/blog/src/blog_tests.blood` (7 tests) | Seul exemple livré (`inventory`, `ci` restent à faire) |
 | Observabilité (`clot.LogQueries`, [`docs/observability.md`](observability.md)) | Livré (WP-8.3) | `observe_tests` (2) : `create`/`find` + DML/batch/transactions/savepoint, cible `clot.query`, aucune fuite hors couche | Pas de `clot.Observer` Noop/Metrics ; pas de timing dans `clot.query` (utiliser `sql.SlowLog`) ; détection de table simple (1 token) |
+| Sécurité ([`docs/security.md`](security.md)) | Livré (WP-9.4) | `pkg/clot/security_tests` (9) : identifiants hostiles quotés par diff, valeurs liées, scaffold, marqueur destructif, `LogQueries` sans valeurs ; `pkg/clot.cli/security_tests` (8) : `--rename`, noms de migration, chemins, `migrate --allow-destructive` | Détection destructive lexicale (faux positifs acceptés, dollar-quoting PG non reconnu) ; `--allow-destructive` = choix conscient ; DDL `create_sql` et fichiers `.sql` exécutés tels quels |
+
+## Durcissement sécurité (WP-9.4, 2026-12-24)
+
+- Modèle de menace, garanties et limites : [`docs/security.md`](security.md).
+- Correctif : le commentaire `// default …` du scaffold `introspect` passe désormais par `attr_escape`
+  (saut de ligne neutralisé) ; un `DEFAULT` multi-ligne issu d'une base SQLite ne peut plus injecter
+  de lignes de code Blood dans le source généré.
+- Tests adverses : `pkg/clot/security_tests.blood` (9) et `pkg/clot.cli/security_tests.blood` (8).
 
 ## Audit API publique (WP-7.3, 2026-12-24)
 

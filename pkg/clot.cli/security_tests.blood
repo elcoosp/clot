@@ -1,0 +1,178 @@
+/// Tests adverses du CLI (WP-9.4) : --rename, noms de migration, chemins, migrate destructif.
+namespace clot.cli
+
+priv fn sec_users_table() -> clot.Table {
+    clot.Table {
+        name: "users",
+        create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+    }
+}
+
+priv fn sec_run_args(tables: [clot.Table], args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    run(tables.clone(), args)
+}
+
+priv fn sec_seed_old_name_migration() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/migrations")?
+    std.sys.Fs.write("/migrations/0001_init.sql",
+        std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, old_name TEXT NOT NULL);\n"))?
+}
+
+test "security: --rename refuse les injections et n'écrit rien (exit 2)" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        sec_seed_old_name_migration()?
+        let bad: Vec<str> = [
+            "users.a\"b:c",
+            "users.a:b;DROP",
+            "users.old_name:name;DROP TABLE users; --",
+            "users.old_name:new name",
+            "us ers.old_name:name",
+            "users..old_name:name",
+            "users.old_name:a:b",
+            "users.old_name.a:b",
+            "users.1bad:name",
+        ]
+        for i in 0u64..bad.len() {
+            let plan_args: Vec<str> = ["plan", "--dir", "/migrations", "--rename", bad[i].clone()]
+            assert sec_run_args([sec_users_table()], plan_args) == 2u8
+            let gen_args: Vec<str> = [
+                "generate", "x", "--dir", "/migrations", "--gen", "/gen.blood", "--rename", bad[i].clone(),
+            ]
+            assert sec_run_args([sec_users_table()], gen_args) == 2u8
+        }
+        assert !std.sys.Fs.exists("/migrations/0002_x.sql")?
+        assert !std.sys.Fs.exists("/gen.blood")?
+        assert parse_rename_spec("users.a\"b:c") is .None
+        assert parse_rename_spec("users.a:b;DROP") is .None
+        assert parse_rename_spec("users.old_name:name") is .Some
+    }
+}
+
+test "security: generate refuse les noms de migration invalides (traversal, espace, injection)" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        let bad: Vec<str> = ["../x", "../../etc/passwd", "A B", "drop;table", "bad-name", "..", "."]
+        for i in 0u64..bad.len() {
+            let args: Vec<str> = ["generate", bad[i].clone(), "--dir", "/migrations", "--gen", "/gen.blood"]
+            assert sec_run_args([sec_users_table()], args) == 2u8
+        }
+        assert !std.sys.Fs.exists("/gen.blood")?
+        assert !std.sys.Fs.exists("/x.sql")?
+        assert !std.sys.Fs.exists("/migrations/0001_bad.sql")?
+        assert !std.sys.Fs.exists("/migrations/0001_bad-name.sql")?
+    }
+}
+
+test "security: verify refuse proprement un fichier .sql mal nommé (exit 1)" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_a b.sql", std.bytes.of_str("SELECT 1;"))?
+        let args: Vec<str> = ["verify", "--dir", "/migrations", "--json"]
+        assert sec_run_args([sec_users_table()], args) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("lecture des migrations impossible")
+    }
+}
+
+test "security: --dir ../../etc et --db inexistant échouent proprement" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        sec_seed_old_name_migration()?
+        let etc_args: Vec<str> = ["verify", "--dir", "../../etc"]
+        let etc_rc: u8 = sec_run_args([sec_users_table()], etc_args)
+        assert etc_rc == 0u8 || etc_rc == 1u8
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("panic")
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("panic")
+
+        std.sys.Fs.write("/bad.db", std.bytes.of_str("not a sqlite database"))?
+        let check_args: Vec<str> = ["check", "--db", "/bad.db", "--dir", "/migrations"]
+        assert sec_run_args([sec_users_table()], check_args) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("impossible")
+
+        let mig_args: Vec<str> = ["migrate", "--db", "/bad.db", "--dir", "/migrations"]
+        assert sec_run_args([sec_users_table()], mig_args) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("échec SQL")
+
+        let intro_args: Vec<str> = ["introspect", "--db", "/bad.db"]
+        assert sec_run_args([], intro_args) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("lecture de la base impossible")
+    }
+}
+
+test "security: migrate refuse DROP non marqué, puis marqué sans flag, puis passe avec flag" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT);\n"))?
+        std.sys.Fs.write("/migrations/0002_drop.sql", std.bytes.of_str("DROP TABLE users;\n"))?
+
+        let no_flag: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations"]
+        let with_flag: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations", "--allow-destructive"]
+        assert sec_run_args([sec_users_table()], no_flag) == 1u8
+        assert sec_run_args([sec_users_table()], with_flag) == 1u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("destructif")
+        assert !std.sys.Fs.exists("/app.db")?
+
+        std.sys.Fs.write("/migrations/0002_drop.sql",
+            std.bytes.of_str("-- clot: destructive (purge demandée)\nDROP TABLE users;\n"))?
+        assert sec_run_args([sec_users_table()], no_flag) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("--allow-destructive")
+        assert !std.sys.Fs.exists("/app.db")?
+
+        assert sec_run_args([sec_users_table()], with_flag) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("migrations appliquées: 2")
+        let users_left: bool = provide { sql.sqlite.Open("/app.db", .{}) } {
+            let cat = clot.migrate.live_catalog()?
+            let found: bool = false
+            for i in 0u64..cat.tables.len() {
+                if cat.tables[i].name == "users" { found = true }
+            }
+            found
+        }
+        assert !users_left
+    }
+}
+
+test "security: CLI plan/generate/migrate sur colonne hostile (guillemets doublés)" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY);\n"))?
+        let model = [clot.Table {
+            name: "users",
+            create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, \"weird\"\"quote\" TEXT)",
+        }]
+        let plan_args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert sec_run_args(model.clone(), plan_args) == 0u8
+        let pout: str = std.sys.Stdio.Capture.stdout_text()?
+        assert pout.contains("ADD COLUMN \\\"weird\\\"\\\"quote\\\" TEXT")
+
+        let gen_args: Vec<str> = ["generate", "add_hostile", "--dir", "/migrations", "--gen", "/gen.blood"]
+        assert sec_run_args(model.clone(), gen_args) == 0u8
+        let sql_file: str = std.sys.Fs.read_text("/migrations/0002_add_hostile.sql")?
+        assert sql_file.contains("ALTER TABLE \"users\" ADD COLUMN \"weird\"\"quote\" TEXT")
+
+        let mig_args: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations"]
+        assert sec_run_args(model.clone(), mig_args) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("migrations appliquées: 2")
+    }
+}
+
+test "security: CLI refuse proprement une table au nom non identifiant (sql.ident)" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE \"a b\" (\"id\" INTEGER PRIMARY KEY);\n"))?
+        let model = [clot.Table {
+            name: "a b",
+            create_sql: "CREATE TABLE \"a b\"(\"id\" INTEGER PRIMARY KEY)",
+        }]
+        let plan_args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert sec_run_args(model, plan_args) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("impossible de rejouer")
+    }
+}
+
+test "security: CLI --rename valide sur noms hostiles n'existe pas (identifiants restreints)" {
+    assert parse_rename_spec("users.old_name:new_name") is .Some
+    assert parse_rename_spec("users.old_name:NewName") is .None
+    assert parse_rename_spec("users.old_name:new-name") is .None
+}
