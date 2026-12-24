@@ -45,12 +45,26 @@ pub struct Catalog {
     pub tables: Vec<TableCat>,
 }
 
+priv fn ddl_statement(raw: str) -> str {
+    let t: str = std.text.trim(raw)
+    while t.len() > 0u64 && t.ends_with(";") {
+        t = std.text.trim(t[0u64..t.len() - 1u64])
+    }
+    t
+}
+
 /// Construit le catalogue modèle : exécute chaque `create_sql` dans la base fournie puis l'introspecte.
+/// Les DDL sont regroupés en un seul script pour limiter les allers-retours avec le moteur.
 /// L'appelant veille à fournir une base vierge (tests : `sql.sqlite.Memory`).
 pub fn model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { sql.Error } {
+    let script: str = std.text.with_capacity(256u64 * tables.len())
     for i in 0u64..tables.len() {
-        let _ = sql.exec(tables[i].create_sql, [])?
+        let stmt: str = ddl_statement(tables[i].create_sql)
+        if stmt.len() == 0u64 { continue }
+        if script.len() > 0u64 { std.text.push(mut script, ";\n") }
+        std.text.push(mut script, stmt)
     }
+    if script.len() > 0u64 { let _ = sql.exec_script(script)? }
     live_catalog()?
 }
 

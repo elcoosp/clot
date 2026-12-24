@@ -7,4 +7,7 @@ if [ "${1:-}" = "--dev" ]; then
     shift
     exec blood test bench --dev --show-output "$@"
 fi
+if [ "${1:-}" = "--release" ]; then
+    shift
+fi
 exec blood test bench --release --show-output "$@"

@@ -153,18 +153,17 @@ priv fn build_table(name: str) -> TableCat needs { sql.Db } fails { sql.Error } 
 /// Introspecte toutes les tables utilisateur de la base SQLite courante.
 pub fn introspect_sqlite() -> Catalog needs { sql.Db } fails { sql.Error } {
     let masters: Vec<MasterRow> = sql"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name".query_as<MasterRow>()?
-    let raw: Vec<TableCat> = Vec.with_capacity<TableCat>(masters.len())
+    let tables: Vec<TableCat> = Vec.with_capacity<TableCat>(masters.len())
     for i in 0u64..masters.len() {
-        raw.push(build_table(masters[i].name.clone())?)
+        tables.push(build_table(masters[i].name.clone())?)
     }
-    let tables: Vec<TableCat> = Vec.with_capacity<TableCat>(raw.len())
-    for i in 0u64..raw.len() {
-        let t: TableCat = raw[i].clone()
-        let fks: Vec<FkCat> = Vec.with_capacity<FkCat>(t.fks.len())
-        for j in 0u64..t.fks.len() {
-            let f: FkCat = t.fks[j].clone()
+    for i in 0u64..tables.len() {
+        let raw_fks: Vec<FkCat> = tables[i].fks.clone()
+        let fks: Vec<FkCat> = Vec.with_capacity<FkCat>(raw_fks.len())
+        for j in 0u64..raw_fks.len() {
+            let f: FkCat = raw_fks[j].clone()
             let to_col: str = if f.to_col.len() == 0u64 {
-                pk_of(raw, f.to_table)
+                pk_of(tables, f.to_table)
             } else {
                 f.to_col.clone()
             }
@@ -177,7 +176,8 @@ pub fn introspect_sqlite() -> Catalog needs { sql.Db } fails { sql.Error } {
             })
         }
         fks.sort_by(fk_order_raw)
-        tables.push(TableCat { name: t.name.clone(), columns: t.columns.clone(), fks: fks, indexes: t.indexes.clone() })
+        let t: TableCat = tables[i].clone()
+        tables[i] = TableCat { name: t.name.clone(), columns: t.columns.clone(), fks: fks, indexes: t.indexes.clone() }
     }
     Catalog { tables: tables }
 }

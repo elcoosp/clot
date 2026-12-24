@@ -110,6 +110,12 @@ test "bench: catalog 3/100 tables, diff 100, CRUD create/find" {
     let diff100_ns: u64 = median(s_diff100)
     let crud_ns: u64 = median(s_crud)
 
+    assert cat3_ns < 200000000u64
+    assert cat100_ns < 1500000000u64
+    assert diff3_ns < 10000000u64
+    assert diff100_ns < 40000000u64
+    assert crud_ns < 5000000u64
+
     let out: str = std.text.with_capacity(512u64)
     std.text.push(mut out, "bench (ns monotone, mediane)\n")
     std.text.push(mut out, "catalog 3 tables (model+canonical+hash)   : ${cat3_ns} ns\n")
