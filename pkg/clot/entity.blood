@@ -314,6 +314,9 @@ pub fn clot.internal.page<T: spatter.TableMeta + sql.Row + clot.InternalPk>(
     after: Option<i64>,
     limit: u64,
 ) -> clot.Page<T> needs { sql.Db } fails { sql.Error } {
+    if limit == 0u64 {
+        return clot.Page<T> { items: [], next_after: .None }
+    }
     let rows: Vec<T> = match after {
         .Some(a) => spatter.select(clot.internal.table<T>())
             .filter(clot.internal.pk_col<T>().gt(a))
@@ -326,7 +329,7 @@ pub fn clot.internal.page<T: spatter.TableMeta + sql.Row + clot.InternalPk>(
             .all()?,
     }
     let n: u64 = rows.len()
-    let has_more: bool = limit > 0u64 && n > limit
+    let has_more: bool = n > limit
     let next_after: Option<i64> = if has_more { .Some(rows[limit - 1u64].pk_value()) } else { .None }
     let out: Vec<T> = rows
     if has_more {
