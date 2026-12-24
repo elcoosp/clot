@@ -43,6 +43,7 @@ pub struct EntityAttrs {
     pub soft_delete: bool = false,
     pub conflict: str = "",
     pub renamed_from: str = "",
+    pub find_by: bool = false,
 }
 
 /// Attributs acceptés par `@clot.Relations(...)` (header et champs).
@@ -58,6 +59,72 @@ pub struct RelationAttrs {
 }
 
 /// Marqueur porteur des attributs `@clot.Entity(...)` ; le deriver vit dans derive/entity.blood.
+@deriver(
+    clot.derive_entity,
+    attrs: clot.EntityAttrs,
+    outputs: [
+        "default",
+        "struct {T}.ClotNew",
+        "struct {T}.ClotPatch",
+        "impl spatter.InsertRow for {T}.ClotNew",
+        "impl spatter.PatchRow for {T}.ClotPatch",
+        "fn {T}.create",
+        "fn {T}.create_many",
+        "fn {T}.patch",
+        "fn {T}.query",
+        "fn {T}.find",
+        "fn {T}.find_or_fail",
+        "fn {T}.exists",
+        "fn {T}.page",
+        "fn {T}.alive",
+        "fn {T}.soft_delete",
+        "fn {T}.restore",
+        "impl clot.TableDef for {T}",
+        "impl clot.InternalPk for {T}",
+    ],
+    uses: [
+        spatter.sqlite.Sqlite,
+        spatter.TableMeta,
+        spatter.sqlite.Table,
+        spatter.Select,
+        spatter.Expr,
+        spatter.Assignment,
+        spatter.InsertRow,
+        spatter.PatchRow,
+        spatter.InsertCell,
+        spatter.PatchCell,
+        spatter.Field,
+        spatter.NullableField,
+        spatter.internal.insert_req,
+        spatter.internal.insert_opt,
+        spatter.internal.patch_field,
+        spatter.internal.patch_nullable,
+        spatter.internal.collect_patch_cells,
+        spatter.internal.assign_val,
+        sql.Db,
+        std.sys.Clock,
+        std.Option,
+        std.Vec,
+        clot.Page,
+        clot.TableDef,
+        clot.InternalPk,
+        clot.internal.table,
+        clot.internal.find,
+        clot.internal.find_or_fail,
+        clot.internal.exists,
+        clot.internal.delete,
+        clot.internal.page,
+        clot.internal.alive_expr,
+        clot.internal.soft_delete,
+        clot.internal.restore,
+        clot.internal.update_row,
+        clot.internal.create_with,
+        clot.internal.create_many_with,
+        clot.internal.patch_with,
+        clot.internal.patch_with_ts,
+        clot.now_ms,
+    ],
+)
 pub trait Entity {}
 
 /// Marqueur porteur des attributs `@clot.Relations(...)` ; le deriver vit dans derive/relations.blood.
@@ -101,5 +168,179 @@ pub struct Plan {
 
 /// Uploadé par `@derive(clot.Entity)` : `clot.TableDef for T`.
 pub fn TableDef.as_table<T: TableDef>() -> Table from {} {
-    Table { name: T.table_name(), create_sql: T.create_sql() }
+    Table { name: TableDef.table_name<T>(), create_sql: TableDef.create_sql<T>() }
+}
+
+/// Accès générique à la valeur de la clé primaire (implémenté par le derive).
+pub trait InternalPk {
+    fn pk_value(row: Self) -> i64 from {}
+}
+
+// ---------------------------------------------------------------------------
+// Runtime helpers referenced by `@derive(clot.Entity)` (WP-1.1).
+// Dialect v1 : SQLite (`spatter.sqlite.Sqlite`), la seule cible production.
+// ---------------------------------------------------------------------------
+
+/// Table spatter reconstruite depuis `spatter.TableMeta` (nom, colonnes, PK).
+@inline
+pub fn clot.internal.table<T: spatter.TableMeta>() -> spatter.Table<spatter.sqlite.Sqlite, T, spatter.NoModel, spatter.NoModel> from {} {
+    spatter.Table.from_parts<spatter.sqlite.Sqlite, T, spatter.NoModel, spatter.NoModel>(
+        spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+}
+
+/// Colonne typée par son nom SQL.
+@inline
+pub fn clot.internal.col<T: spatter.TableMeta, V>(name: str) -> spatter.Column<spatter.sqlite.Sqlite, V> from {} {
+    spatter.Column.from_parts<spatter.sqlite.Sqlite, V>(spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, name)
+}
+
+/// Colonne de la clé primaire (type `i64`).
+@inline
+pub fn clot.internal.pk_col<T: spatter.TableMeta>() -> spatter.Column<spatter.sqlite.Sqlite, i64> from {} {
+    spatter.Column.from_parts<spatter.sqlite.Sqlite, i64>(spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.pk_column<T>())
+}
+
+pub fn clot.internal.find<T: spatter.TableMeta + sql.Row>(id: i64) -> Option<T> needs { sql.Db } fails { sql.Error } {
+    spatter.select(clot.internal.table<T>())
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .opt()?
+}
+
+pub fn clot.internal.find_or_fail<T: spatter.TableMeta + sql.Row>(id: i64) -> T needs { sql.Db } fails { sql.Error } {
+    spatter.select(clot.internal.table<T>())
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .one()?
+}
+
+pub fn clot.internal.exists<T: spatter.TableMeta + sql.Row>(id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let found: Option<T> = spatter.select(clot.internal.table<T>())
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .opt()?
+    match found {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+pub fn clot.internal.find_by<T: spatter.TableMeta + sql.Row, V: sql.ToVal>(
+    col_name: str,
+    v: V,
+) -> Option<T> needs { sql.Db } fails { sql.Error } {
+    let c: spatter.Column<spatter.sqlite.Sqlite, V> = spatter.Column.from_parts<spatter.sqlite.Sqlite, V>(
+        spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, col_name)
+    spatter.select(clot.internal.table<T>()).filter(c.eq(v)).opt()?
+}
+
+pub fn clot.internal.delete<T: spatter.TableMeta + sql.Row>(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    spatter.delete(clot.internal.table<T>())
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .exec()?
+}
+
+pub fn clot.internal.page<T: spatter.TableMeta + sql.Row + clot.InternalPk>(
+    after: Option<i64>,
+    limit: u64,
+) -> clot.Page<T> needs { sql.Db } fails { sql.Error } {
+    let rows: Vec<T> = match after {
+        .Some(a) => spatter.select(clot.internal.table<T>())
+            .filter(clot.internal.pk_col<T>().gt(a))
+            .order(clot.internal.pk_col<T>().asc())
+            .limit(limit + 1u64)
+            .all()?,
+        .None => spatter.select(clot.internal.table<T>())
+            .order(clot.internal.pk_col<T>().asc())
+            .limit(limit + 1u64)
+            .all()?,
+    }
+    let n: u64 = rows.len()
+    let has_more: bool = limit > 0u64 && n > limit
+    let next_after: Option<i64> = if has_more { .Some(rows[limit - 1u64].pk_value()) } else { .None }
+    let out: Vec<T> = rows
+    if has_more {
+        let _ = (try out.pop()).ok()
+    }
+    clot.Page<T> { items: out, next_after }
+}
+
+pub fn clot.internal.alive_expr<T: spatter.TableMeta>() -> spatter.Expr<spatter.sqlite.Sqlite, bool> from {} {
+    spatter.Column.from_parts<spatter.sqlite.Sqlite, Option<i64>>(
+        spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, "deleted_at").is_null()
+}
+
+pub fn clot.internal.soft_delete<T: spatter.TableMeta + sql.Row>(id: i64) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let del: spatter.Column<spatter.sqlite.Sqlite, Option<i64>> = clot.internal.col<T, Option<i64>>("deleted_at")
+    spatter.update(clot.internal.table<T>())
+        .set_col(del.clone(), .Some(clot.now_ms()))
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .filter(del.is_null())
+        .exec()?
+}
+
+pub fn clot.internal.restore<T: spatter.TableMeta + sql.Row>(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    let del: spatter.Column<spatter.sqlite.Sqlite, Option<i64>> = clot.internal.col<T, Option<i64>>("deleted_at")
+    spatter.update(clot.internal.table<T>())
+        .set_null(del.clone())
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .exec()?
+}
+
+/// `create` : insère une ligne du modèle d'insertion `N` et décode la ligne via `RETURNING`.
+pub fn clot.internal.create_with<T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
+    move row: N,
+) -> T needs { sql.Db } fails { sql.Error } {
+    let t: spatter.Table<spatter.sqlite.Sqlite, T, N, spatter.NoModel> =
+        spatter.Table.from_parts<spatter.sqlite.Sqlite, T, N, spatter.NoModel>(
+            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    spatter.insert(t).values(row).returning_one()?
+}
+
+/// `create_many` : insertion multi-lignes puis décodage des lignes retournées.
+pub fn clot.internal.create_many_with<T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
+    rows: Vec<N>,
+) -> Vec<T> needs { sql.Db } fails { sql.Error } {
+    let t: spatter.Table<spatter.sqlite.Sqlite, T, N, spatter.NoModel> =
+        spatter.Table.from_parts<spatter.sqlite.Sqlite, T, N, spatter.NoModel>(
+            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    spatter.insert(t).values_many(rows.view_of()).returning_rows()?
+}
+
+/// `patch` : applique un modèle de patch `P` filtré par PK et renvoie la ligne relue.
+pub fn clot.internal.patch_with<T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
+    id: i64,
+    move patch: P,
+) -> T needs { sql.Db } fails { sql.Error } {
+    let t: spatter.Table<spatter.sqlite.Sqlite, T, spatter.NoModel, P> =
+        spatter.Table.from_parts<spatter.sqlite.Sqlite, T, spatter.NoModel, P>(
+            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    spatter.update(t)
+        .set(patch)
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .returning_one()?
+}
+
+/// `patch` avec timestamps : applique le patch et rafraîchit `updated_at`.
+pub fn clot.internal.patch_with_ts<T: spatter.TableMeta + sql.Row, P: spatter.PatchRow>(
+    id: i64,
+    move patch: P,
+) -> T needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let t: spatter.Table<spatter.sqlite.Sqlite, T, spatter.NoModel, P> =
+        spatter.Table.from_parts<spatter.sqlite.Sqlite, T, spatter.NoModel, P>(
+            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let upd: spatter.Column<spatter.sqlite.Sqlite, i64> = clot.internal.col<T, i64>("updated_at")
+    spatter.update(t)
+        .set(patch)
+        .set_col(upd, clot.now_ms())
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .returning_one()?
+}
+
+/// `update` : remplace toutes les colonnes de la ligne filtrée par sa PK.
+pub fn clot.internal.update_row<T: spatter.TableMeta + sql.Row>(
+    id: i64,
+    assigns: [spatter.Assignment<spatter.sqlite.Sqlite>],
+) -> T needs { sql.Db } fails { sql.Error } {
+    spatter.update(clot.internal.table<T>())
+        .set_all(assigns)
+        .filter(clot.internal.pk_col<T>().eq(id))
+        .returning_one()?
 }
