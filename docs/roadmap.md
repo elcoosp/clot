@@ -21,9 +21,15 @@
   WP-4.5a pbt `pkg/verify` (6 propriétés P-diff/safety/create/catalog/pagination/loader), WP-4.5b fuzz de
   convergence (24 seeds) + bench (`bench/`, chiffres dans `bench/README.md`), WP-2.6 CLI `--rename table.from:to`
   + lint `pkg/clot.cli` à 0 warning.
-- Suite immédiate : WP-1.1c (émettre conditionnellement `alive/soft_delete/restore` ou refuser sans flag),
-  WP-4.1b brancher `sql.pg` + test d'intégration réel (dev-only), valeurs issues du bench à surveiller
-  (catalog 100 tables ≈ 38,5 ms vs budget 40 ms).
+- **Vague 5** (24/12) : WP-5.4 `@derive(clot.SoftDelete)` séparé (Entity n'émet plus alive/soft_delete/restore ;
+  `soft_delete: true` refusé sur Entity avec message de migration) ; WP-5.1 intégration PostgreSQL réelle validée
+  contre PG 16 (Docker, test gated `PG_URL`, `sql.pg` en test_dep + grants) ; WP-5.3 `CHANGELOG.md`, CI 2 jobs
+  (principal + pbt/fuzz), `docs/status.md`, README v0.1.0 ; WP-5.2 perf : bsqlite 0.0.21 ne supporte pas les
+  table-valued pragma functions → batching impossible ; coût de `model_catalog(100 tables)` dominé par les
+  `CREATE TABLE` (~30,6 ms) devant l'introspection (~4,4 ms) ; DDL regroupés en un `exec_script`, 36,8 → 35,6 ms.
+  Tag local `v0.1.0` posé sur ce commit.
+- Suite : micro-optimisations bsqlite (ou chemin DDL direct), `clot.Observer` (v1.1), `clot introspect` (v1.1),
+  remote GitHub + PRs.
 
 ## 1. Principes de travail du swarm
 
