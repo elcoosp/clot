@@ -1,2 +1,170 @@
-/// Catalogue canonique d'un schéma SQL (à implémenter — WP-2.1).
+/// Catalogue canonique d'un schéma SQL : types, rendu déterministe et hash SHA-256.
 namespace clot.migrate
+
+/// Une colonne : type SQLite canonisé, contraintes et défaut normalisé.
+@derive(Eq, Show)
+pub struct ColCat {
+    pub name: str,
+    pub sql_type: str,
+    pub not_null: bool,
+    pub default_expr: Option<str>,
+    pub pk: bool,
+    pub unique: bool,
+}
+
+/// Une clé étrangère (une colonne source vers une colonne cible).
+@derive(Eq, Show)
+pub struct FkCat {
+    pub from: str,
+    pub to_table: str,
+    pub to_col: str,
+    pub on_delete: str,
+    pub on_update: str,
+}
+
+/// Un index (nom, unicité, colonnes dans l'ordre).
+@derive(Eq, Show)
+pub struct IdxCat {
+    pub name: str,
+    pub unique: bool,
+    pub columns: Vec<str>,
+}
+
+/// Une table : colonnes en ordre ordinal, fks et index.
+@derive(Eq, Show)
+pub struct TableCat {
+    pub name: str,
+    pub columns: Vec<ColCat>,
+    pub fks: Vec<FkCat>,
+    pub indexes: Vec<IdxCat>,
+}
+
+/// Catalogue complet d'un schéma.
+@derive(Eq, Show)
+pub struct Catalog {
+    pub tables: Vec<TableCat>,
+}
+
+/// Construit le catalogue modèle : exécute chaque `create_sql` dans la base fournie puis l'introspecte.
+/// L'appelant veille à fournir une base vierge (tests : `sql.sqlite.Memory`).
+pub fn model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { sql.Error } {
+    for i in 0u64..tables.len() {
+        let _ = sql.exec(tables[i].create_sql, [])?
+    }
+    live_catalog()?
+}
+
+/// Introspecte la base courante (SQLite) en catalogue canonique.
+pub fn live_catalog() -> Catalog needs { sql.Db } fails { sql.Error } {
+    introspect_sqlite()?
+}
+
+priv fn escape(s: str) -> str {
+    let out: str = std.text.with_capacity(s.len())
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b: u8 = std.text.byte(s, i)
+        if b == 92u8 || b == 10u8 || b == 13u8 || b == 124u8 {
+            if i > start { std.text.push(mut out, s[start..i]) }
+            if b == 92u8 { std.text.push(mut out, "\\\\") }
+            else if b == 10u8 { std.text.push(mut out, "\\n") }
+            else if b == 13u8 { std.text.push(mut out, "\\r") }
+            else { std.text.push(mut out, "\\p") }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    if s.len() > start { std.text.push(mut out, s[start..s.len()]) }
+    out
+}
+
+priv fn flag(b: bool) -> str {
+    if b { "1" } else { "0" }
+}
+
+priv fn fk_cmp(a: FkCat, b: FkCat) -> std.Ordering {
+    let o: std.Ordering = std.text.cmp(a.from, b.from)
+    let o = o.then(std.text.cmp(a.to_table, b.to_table))
+    o.then(std.text.cmp(a.to_col, b.to_col))
+        .then(std.text.cmp(a.on_delete, b.on_delete))
+        .then(std.text.cmp(a.on_update, b.on_update))
+}
+
+priv fn idx_cmp(a: IdxCat, b: IdxCat) -> std.Ordering {
+    let o: std.Ordering = std.text.cmp(a.name, b.name)
+    if o is std.Ordering.Equal { std.text.cmp(std.text.join(a.columns, ","), std.text.join(b.columns, ",")) } else { o }
+}
+
+/// Rendu canonique stable : tables triées par nom, colonnes en ordre ordinal, fks/index triés.
+pub fn canonical(cat: Catalog) -> str from {} {
+    let tables: Vec<TableCat> = cat.tables.clone()
+    tables.sort_by(|a: TableCat, b: TableCat| -> std.Ordering { std.text.cmp(a.name, b.name) })
+    let out: str = std.text.with_capacity(256u64)
+    std.text.push(mut out, "catalog v1\n")
+    for ti in 0u64..tables.len() {
+        let t: TableCat = tables[ti].clone()
+        std.text.push(mut out, "table ")
+        std.text.push(mut out, escape(t.name))
+        std.text.push(mut out, "\n")
+        for ci in 0u64..t.columns.len() {
+            let c: ColCat = t.columns[ci].clone()
+            std.text.push(mut out, "col ")
+            std.text.push(mut out, escape(c.name))
+            std.text.push(mut out, "|")
+            std.text.push(mut out, escape(c.sql_type))
+            std.text.push(mut out, "|nn=")
+            std.text.push(mut out, flag(c.not_null))
+            std.text.push(mut out, "|pk=")
+            std.text.push(mut out, flag(c.pk))
+            std.text.push(mut out, "|uq=")
+            std.text.push(mut out, flag(c.unique))
+            std.text.push(mut out, "|def=")
+            match c.default_expr {
+                Option.None => std.text.push(mut out, "-"),
+                Option.Some(d) => {
+                    std.text.push(mut out, "=")
+                    std.text.push(mut out, escape(d))
+                },
+            }
+            std.text.push(mut out, "\n")
+        }
+        let fks: Vec<FkCat> = t.fks.clone()
+        fks.sort_by(fk_cmp)
+        for fi in 0u64..fks.len() {
+            let f: FkCat = fks[fi].clone()
+            std.text.push(mut out, "fk ")
+            std.text.push(mut out, escape(f.from))
+            std.text.push(mut out, "|")
+            std.text.push(mut out, escape(f.to_table))
+            std.text.push(mut out, "|")
+            std.text.push(mut out, escape(f.to_col))
+            std.text.push(mut out, "|del=")
+            std.text.push(mut out, escape(f.on_delete))
+            std.text.push(mut out, "|upd=")
+            std.text.push(mut out, escape(f.on_update))
+            std.text.push(mut out, "\n")
+        }
+        let idxs: Vec<IdxCat> = t.indexes.clone()
+        idxs.sort_by(idx_cmp)
+        for ii in 0u64..idxs.len() {
+            let x: IdxCat = idxs[ii].clone()
+            std.text.push(mut out, "idx ")
+            std.text.push(mut out, escape(x.name))
+            std.text.push(mut out, "|uq=")
+            std.text.push(mut out, flag(x.unique))
+            std.text.push(mut out, "|cols=")
+            for k in 0u64..x.columns.len() {
+                if k > 0u64 { std.text.push(mut out, ",") }
+                std.text.push(mut out, escape(x.columns[k]))
+            }
+            std.text.push(mut out, "\n")
+        }
+    }
+    out
+}
+
+/// SHA-256 du rendu canonique, 64 caractères hexadécimaux minuscules.
+pub fn hash(cat: Catalog) -> str from {} {
+    std.enc.hex_32(std.crypto.sha256(canonical(cat)))
+}
