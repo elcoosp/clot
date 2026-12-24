@@ -59,6 +59,21 @@ clot.Table { name, create_sql }        (DDL rendered at compile time by spatter)
 | `clot.cli.*` | `clot.migrate.*`, `clot.cli.*`, `sql.sqlite` (plan/check), `sql.migrate` (apply) | a user's tables |
 | `clot.test` | `sql.Db`, `sql.QueryBudgetCtrl` | clot runtime helpers |
 
+### API tiers
+
+Full definitions and per-symbol annotations in [`docs/contracts.md`](contracts.md).
+
+- **Stable**: entity/relation API (`@clot.Entity`, `@clot.SoftDelete`, `@clot.Relations` and their generated
+  functions), `clot.migrate.*` (SQLite), `clot.LogQueries`, core CLI (`plan`, `generate`, `migrate`, `check`,
+  `verify`, exit codes), `clot.cli.run`.
+- **Experimental**: PostgreSQL dialect and `introspect_pg` (`pg_enabled`, `canon_pg_type`, `live_catalog_pg` —
+  dev-only), `clot.Observer*`, CLI extras (`--json`, `doctor`, `snapshot`, `introspect`).
+- **Internal**: `clot.internal.*`, `clot.InternalPk`, the compiler entry points `clot.derive_*`, CLI helper modules.
+
+Post-1.0, semver follows the tier: a breaking change to **Stable** needs a major bump, to **Experimental** a
+minor bump, and **Internal** is outside semver. Before 1.0 (0.x), a breaking change is a minor bump plus a
+migration note in `CHANGELOG.md`.
+
 ## 2. Invariants
 
 1. **No lazy loading, no hidden queries.** No identity map, no change tracking, no automatic

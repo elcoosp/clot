@@ -201,6 +201,15 @@ pub fn feed(limit: u64) -> Vec<clot.With<User, UserRels>> needs { sql.Db } fails
 
 ## 4. Public surface (frozen contracts)
 
+**API tiers** — every symbol is **Stable**, **Experimental** or **Internal** (full definitions and per-symbol
+annotations in [`docs/contracts.md`](contracts.md)):
+
+| Tier | Surface | After 1.0 |
+|---|---|---|
+| **Stable** | entity/relation API, migrations, SQLite dialect, core CLI (`plan`, `generate`, `migrate`, `check`, `verify`) and exit codes | breaking change = major bump |
+| **Experimental** | PostgreSQL dialect + introspection (dev-only), `clot.Observer*`, CLI extras (`--json`, `doctor`, `snapshot`, `introspect`) | breaking change = minor bump |
+| **Internal** | `clot.internal.*`, `clot.InternalPk`, `clot.derive_*` | outside semver, no guarantee |
+
 ### 4.1 Attributes
 
 **Revision 2026-12-24** — runtime source: `pkg/clot/entity.blood` (`EntityAttrs`, `SoftDeleteAttrs`,
@@ -511,9 +520,11 @@ The CLI is **stateless** (no server, no cache), with deterministic JSON output (
   `sql.SlowLog`, `sql.QueryBudget`, `sql.Recorder`, `sql.ReadOnly` apply. `clot.LogQueries`
   (`pkg/clot/observe.blood`) is a stateless `sql.Db` layer that emits a `clot.query` event
   (`kind`, `table`, `param_count` — never the values). CLI commands honor `std.Log` and `--json`.
-- **Compatibility**: pre-1.0 → API tiers (`stable`: entities, loaders, migration format, exit codes;
-  `experimental`: `--json`, `doctor`, `snapshot`, `introspect`). Any breaking change = minor bump + "migration
-  guide" + `clot verify` detecting the lock mismatch. Unknown attributes = compilation error.
+- **Compatibility & versioning**: pre-1.0 (0.x) the API tiers in §4 are the intended contract — **Stable** changes
+  are avoided, any breaking change = minor bump + "migration guide" (`CHANGELOG.md`), patches are fixes only.
+  From 1.0, semver maps to tiers: **Stable** breaking = major, additive = minor, fix = patch; **Experimental**
+  breaking = minor (never silently in a patch); **Internal** is outside semver. `clot verify` detects the
+  persisted lock mismatch. Unknown attributes = compilation error.
 - **Postgres**: `"pg"` dialect entities/relations + introspection, **dev-only** until the Blood crypto/TLS
   audit (`sql.pg` inherits the unaudited crypto). The v1.0 production core = SQLite.
 
