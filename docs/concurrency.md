@@ -2,7 +2,8 @@
 
 > Verified against Blood 0.0.23, `pkg/sql` and `sql.sqlite` from the toolchain.
 > Examples compiled and executed by `pkg/clot/concurrency_tests.blood`
-> (`blood test pkg/clot -k "concurrency:"`).
+> (`blood test pkg/clot -k "concurrency:"`). Real file-backed WAL evidence lives in
+> `pkg/clot/disk_concurrency_tests.blood` (`blood test pkg/clot -k "disk concurrency"`).
 
 ## 1. clot model
 
@@ -156,6 +157,25 @@ Tests: `concurrency: tx_retry_write — Busy au 1er essai puis commit au 2e` and
 - Under `tx_retry_write`, `body` receives a fresh `sql.Tx` on each attempt: do not capture
   transaction identifiers across attempts.
 
+### File-backed SQLite (`sql.sqlite.Open`)
+
+- `sql.sqlite.Open(path, ...)` configures the file database with `journal_mode = WAL`,
+  `synchronous = NORMAL`, `foreign_keys = ON`, and SQLite `busy_timeout = busy_ms`
+  (default 5000 ms; `readers` adds read-only WAL connections on Linux/macOS). The pool
+  releases on `provide` exit; tests use `std.r#test.TempDir` plus `defer` cleanup.
+- `busy_ms` is shared by the pool checkout wait and SQLite's lock wait. At `0`, contention
+  returns `sql.Error.Busy` immediately; at the default, SQLite usually waits out a short
+  lock instead, so `tx_retry_write` often commits on its first attempt and retries mostly
+  matter when `busy_ms` is small or a lock outlives the timeout.
+- With `readers: 0` every statement uses the single writer connection: an open write
+  transaction makes a concurrent read wait for the pool checkout and fail `Busy` at
+  `busy_ms = 0`. With `readers > 0`, WAL snapshot reads run on separate connections and do
+  not see uncommitted rows, nor block on a writer.
+- Real limitations: WAL needs shared memory (`-wal`/`-shm` sidecars) and is not safe on
+  network filesystems (NFS/SMB) — keep the database on a local disk; `tx_retry_write` has no
+  backoff, so contention on very short `busy_ms` values can exhaust attempts; two separate
+  `Open` pools on the same file contend at the SQLite lock level, not just the pool mutex.
+
 ## 6. Stress and pagination
 
 - A single transaction can carry hundreds of inserts (looped `create_in`): test
@@ -193,6 +213,29 @@ barrier, contention on the SQLite pool). The historical `tasks/scope` test remai
 `Tasks.Deterministic` (inline, deterministic order) to verify that `scope/fork` compiles and
 shares the `sql.Db`. `sql.sqlite.Open` / `MemoryWith(busy_ms: …)` expose the same pool.
 
+### File-backed WAL evidence (WP-17.2)
+
+`pkg/clot/disk_concurrency_tests.blood` repeats the contested paths on a real temporary
+SQLite file (WAL, `synchronous = NORMAL`, `defer` cleanup):
+
+- **Schema + idempotence**: `Open(..., readers: 1)` reports `journal_mode = wal` and
+  `synchronous = 1`; `create_table_sql()` (which emits `CREATE TABLE IF NOT EXISTS`) is
+  applied twice per connection across three reopenings and the committed row survives.
+- **PoolTasks writers**: 4 tasks × 25 `create_in` inside `tx_retry_write(5)` on one `Open`
+  pool → 4 × `Ok(25)`, 100 rows, every worker's last SKU present.
+- **Read/write Busy at the pool**: `Open(busy_ms: 0)` (no extra readers), a writer holds
+  `tx_write`, a concurrent reader fails `Busy`; only the holder's row is committed.
+- **Two connections, write lock contention**: two independent `Open` pools on the same file
+  both with `busy_ms: 0`; holder keeps `tx_write` open, contender's `tx_write`/insert fails
+  `Busy`, no partial commit, holder's row remains visible to a third connection.
+- **Rollback visibility**: holder opens `tx_write`, inserts an uncommitted row, observer on
+  a second `Open(..., readers: 1)` connection sees 0 rows, holder fails with
+  `sql.Error.Usage` → rollback; a third connection sees 0 rows.
+- **CAS across connections**: two independent `Open` pools both read version 0, synchronize
+  on an atomic barrier, then call `patch_at(id, 0, …)`; exactly one wins (version 1), the
+  other returns `Conflict { expected: 0, actual: 1 }`, and the stored name matches the
+  winner.
+
 ```blood
 provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
     let (r1, r2) = conc_counts_two()   // scope { fork { count } ; fork { count } }
@@ -225,3 +268,9 @@ by the adapter), and never a `sql.Tx` handle shared between tasks.
 | PoolTasks — CAS concurrent deux `patch_at(v0)` | 1 winner (version 1), 1 `Conflict { 0, 1 }`, final version 1 |
 | PoolTasks — CAS concurrent avec relecture | both write, final version 2 |
 | PoolTasks — Busy sans retry | `MemoryWith(busy_ms: 0)`, contender fails with `Busy`, no partial commit |
+| disk: WAL + idempotent schema | real file, `journal_mode = wal`, repeated `IF NOT EXISTS` DDL across reopens |
+| disk: PoolTasks 4 writers × 25 | 4 real tasks write 100 rows on a WAL file under `tx_retry_write(5)` |
+| disk: read/write Busy | `Open(busy_ms: 0)`, writer holds tx, reader fails `Busy`, no partial commit |
+| disk: two connections Busy | two `Open` pools, holder lock, contender fails `Busy`, no partial commit |
+| disk: rollback visibility | uncommitted row invisible to second WAL reader; rollback leaves 0 rows |
+| disk: CAS two connections | 1 winner (version 1), 1 `Conflict { 0, 1 }`, winner's name preserved |
