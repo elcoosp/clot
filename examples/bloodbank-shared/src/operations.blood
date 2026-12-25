@@ -1,0 +1,253 @@
+/// Blood Bank repositories and business operations.
+namespace bloodbank
+
+/// Business errors raised by the Blood Bank operations (in addition to `sql.Error` and
+/// `clot.Error`). Every refusal is a typed `fail Error.*` and aborts the enclosing transaction.
+pub enum Error {
+    InvalidBloodGroup { blood_group: str },
+    InvalidComponent { component: str },
+    InvalidVolume { volume_ml: i64 },
+    InvalidExpiry { collected_at: i64, expires_at: i64 },
+    DonorDeleted { donor_id: i64 },
+    PatientDeleted { patient_id: i64 },
+    BloodGroupMismatch { donor_group: str, unit_group: str },
+    UnitUnavailable { unit_id: i64, status: str },
+    UnitExpired { unit_id: i64, expires_at: i64 },
+    Incompatible { unit_id: i64, unit_group: str, patient_group: str },
+}
+
+/// Creates a donor. Fails `Error.InvalidBloodGroup`, `sql.Error.UniqueViolation` on a duplicate email.
+pub fn create_donor(name: str, email: str, blood_group: str, phone: Option<str>)
+    -> Donor needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    if !is_valid_blood_group(blood_group) {
+        fail Error.InvalidBloodGroup { blood_group: blood_group.clone() }
+    }
+    Donor.create(.{
+        name: name.clone(),
+        email: email.clone(),
+        blood_group: blood_group.clone(),
+        phone: phone.clone(),
+        last_donation_at: .None,
+    })?
+}
+
+/// Alive donors, ordered by id, optionally filtered by blood group.
+pub fn list_donors(blood_group: Option<str>) -> Vec<Donor> needs { sql.Db } fails { sql.Error } {
+    let q = match blood_group {
+        .Some(g) => Donor.query().filter(Donor.alive().and(Donor.cols().blood_group.eq(g))),
+        .None => Donor.query().filter(Donor.alive()),
+    }
+    q.order(Donor.cols().id.asc()).all()?
+}
+
+/// Alive donor by id; `.None` when missing or soft-deleted.
+pub fn get_donor(id: i64) -> Option<Donor> needs { sql.Db } fails { sql.Error } {
+    Donor.query().filter(Donor.cols().id.eq(id).and(Donor.alive())).opt()?
+}
+
+/// Creates a patient. Fails `Error.InvalidBloodGroup`.
+pub fn create_patient(name: str, blood_group: str, hospital: Option<str>)
+    -> Patient needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    if !is_valid_blood_group(blood_group) {
+        fail Error.InvalidBloodGroup { blood_group: blood_group.clone() }
+    }
+    Patient.create(.{
+        name: name.clone(),
+        blood_group: blood_group.clone(),
+        hospital: hospital.clone(),
+    })?
+}
+
+/// Alive patients, ordered by id.
+pub fn list_patients() -> Vec<Patient> needs { sql.Db } fails { sql.Error } {
+    Patient.query().filter(Patient.alive()).order(Patient.cols().id.asc()).all()?
+}
+
+/// Alive patient by id; `.None` when missing or soft-deleted.
+pub fn get_patient(id: i64) -> Option<Patient> needs { sql.Db } fails { sql.Error } {
+    Patient.query().filter(Patient.cols().id.eq(id).and(Patient.alive())).opt()?
+}
+
+priv fn validate_unit_input(blood_group: str, component: str, volume_ml: i64,
+                            collected_at: i64, expires_at: i64) -> () fails { Error } {
+    if !is_valid_blood_group(blood_group) {
+        fail Error.InvalidBloodGroup { blood_group: blood_group.clone() }
+    }
+    if !is_valid_component(component) {
+        fail Error.InvalidComponent { component: component.clone() }
+    }
+    if volume_ml <= 0i64 {
+        fail Error.InvalidVolume { volume_ml: volume_ml }
+    }
+    if expires_at <= collected_at {
+        fail Error.InvalidExpiry { collected_at: collected_at, expires_at: expires_at }
+    }
+}
+
+/// Creates a blood unit for a donor in a transaction. The unit's group must match the donor's
+/// group, the donor must be alive, and the donor's `last_donation_at` is bumped to
+/// `collected_at` when it is more recent (CAS on the donor version).
+pub fn create_unit(code: str, donor_id: i64, blood_group: str, component: str,
+                   volume_ml: i64, collected_at: i64, expires_at: i64)
+    -> BloodUnit needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    validate_unit_input(blood_group, component, volume_ml, collected_at, expires_at)?
+    sql.tx() { tx =>
+        create_unit_in(tx, code, donor_id, blood_group, component, volume_ml, collected_at, expires_at)?
+    }?
+}
+
+priv fn create_unit_in(tx: sql.Tx, code: str, donor_id: i64, blood_group: str, component: str,
+                       volume_ml: i64, collected_at: i64, expires_at: i64)
+    -> BloodUnit needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    let donor = Donor.find_or_fail_in(tx, donor_id)?
+    if donor.deleted_at is .Some {
+        fail Error.DonorDeleted { donor_id: donor_id }
+    }
+    if donor.blood_group != blood_group {
+        fail Error.BloodGroupMismatch {
+            donor_group: donor.blood_group.clone(),
+            unit_group: blood_group.clone(),
+        }
+    }
+    let unit = BloodUnit.create_in(tx, .{
+        code: code.clone(),
+        donor_id: donor_id,
+        blood_group: blood_group.clone(),
+        component: component.clone(),
+        volume_ml: volume_ml,
+        collected_at: collected_at,
+        expires_at: expires_at,
+        status: "available",
+    })?
+    let newer = match donor.last_donation_at {
+        .Some(prev) => collected_at > prev,
+        .None => true,
+    }
+    if newer {
+        let _ = Donor.patch_at_in(tx, donor_id, donor.version, .{
+            last_donation_at: .Set(collected_at),
+        })?
+    }
+    unit
+}
+
+/// Blood units ordered by id, optionally filtered by stored status and/or blood group.
+pub fn list_units(status: Option<str>, blood_group: Option<str>)
+    -> Vec<BloodUnit> needs { sql.Db } fails { sql.Error } {
+    let q1 = match status {
+        .Some(s) => BloodUnit.query().filter(BloodUnit.cols().status.eq(s)),
+        .None => BloodUnit.query(),
+    }
+    let q2 = match blood_group {
+        .Some(g) => q1.filter(BloodUnit.cols().blood_group.eq(g)),
+        .None => q1,
+    }
+    q2.order(BloodUnit.cols().id.asc()).all()?
+}
+
+/// Available, non-expired units per blood group (always all 8 groups, zero-filled, canonical order).
+pub fn stock_by_group() -> Vec<GroupStock> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = clot.now_ms()
+    let units = BloodUnit.query()
+        .filter(BloodUnit.cols().status.eq("available").and(BloodUnit.cols().expires_at.gt(now)))
+        .all()?
+    let groups = blood_groups()
+    let counts: Vec<GroupStock> = []
+    for i in 0u64..groups.len() {
+        counts.push(GroupStock { blood_group: groups[i].clone(), available: 0i64 })
+    }
+    for i in 0u64..units.len() {
+        for j in 0u64..groups.len() {
+            if units[i].blood_group == groups[j] {
+                counts[j].available += 1i64
+            }
+        }
+    }
+    counts
+}
+
+/// Available, non-expired units expiring within the next `days` days, soonest first.
+pub fn expiring_within(days: u64) -> Vec<BloodUnit> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = clot.now_ms()
+    let cutoff = now + days.to_i64() * 86_400_000i64
+    BloodUnit.query()
+        .filter(BloodUnit.cols().status.eq("available")
+            .and(BloodUnit.cols().expires_at.gt(now))
+            .and(BloodUnit.cols().expires_at.lte(cutoff)))
+        .order(BloodUnit.cols().expires_at.asc())
+        .all()?
+}
+
+priv fn check_releasable(unit_id: i64, status: str, expires_at: i64, now: i64) -> () fails { Error } {
+    if status != "available" {
+        fail Error.UnitUnavailable { unit_id: unit_id, status: status.clone() }
+    }
+    if expires_at <= now {
+        fail Error.UnitExpired { unit_id: unit_id, expires_at: expires_at }
+    }
+}
+
+/// Reserves an available, non-expired unit (CAS on its version → `clot.Error.Conflict` on a
+/// concurrent write; `sql.Error.NotFound` when the unit does not exist).
+pub fn reserve_unit(unit_id: i64)
+    -> BloodUnit needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    let unit = BloodUnit.find_or_fail(unit_id)?
+    check_releasable(unit_id, unit.status, unit.expires_at, clot.now_ms())?
+    BloodUnit.patch_at(unit_id, unit.version, .{ status: .Set("reserved") })?
+}
+
+/// Transfuses a unit into a patient in a transaction: the unit must exist, be `available`,
+/// not expired and compatible with the patient's group; the patient must exist and be alive.
+/// Marks the unit `transfused` with a CAS on its version and inserts the `Transfusion` row.
+/// Any refusal rolls the whole transaction back (no status change, no transfusion row).
+pub fn transfuse(unit_id: i64, patient_id: i64, notes: Option<str>)
+    -> Transfusion needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    sql.tx() { tx => transfuse_in(tx, unit_id, patient_id, notes.clone())? }?
+}
+
+priv fn transfuse_in(tx: sql.Tx, unit_id: i64, patient_id: i64, notes: Option<str>)
+    -> Transfusion needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    let unit = BloodUnit.find_or_fail_in(tx, unit_id)?
+    let patient = Patient.find_or_fail_in(tx, patient_id)?
+    if patient.deleted_at is .Some {
+        fail Error.PatientDeleted { patient_id: patient_id }
+    }
+    let now = clot.now_ms()
+    check_releasable(unit_id, unit.status, unit.expires_at, now)?
+    if !compatible(unit.blood_group, patient.blood_group) {
+        fail Error.Incompatible {
+            unit_id: unit_id,
+            unit_group: unit.blood_group.clone(),
+            patient_group: patient.blood_group.clone(),
+        }
+    }
+    let _ = BloodUnit.patch_at_in(tx, unit_id, unit.version, .{ status: .Set("transfused") })?
+    Transfusion.create_in(tx, .{
+        unit_id: unit_id,
+        patient_id: patient_id,
+        transfused_at: now,
+        notes: notes.clone(),
+    })?
+}
+
+/// Transfusion history of a patient, most recent first.
+pub fn history_for_patient(patient_id: i64) -> Vec<Transfusion> needs { sql.Db } fails { sql.Error } {
+    Transfusion.query()
+        .filter(Transfusion.cols().patient_id.eq(patient_id))
+        .order_by([
+            Transfusion.cols().transfused_at.desc(),
+            Transfusion.cols().id.desc(),
+        ])
+        .all()?
+}
+
+/// Blood units donated by a donor, most recently collected first.
+pub fn donor_history(donor_id: i64) -> Vec<BloodUnit> needs { sql.Db } fails { sql.Error } {
+    BloodUnit.query()
+        .filter(BloodUnit.cols().donor_id.eq(donor_id))
+        .order_by([
+            BloodUnit.cols().collected_at.desc(),
+            BloodUnit.cols().id.desc(),
+        ])
+        .all()?
+}

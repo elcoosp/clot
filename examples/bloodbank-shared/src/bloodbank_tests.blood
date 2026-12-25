@@ -1,0 +1,518 @@
+namespace bloodbank
+
+priv fn bb_setup() -> () needs { sql.Db } fails { sql.Error } {
+    clot.test.install(tables().view_of())?
+}
+
+priv fn bb_day() -> i64 from {} {
+    86_400_000i64
+}
+
+priv fn bb_now() -> i64 needs { std.sys.Clock } {
+    clot.now_ms()
+}
+
+priv fn bb_new_donor(name: str, email: str, group: str) -> Donor needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    create_donor(name, email, group, .None)?
+}
+
+priv fn bb_new_patient(name: str, group: str) -> Patient needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    create_patient(name, group, .None)?
+}
+
+priv fn bb_new_unit(code: str, donor: Donor, component: str, collected_at: i64, expires_at: i64)
+    -> BloodUnit needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    create_unit(code, donor.id, donor.blood_group, component, 450i64, collected_at, expires_at)?
+}
+
+test "bloodbank: donor and patient CRUD, unique email, soft delete filtering" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let ada = create_donor("Ada", "ada@bank.io", "O-", .Some("+33 6 00 00 00 00"))?
+        assert ada.id == 1i64 && ada.version == 0i64
+        assert ada.blood_group == "O-" && ada.phone is .Some { value: p } && p == "+33 6 00 00 00 00"
+        assert ada.last_donation_at is .None && ada.deleted_at is .None
+        assert ada.created_at == now && ada.updated_at == now
+
+        let duplicate: bool = try {
+            let _ = create_donor("Ada clone", "ada@bank.io", "A+", .None)?
+            false
+        } catch {
+            sql.Error.UniqueViolation => true
+            _ => ?
+        }
+        assert duplicate
+
+        let bad_group: bool = try {
+            let _ = create_donor("Bob", "bob@bank.io", "C+", .None)?
+            false
+        } catch {
+            Error.InvalidBloodGroup { blood_group } => blood_group == "C+"
+            _ => ?
+        }
+        assert bad_group
+
+        let _bob = bb_new_donor("Bob", "bob@bank.io", "A+")?
+        assert get_donor(ada.id)? is .Some { value: d } && d.name == "Ada"
+        assert get_donor(999i64)? is .None
+        assert list_donors(.None)?.len() == 2u64
+        assert list_donors(.Some("O-"))?.len() == 1u64
+        assert list_donors(.Some("O-"))?[0u64].name == "Ada"
+
+        assert Donor.soft_delete(ada.id)? == 1i64
+        assert get_donor(ada.id)? is .None
+        assert list_donors(.None)?.len() == 1u64
+        assert list_donors(.Some("O-"))?.len() == 0u64
+        assert Donor.find_or_fail(ada.id)?.deleted_at is .Some
+
+        let cy = create_patient("Cy", "AB+", .Some("CHU Paris"))?
+        assert cy.version == 0i64 && cy.deleted_at is .None
+        assert cy.hospital is .Some { value: h } && h == "CHU Paris"
+        let _ = create_patient("Di", "O-", .None)?
+        assert list_patients()?.len() == 2u64
+        assert get_patient(cy.id)? is .Some { value: p } && p.name == "Cy"
+        assert get_patient(999i64)? is .None
+        let bad_patient: bool = try {
+            let _ = create_patient("Bad", "Z-", .None)?
+            false
+        } catch {
+            Error.InvalidBloodGroup { blood_group } => blood_group == "Z-"
+            _ => ?
+        }
+        assert bad_patient
+        assert Patient.soft_delete(cy.id)? == 1i64
+        assert get_patient(cy.id)? is .None
+        assert list_patients()?.len() == 1u64
+    }
+}
+
+test "bloodbank: create_unit validates input, bumps donor last_donation_at, lists and donor history" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let day = bb_day()
+        let donor = bb_new_donor("Ada", "ada@bank.io", "O-")?
+        let older = now - 10i64 * day
+        let newer = now - 2i64 * day
+        let u1 = create_unit("U-1", donor.id, "O-", "whole", 450i64, newer, newer + 30i64 * day)?
+        assert u1.status == "available" && u1.version == 0i64
+        assert u1.volume_ml == 450i64 && u1.component == "whole"
+        assert u1.created_at == now && u1.collected_at == newer
+        assert Donor.find_or_fail(donor.id)?.last_donation_at == .Some(newer)
+
+        let _u2 = create_unit("U-2", donor.id, "O-", "plasma", 200i64, older, older + 30i64 * day)?
+        assert Donor.find_or_fail(donor.id)?.last_donation_at == .Some(newer)
+        assert Donor.find_or_fail(donor.id)?.version == 1i64
+
+        let _u3 = create_unit("U-3", donor.id, "O-", "platelets", 100i64, now, now + 5i64 * day)?
+        assert Donor.find_or_fail(donor.id)?.last_donation_at == .Some(now)
+        assert Donor.find_or_fail(donor.id)?.version == 2i64
+
+        let duplicate: bool = try {
+            let _ = create_unit("U-1", donor.id, "O-", "whole", 450i64, now, now + day)?
+            false
+        } catch {
+            sql.Error.UniqueViolation => true
+            _ => ?
+        }
+        assert duplicate
+
+        let version_before = Donor.find_or_fail(donor.id)?.version
+        let mismatch: bool = try {
+            let _ = create_unit("U-4", donor.id, "A+", "whole", 450i64, now, now + day)?
+            false
+        } catch {
+            Error.BloodGroupMismatch { donor_group, unit_group } => donor_group == "O-" && unit_group == "A+"
+            _ => ?
+        }
+        assert mismatch
+        assert Donor.find_or_fail(donor.id)?.version == version_before
+        assert BloodUnit.query().filter(BloodUnit.cols().code.eq("U-4")).opt()? is .None
+
+        let missing_donor: bool = try {
+            let _ = create_unit("U-5", 999i64, "O-", "whole", 450i64, now, now + day)?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert missing_donor
+
+        let bad_component: bool = try {
+            let _ = create_unit("U-6", donor.id, "O-", "plasma-rich", 450i64, now, now + day)?
+            false
+        } catch {
+            Error.InvalidComponent { component } => component == "plasma-rich"
+            _ => ?
+        }
+        assert bad_component
+
+        let bad_volume: bool = try {
+            let _ = create_unit("U-7", donor.id, "O-", "whole", 0i64, now, now + day)?
+            false
+        } catch {
+            Error.InvalidVolume { volume_ml } => volume_ml == 0i64
+            _ => ?
+        }
+        assert bad_volume
+
+        let bad_expiry: bool = try {
+            let _ = create_unit("U-8", donor.id, "O-", "whole", 450i64, now, now)?
+            false
+        } catch {
+            Error.InvalidExpiry { collected_at, expires_at } => collected_at == now && expires_at == now
+            _ => ?
+        }
+        assert bad_expiry
+
+        assert list_units(.None, .None)?.len() == 3u64
+        assert list_units(.Some("available"), .None)?.len() == 3u64
+        assert list_units(.Some("reserved"), .None)?.len() == 0u64
+        assert list_units(.None, .Some("O-"))?.len() == 3u64
+        assert list_units(.None, .Some("A+"))?.len() == 0u64
+
+        let history = donor_history(donor.id)?
+        assert history.len() == 3u64
+        assert history[0u64].code == "U-3" && history[1u64].code == "U-1" && history[2u64].code == "U-2"
+    }
+}
+
+test "bloodbank: create_unit refuses a soft-deleted donor" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let donor = bb_new_donor("Ada", "ada@bank.io", "O-")?
+        assert Donor.soft_delete(donor.id)? == 1i64
+        let refused: bool = try {
+            let _ = create_unit("U-1", donor.id, "O-", "whole", 450i64, now, now + bb_day())?
+            false
+        } catch {
+            Error.DonorDeleted { donor_id } => donor_id == donor.id
+            _ => ?
+        }
+        assert refused
+        assert BloodUnit.query().all()?.len() == 0u64
+    }
+}
+
+test "bloodbank: stock_by_group counts available non-expired units, zero-filled" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let day = bb_day()
+        let o_neg = bb_new_donor("O- donor", "oneg@bank.io", "O-")?
+        let a_pos = bb_new_donor("A+ donor", "apos@bank.io", "A+")?
+        let b_neg = bb_new_donor("B- donor", "bneg@bank.io", "B-")?
+
+        let _1 = create_unit("S-1", o_neg.id, "O-", "whole", 450i64, now - 2i64 * day, now + 30i64 * day)?
+        let _2 = create_unit("S-2", o_neg.id, "O-", "plasma", 200i64, now - 2i64 * day, now + 30i64 * day)?
+        let _3 = create_unit("S-3", o_neg.id, "O-", "whole", 450i64, now - 40i64 * day, now - day)?
+        let reserved = create_unit("S-4", a_pos.id, "A+", "whole", 450i64, now - day, now + 20i64 * day)?
+        let _5 = create_unit("S-5", a_pos.id, "A+", "whole", 450i64, now - day, now + 3i64 * day)?
+        let _6 = create_unit("S-6", a_pos.id, "A+", "whole", 450i64, now - day, now + 30i64 * day)?
+        let _7 = create_unit("S-7", b_neg.id, "B-", "whole", 450i64, now - day, now + 10i64 * day)?
+        let _ = reserve_unit(reserved.id)?
+
+        let stock = provide { sql.QueryBudget(1u64) } {
+            let rows = stock_by_group()?
+            clot.test.assert_queries(1u64)?
+            rows
+        }
+        assert stock.len() == 8u64
+        let groups = blood_groups()
+        for i in 0u64..groups.len() {
+            assert stock[i].blood_group == groups[i]
+        }
+        assert stock[0u64].blood_group == "A+" && stock[0u64].available == 2i64
+        assert stock[1u64].blood_group == "A-" && stock[1u64].available == 0i64
+        assert stock[2u64].blood_group == "B+" && stock[2u64].available == 0i64
+        assert stock[3u64].blood_group == "B-" && stock[3u64].available == 1i64
+        assert stock[4u64].blood_group == "AB+" && stock[4u64].available == 0i64
+        assert stock[5u64].blood_group == "AB-" && stock[5u64].available == 0i64
+        assert stock[6u64].blood_group == "O+" && stock[6u64].available == 0i64
+        assert stock[7u64].blood_group == "O-" && stock[7u64].available == 2i64
+    }
+}
+
+test "bloodbank: expiring_within returns available non-expired units soonest first" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let day = bb_day()
+        let donor = bb_new_donor("Ada", "ada@bank.io", "O-")?
+        let _far = create_unit("E-far", donor.id, "O-", "whole", 450i64, now - day, now + 30i64 * day)?
+        let _soon = create_unit("E-soon", donor.id, "O-", "whole", 450i64, now - day, now + 3i64 * day)?
+        let _mid = create_unit("E-mid", donor.id, "O-", "whole", 450i64, now - day, now + 7i64 * day)?
+        let _expired = create_unit("E-gone", donor.id, "O-", "whole", 450i64, now - 20i64 * day, now - day)?
+        let reserved = create_unit("E-res", donor.id, "O-", "whole", 450i64, now - day, now + 2i64 * day)?
+        let _ = reserve_unit(reserved.id)?
+
+        let in_7 = expiring_within(7u64)?
+        assert in_7.len() == 2u64
+        assert in_7[0u64].code == "E-soon" && in_7[1u64].code == "E-mid"
+        let in_2 = expiring_within(2u64)?
+        assert in_2.len() == 0u64
+        let in_5 = expiring_within(5u64)?
+        assert in_5.len() == 1u64 && in_5[0u64].code == "E-soon"
+        let in_60 = expiring_within(60u64)?
+        assert in_60.len() == 3u64
+        assert in_60[0u64].code == "E-soon" && in_60[1u64].code == "E-mid" && in_60[2u64].code == "E-far"
+    }
+}
+
+test "bloodbank: relations load in one query per relation (batched)" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let day = bb_day()
+        let d1 = bb_new_donor("Ada", "ada@bank.io", "O-")?
+        let d2 = bb_new_donor("Bob", "bob@bank.io", "A+")?
+        let u1 = create_unit("R-1", d1.id, "O-", "whole", 450i64, now - day, now + 20i64 * day)?
+        let u2 = create_unit("R-2", d1.id, "O-", "plasma", 200i64, now - day, now + 20i64 * day)?
+        let u3 = create_unit("R-3", d2.id, "A+", "whole", 450i64, now - day, now + 20i64 * day)?
+        let p1 = bb_new_patient("Cy", "A+")?
+        let p2 = bb_new_patient("Di", "AB+")?
+        let t1 = transfuse(u1.id, p1.id, .Some("first"))?
+        let _t2 = transfuse(u2.id, p2.id, .None)?
+
+        let donors = provide { sql.QueryBudget(1u64) } {
+            let loaded = DonorRels.load([d1.clone(), d2.clone()])?
+            clot.test.assert_queries(1u64)?
+            loaded
+        }
+        assert donors.len() == 2u64
+        assert donors[0u64].model.name == "Ada" && donors[0u64].rels.units.len() == 2u64
+        assert donors[1u64].model.name == "Bob" && donors[1u64].rels.units.len() == 1u64
+        assert donors[0u64].rels.units[0u64].code == "R-1"
+
+        let units = provide { sql.QueryBudget(3u64) } {
+            let loaded = BloodUnitRels.load([u1.clone(), u2.clone(), u3.clone()])?
+            clot.test.assert_queries(3u64)?
+            loaded
+        }
+        assert units.len() == 3u64
+        assert units[0u64].rels.donor is .Some { value: dn } && dn.name == "Ada"
+        assert units[1u64].rels.donor is .Some { value: dn2 } && dn2.id == d1.id
+        assert units[2u64].rels.donor is .Some { value: dn3 } && dn3.name == "Bob"
+        assert units[0u64].rels.patients.len() == 1u64 && units[0u64].rels.patients[0u64].name == "Cy"
+        assert units[1u64].rels.patients.len() == 1u64 && units[1u64].rels.patients[0u64].name == "Di"
+        assert units[2u64].rels.patients.len() == 0u64
+
+        let patients = provide { sql.QueryBudget(1u64) } {
+            let loaded = PatientRels.load([p1.clone(), p2.clone()])?
+            clot.test.assert_queries(1u64)?
+            loaded
+        }
+        assert patients[0u64].rels.transfusions.len() == 1u64
+        assert patients[0u64].rels.transfusions[0u64].id == t1.id
+        assert patients[1u64].rels.transfusions.len() == 1u64
+
+        let transfusions = provide { sql.QueryBudget(2u64) } {
+            let loaded = TransfusionRels.load([t1.clone()])?
+            clot.test.assert_queries(2u64)?
+            loaded
+        }
+        assert transfusions[0u64].rels.unit is .Some { value: un } && un.id == u1.id
+        assert transfusions[0u64].rels.patient is .Some { value: pa } && pa.id == p1.id
+
+        let empty: Vec<Donor> = []
+        provide { sql.QueryBudget(0u64) } {
+            let loaded = DonorRels.load(empty)?
+            assert loaded.len() == 0u64
+            clot.test.assert_queries(0u64)?
+        }
+    }
+}
+
+test "bloodbank: transfuse happy path, history, donor match" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let day = bb_day()
+        let donor = bb_new_donor("Ada", "ada@bank.io", "O-")?
+        let unit = create_unit("T-1", donor.id, "O-", "whole", 450i64, now - day, now + 20i64 * day)?
+        let patient = bb_new_patient("Cy", "A+")?
+
+        let tr = transfuse(unit.id, patient.id, .Some("urgent"))?
+        assert tr.unit_id == unit.id && tr.patient_id == patient.id
+        assert tr.transfused_at == now && tr.notes is .Some { value: n } && n == "urgent"
+        assert tr.id == 1i64 && tr.created_at == now && tr.updated_at == now
+
+        let after = BloodUnit.find_or_fail(unit.id)?
+        assert after.status == "transfused" && after.version == 1i64
+        assert history_for_patient(patient.id)?.len() == 1u64
+        assert donor_history(donor.id)?.len() == 1u64
+        assert donor_history(donor.id)?[0u64].status == "transfused"
+        assert history_for_patient(999i64)?.len() == 0u64
+        assert donor_history(999i64)?.len() == 0u64
+    }
+}
+
+test "bloodbank: transfuse refuses unavailable, expired, incompatible, missing and deleted" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let day = bb_day()
+        let donor = bb_new_donor("Ada", "ada@bank.io", "O-")?
+        let patient = bb_new_patient("Cy", "A+")?
+
+        let used = create_unit("X-used", donor.id, "O-", "whole", 450i64, now - day, now + 20i64 * day)?
+        let _ = transfuse(used.id, patient.id, .None)?
+        let unavailable: bool = try {
+            let _ = transfuse(used.id, patient.id, .None)?
+            false
+        } catch {
+            Error.UnitUnavailable { unit_id, status } => unit_id == used.id && status == "transfused"
+            _ => ?
+        }
+        assert unavailable
+
+        let reserved = create_unit("X-reserved", donor.id, "O-", "whole", 450i64, now - day, now + 20i64 * day)?
+        let _ = reserve_unit(reserved.id)?
+        let reserved_refusal: bool = try {
+            let _ = transfuse(reserved.id, patient.id, .None)?
+            false
+        } catch {
+            Error.UnitUnavailable { unit_id, status } => unit_id == reserved.id && status == "reserved"
+            _ => ?
+        }
+        assert reserved_refusal
+
+        let expired = create_unit("X-expired", donor.id, "O-", "whole", 450i64, now - 30i64 * day, now - day)?
+        let expired_refusal: bool = try {
+            let _ = transfuse(expired.id, patient.id, .None)?
+            false
+        } catch {
+            Error.UnitExpired { unit_id, expires_at } => unit_id == expired.id && expires_at == now - day
+            _ => ?
+        }
+        assert expired_refusal
+        assert BloodUnit.find_or_fail(expired.id)?.status == "available"
+        assert BloodUnit.find_or_fail(expired.id)?.version == 0i64
+
+        let incompat_donor = bb_new_donor("Bob", "bob@bank.io", "A+")?
+        let incompat_unit = create_unit("X-incompat", incompat_donor.id, "A+", "whole", 450i64, now - day, now + 20i64 * day)?
+        let o_neg_patient = bb_new_patient("Di", "O-")?
+        let incompatible: bool = try {
+            let _ = transfuse(incompat_unit.id, o_neg_patient.id, .None)?
+            false
+        } catch {
+            Error.Incompatible { unit_id, unit_group, patient_group } =>
+                unit_id == incompat_unit.id && unit_group == "A+" && patient_group == "O-"
+            _ => ?
+        }
+        assert incompatible
+        assert BloodUnit.find_or_fail(incompat_unit.id)?.status == "available"
+        assert BloodUnit.find_or_fail(incompat_unit.id)?.version == 0i64
+        assert history_for_patient(o_neg_patient.id)?.len() == 0u64
+
+        let missing_unit: bool = try {
+            let _ = transfuse(999i64, patient.id, .None)?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert missing_unit
+
+        let missing_patient: bool = try {
+            let _ = transfuse(incompat_unit.id, 999i64, .None)?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert missing_patient
+
+        let gone = bb_new_patient("Gone", "O-")?
+        assert Patient.soft_delete(gone.id)? == 1i64
+        let deleted: bool = try {
+            let _ = transfuse(used.id, gone.id, .None)?
+            false
+        } catch {
+            Error.PatientDeleted { patient_id } => patient_id == gone.id
+            _ => ?
+        }
+        assert deleted
+        assert Transfusion.query().all()?.len() == 1u64
+    }
+}
+
+test "bloodbank: reserve_unit, CAS conflict and rollback" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        bb_setup()?
+        let now = bb_now()
+        let day = bb_day()
+        let donor = bb_new_donor("Ada", "ada@bank.io", "O-")?
+        let patient = bb_new_patient("Cy", "A+")?
+
+        let unit = create_unit("C-1", donor.id, "O-", "whole", 450i64, now - day, now + 20i64 * day)?
+        let reserved = reserve_unit(unit.id)?
+        assert reserved.status == "reserved" && reserved.version == 1i64
+        let twice: bool = try {
+            let _ = reserve_unit(unit.id)?
+            false
+        } catch {
+            Error.UnitUnavailable { unit_id, status } => unit_id == unit.id && status == "reserved"
+            _ => ?
+        }
+        assert twice
+
+        let missing: bool = try {
+            let _ = reserve_unit(999i64)?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert missing
+
+        let expired = create_unit("C-exp", donor.id, "O-", "whole", 450i64, now - 30i64 * day, now - day)?
+        let expired_refusal: bool = try {
+            let _ = reserve_unit(expired.id)?
+            false
+        } catch {
+            Error.UnitExpired { unit_id, expires_at } => unit_id == expired.id && expires_at == now - day
+            _ => ?
+        }
+        assert expired_refusal
+
+        let stale = BloodUnit.find_or_fail(unit.id)?
+        assert stale.version == 1i64
+        let _ = BloodUnit.patch_at(unit.id, stale.version, .{ status: .Set("expired") })?
+        let conflict: bool = try {
+            let _ = BloodUnit.patch_at(unit.id, stale.version, .{ status: .Set("transfused") })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 1i64 && actual == 2i64
+            _ => ?
+        }
+        assert conflict
+        assert BloodUnit.find_or_fail(unit.id)?.status == "expired"
+
+        let fresh = create_unit("C-2", donor.id, "O-", "whole", 450i64, now - day, now + 20i64 * day)?
+        let stale_read = BloodUnit.find_or_fail(fresh.id)?
+        assert stale_read.version == 0i64
+        let _ = reserve_unit(fresh.id)?
+        let rolled_back: bool = try {
+            sql.tx() { tx =>
+                let _ = BloodUnit.patch_at_in(tx, fresh.id, stale_read.version, .{ status: .Set("transfused") })?
+                let _ = Transfusion.create_in(tx, .{
+                    unit_id: fresh.id,
+                    patient_id: patient.id,
+                    transfused_at: now,
+                    notes: .None,
+                })?
+                true
+            }?
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        assert rolled_back
+        assert BloodUnit.find_or_fail(fresh.id)?.status == "reserved"
+        assert BloodUnit.find_or_fail(fresh.id)?.version == 1i64
+        assert history_for_patient(patient.id)?.len() == 0u64
+    }
+}

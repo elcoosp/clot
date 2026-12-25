@@ -1,0 +1,49 @@
+namespace bloodbank
+
+/// Expected RBC compatibility from the standard donor/recipient matrix:
+/// O- universal donor, AB+ universal recipient, Rh-negative patients receive Rh-negative only.
+priv fn matrix_expected(unit: str, patient: str) -> bool {
+    if unit == "A+" { return patient == "A+" || patient == "AB+" }
+    if unit == "A-" { return patient == "A+" || patient == "A-" || patient == "AB+" || patient == "AB-" }
+    if unit == "B+" { return patient == "B+" || patient == "AB+" }
+    if unit == "B-" { return patient == "B+" || patient == "B-" || patient == "AB+" || patient == "AB-" }
+    if unit == "AB+" { return patient == "AB+" }
+    if unit == "AB-" { return patient == "AB+" || patient == "AB-" }
+    if unit == "O+" { return patient == "A+" || patient == "B+" || patient == "AB+" || patient == "O+" }
+    if unit == "O-" { return true }
+    false
+}
+
+test "bloodbank: compatibility matrix checks all 64 pairs" {
+    let groups = blood_groups()
+    assert groups.len() == 8u64
+    let ok = 0u64
+    for i in 0u64..groups.len() {
+        for j in 0u64..groups.len() {
+            let got = compatible(groups[i], groups[j])
+            let want = matrix_expected(groups[i], groups[j])
+            assert got == want
+            if got { ok += 1u64 }
+        }
+    }
+    assert ok == 27u64
+
+    for j in 0u64..groups.len() {
+        assert compatible("O-", groups[j])
+    }
+    for i in 0u64..groups.len() {
+        assert compatible(groups[i], "AB+")
+    }
+    assert !compatible("AB+", "O-")
+    assert !compatible("A+", "B+")
+    assert !compatible("B-", "O+")
+    assert !compatible("O+", "O-")
+    assert !compatible("X+", "A+")
+    assert !compatible("A+", "A")
+    assert !compatible("", "")
+
+    assert is_valid_blood_group("AB-") && !is_valid_blood_group("ab-")
+    assert is_valid_component("platelets") && !is_valid_component("red")
+    assert is_valid_status("transfused") && !is_valid_status("lost")
+    assert components().len() == 3u64 && statuses().len() == 4u64
+}
