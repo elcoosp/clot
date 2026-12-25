@@ -30,7 +30,7 @@ blood run clot.cli.main -- <args>                               # CLI (when it e
 ```
 
 Toolchain: Blood **0.0.23** (pinned in `workspace.blood`). `blood` installs via
-`curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`.
+`curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh && sh install.sh --version 0.0.23`.
 Do not change the toolchain version without a "contract" PR.
 
 ## Reading order (before coding)
