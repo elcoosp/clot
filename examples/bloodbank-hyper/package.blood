@@ -1,0 +1,14 @@
+/// Blood Bank API spike on hyper-blood (v0.4.0). See README.md for the build status on macOS.
+Package {
+    name: "bloodbank_hyper"
+    version: "0.1.0"
+    src: "src"
+    entry: "bloodbank_hyper.main"
+    deps: [
+        Dep {
+            name: "hyper"
+            source: .Git { url: "https://github.com/tunnckoCoreHQ/hyper-blood.git", tag: "v0.4.0", path: "pkg/hyper" }
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+        }
+    ]
+}
