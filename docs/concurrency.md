@@ -110,7 +110,8 @@ Test: `concurrency: version CAS — two reads, stale save then save/patch_at →
 `sql.is_retryable(err)` is true only for `sql.Error.Busy` and `sql.Error.Timeout`.
 The helpers `sql.tx_retry`, `sql.tx_retry_write` (mode `Immediate`, recommended for SQLite
 writes) and `sql.tx_retry_with(mode, attempts, body)` retry `begin`, `body`, and `commit`
-up to `attempts` total attempts, with no backoff (immediate). An `attempts == 0` fails with
+up to `attempts` total attempts, with no backoff (immediate; use `clot.retry_write_backoff` below
+for bounded exponential backoff). An `attempts == 0` fails with
 `sql.Error.Usage` without touching the database. A `commit` in `Timeout` replays the `body`: retried
 bodies must be idempotent. Non-retryable errors (`Conflict`, `UniqueViolation`,
 `Usage`, …) are not retried.
@@ -144,6 +145,39 @@ assert res.err() == Option.Some(sql.Error.Busy)
 
 Tests: `concurrency: tx_retry_write — Busy au 1er essai puis commit au 2e` and
 `… — retry exhaustion returns Busy without partial commit`.
+
+### Bounded exponential backoff (`clot.retry_write_backoff`)
+
+`sql.tx_retry_write` retries immediately. For write contention where hammering the lock is
+undesirable, `clot.retry_write_backoff(attempts, base_ms, max_ms, body)` wraps a one-attempt write
+closure with a bounded exponential backoff: before retry `k` (1-based) it sleeps
+`min(max_ms, base_ms * 2^(k-1))` milliseconds through `std.sys.Clock.sleep`, and retries only on
+`sql.Error.Busy` / `sql.Error.Timeout`:
+
+```blood
+let made_id = clot.retry_write_backoff(5u64, 10u64, 50u64, || {
+    try {
+        sql.tx_write() { mut tx =>
+            ConcProduct.create_in(tx, .{ sku: "BACKOFF-1", name: "Backoff" })?.id
+        }?
+    }
+})?
+```
+
+- `attempts` is the total number of attempts (including the first); `0` fails with
+  `sql.Error.Usage` without calling `body` or the clock.
+- `body` returns `Result<T, sql.Error>` (`try { ... }`) and runs one complete transaction: each
+  attempt must open a **fresh** transaction (`sql.tx_write` in `Immediate` mode, or
+  `sql.tx_retry_write(1u64, ..)`) and must be idempotent, since a `commit` `Timeout` retries it.
+- Non-retryable errors (`Conflict`, `UniqueViolation`, `Usage`, …) propagate after the first
+  attempt with no sleep; errors outside `sql.Error` (`fails E`) propagate untouched.
+- Delays are capped at `max_ms`; `base_ms == 0` or `max_ms == 0` gives immediate retries.
+- The sleep uses the ambient `std.sys.Clock`. Tests provide `std.sys.Clock.Fixed` (instant) or
+  `std.sys.Clock.Test` (`set_step` + `reading()`), which makes the exact delay shape observable.
+
+Tests: `concurrency: retry_write_backoff — Busy ×3 then success, capped exponential shape`,
+`… — exhaustion returns last error without partial commit`, `… — Conflict is not retried and never sleeps`,
+`… — attempts 0 fails Usage without touching the DB`, `… — immediate success never sleeps`.
 
 ## 5. SQLite: a single writer
 
@@ -217,6 +251,11 @@ by the adapter), and never a `sql.Tx` handle shared between tasks.
 | transaction multi-operation — rollback | `fail` in `sql.tx` ⇒ no visible row |
 | tx_retry_write — Busy au 1er essai | transparent retry, commit on 2nd attempt |
 | tx_retry_write — exhaustion | last retryable error returned, no partial commit |
+| retry_write_backoff — Busy ×3 then success | capped delays 10/20/40 ms observed via `Clock.Test`, commit on 4th attempt |
+| retry_write_backoff — exhaustion | last retryable error (`Timeout`) returned, delays capped at `max_ms` (10/20/25 ms), no partial commit |
+| retry_write_backoff — Conflict non retryable | single attempt, no sleep, `Conflict` propagated |
+| retry_write_backoff — attempts 0 | `sql.Error.Usage`, body never called, clock untouched |
+| retry_write_backoff — immediate success | single attempt, no sleep |
 | version CAS — stale save/patch_at | exact `Conflict { expected, actual }`, winner's value preserved |
 | stress — 500 create_in | 500 inserts in a single tx + count |
 | pagination 200 / 25 | 8 pages, 200 strictly increasing ids |

@@ -458,3 +458,121 @@ test "concurrency: PoolTasks — Busy without retry → the contender fails Busy
         assert ConcProduct.query().filter(ConcProduct.cols().sku.eq("BUSY-CONTENDER")).opt()? is .None
     }
 }
+
+// ---------------------------------------------------------------------------
+// WP-16.2 — bounded exponential backoff for write retries
+
+test "concurrency: retry_write_backoff — Busy ×3 then success, capped exponential shape" {
+    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        std.sys.Clock.Test.reset()
+        std.sys.Clock.Test.set_step(std.time.millis(0i64))
+        let t0 = std.sys.Clock.Test.reading()
+        let tries = 0u64
+        let made_id = clot.retry_write_backoff(5u64, 10u64, 50u64, || {
+            try {
+                sql.tx_write() { mut tx =>
+                    tries += 1u64
+                    if tries <= 3u64 { fail sql.Error.Busy }
+                    let row = ConcProduct.create_in(tx, .{ sku: "BACKOFF-1", name: "Backoff" })?
+                    row.id
+                }?
+            }
+        })?
+        let elapsed = std.sys.Clock.Test.reading() - t0
+        assert tries == 4u64
+        assert elapsed == 70000000u64
+        let loaded = ConcProduct.find_or_fail(made_id)?
+        assert loaded.sku == "BACKOFF-1"
+    }
+}
+
+test "concurrency: retry_write_backoff — exhaustion returns last error without partial commit" {
+    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        std.sys.Clock.Test.reset()
+        std.sys.Clock.Test.set_step(std.time.millis(0i64))
+        let t0 = std.sys.Clock.Test.reading()
+        let tries = 0u64
+        let res = try clot.retry_write_backoff(4u64, 10u64, 25u64, || {
+            try {
+                sql.tx_write() { mut tx =>
+                    tries += 1u64
+                    let _ = ConcProduct.create_in(tx, .{ sku: "BACKOFF-X${tries}", name: "X" })?
+                    fail sql.Error.Timeout
+                }?
+            }
+        })
+        let elapsed = std.sys.Clock.Test.reading() - t0
+        assert res.err() == Option.Some(sql.Error.Timeout)
+        assert tries == 4u64
+        assert elapsed == 55000000u64
+        assert conc_count()? == 0u64
+    }
+}
+
+test "concurrency: retry_write_backoff — Conflict is not retried and never sleeps" {
+    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        std.sys.Clock.Test.reset()
+        std.sys.Clock.Test.set_step(std.time.millis(0i64))
+        let t0 = std.sys.Clock.Test.reading()
+        let tries = 0u64
+        let conflict: bool = try {
+            let _ = clot.retry_write_backoff(4u64, 10u64, 50u64, || {
+                tries += 1u64
+                if tries > 0u64 { fail clot.Error.Conflict { expected: 0i64, actual: 1i64 } }
+                Result.Ok(1i64)
+            })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        let elapsed = std.sys.Clock.Test.reading() - t0
+        assert conflict
+        assert tries == 1u64
+        assert elapsed == 0u64
+    }
+}
+
+test "concurrency: retry_write_backoff — attempts 0 fails Usage without touching the DB" {
+    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        std.sys.Clock.Test.reset()
+        std.sys.Clock.Test.set_step(std.time.millis(0i64))
+        let t0 = std.sys.Clock.Test.reading()
+        let tries = 0u64
+        let res = try clot.retry_write_backoff(0u64, 10u64, 50u64, || {
+            tries += 1u64
+            Result.Ok(1i64)
+        })
+        let elapsed = std.sys.Clock.Test.reading() - t0
+        assert res is .Err(sql.Error.Usage)
+        assert tries == 0u64
+        assert elapsed == 0u64
+    }
+}
+
+test "concurrency: retry_write_backoff — immediate success never sleeps" {
+    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+        let _ = sql.exec(ConcProduct.create_table_sql(), [])?
+        std.sys.Clock.Test.reset()
+        std.sys.Clock.Test.set_step(std.time.millis(0i64))
+        let t0 = std.sys.Clock.Test.reading()
+        let tries = 0u64
+        let made_id = clot.retry_write_backoff(3u64, 10u64, 50u64, || {
+            try {
+                sql.tx_write() { mut tx =>
+                    tries += 1u64
+                    let row = ConcProduct.create_in(tx, .{ sku: "BACKOFF-OK", name: "OK" })?
+                    row.id
+                }?
+            }
+        })?
+        let elapsed = std.sys.Clock.Test.reading() - t0
+        assert tries == 1u64
+        assert elapsed == 0u64
+        assert ConcProduct.find_or_fail(made_id)?.sku == "BACKOFF-OK"
+    }
+}
