@@ -1,0 +1,47 @@
+/// The whole app in memory: real SQL, a clock the test controls, and no socket.
+namespace bloodbank_bloody
+
+fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
+
+test "health answers ok over JSON" {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                let reply = http.call(.Get, "/health", "", "")
+                assert reply.status == 200
+                assert text(reply) == "\"ok\""
+            }
+        }
+    }
+}
+
+test "a donor is created, listed and a duplicate email answers 409" {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                let body = "{\"name\":\"Ada Lovelace\",\"email\":\"ada@example.com\",\"blood_group\":\"O-\"}"
+                let made = http.call(.Post, "/donors", "Content-Type: application/json\r\n", body)
+                assert made.status == 201
+                let listed = http.call(.Get, "/donors", "", "")
+                assert listed.status == 200
+                assert text(listed).contains("\"email\":\"ada@example.com\"")
+                let dup = http.call(.Post, "/donors", "Content-Type: application/json\r\n", body)
+                assert dup.status == 409
+                assert text(dup).contains("\"code\":\"email_taken\"")
+                let bad = http.call(.Post, "/donors", "Content-Type: application/json\r\n", "{\"email\":\"a@b\"}")
+                assert bad.status == 422
+                assert text(bad).contains("\"code\":\"bad_input\"")
+            }
+        }
+    }
+}

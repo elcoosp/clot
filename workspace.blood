@@ -8,5 +8,6 @@ Workspace {
         Grant { via: ["sql.pg", "pg"], caps: [.Clock, .Fs, .Net, .Random] }
         Grant { via: ["sql.pg", "pg", "tls"], caps: [.Fs] }
         Grant { via: ["sql.pg", "pg", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
     ]
 }

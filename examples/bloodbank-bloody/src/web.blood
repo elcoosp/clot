@@ -1,0 +1,34 @@
+/// Serves the shared BloodX frontend index from `WEB_DIR` on `/`.
+/// Blood has no built-in static file router: this plain route proves it can be done, while a
+/// reverse proxy (Caddy, nginx) stays the recommended way to serve the whole bundle in production.
+namespace bloodbank_bloody
+
+const INDEX_ROUTE: u32 = bloody.OWN_ROUTES + 1
+
+pub layer StaticIndex(dir: str): http.App needs { http.App, std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        http.App.routes(mut b)?
+        b.add(.Get, "/", INDEX_ROUTE)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        if req.match_status == 200 && req.route_id == INDEX_ROUTE {
+            let path: str = "${dir}/index.html"
+            let found: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch {
+                std.sys.IoError { .. } => .None,
+            }
+            match found {
+                .Some(bytes) => {
+                    return http.Response.bytes(200, move bytes).with_content_type(
+                        "text/html; charset=utf-8",
+                    )
+                },
+                .None => {
+                    return http.Response.text(404, "frontend bundle not found").with_content_type(
+                        "text/plain; charset=utf-8",
+                    )
+                },
+            }
+        }
+        http.App.handle(mut req)
+    }
+}
