@@ -271,23 +271,44 @@ pub trait InternalPk {
 // dialect marker `D: spatter.Dialect` (`spatter.sqlite.Sqlite` or `spatter.pg.Pg`).
 // ---------------------------------------------------------------------------
 
+/// Build a spatter table directly from `spatter.TableMeta`, without the extra
+/// clone of every column name that `spatter.Table.from_parts` performs.
+@inline
+priv fn table_with<D, T: spatter.TableMeta, N, P>() -> spatter.Table<D, T, N, P> from {} {
+    spatter.Table<D, T, N, P> {
+        schema: spatter.TableMeta.schema_name<T>(),
+        name: spatter.TableMeta.table_name<T>(),
+        alias: .None,
+        columns: spatter.TableMeta.column_names<T>(),
+    }
+}
+
 /// Spatter table rebuilt from `spatter.TableMeta` (name, columns, PK).
 @inline
 pub fn clot.internal.table<D, T: spatter.TableMeta>() -> spatter.Table<D, T, spatter.NoModel, spatter.NoModel> from {} {
-    spatter.Table.from_parts<D, T, spatter.NoModel, spatter.NoModel>(
-        spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    table_with<D, T, spatter.NoModel, spatter.NoModel>()
 }
 
 /// Column typed by its SQL name.
 @inline
 pub fn clot.internal.col<D, T: spatter.TableMeta, V>(name: str) -> spatter.Column<D, V> from {} {
-    spatter.Column.from_parts<D, V>(spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, name)
+    spatter.Column<D, V> {
+        schema: spatter.TableMeta.schema_name<T>(),
+        table: spatter.TableMeta.table_name<T>(),
+        alias: .None,
+        name: name.clone(),
+    }
 }
 
 /// Primary key column (type `i64`).
 @inline
 pub fn clot.internal.pk_col<D, T: spatter.TableMeta>() -> spatter.Column<D, i64> from {} {
-    spatter.Column.from_parts<D, i64>(spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.pk_column<T>())
+    spatter.Column<D, i64> {
+        schema: spatter.TableMeta.schema_name<T>(),
+        table: spatter.TableMeta.table_name<T>(),
+        alias: .None,
+        name: spatter.TableMeta.pk_column<T>(),
+    }
 }
 
 pub fn clot.internal.find<D: spatter.Dialect, T: spatter.TableMeta + sql.Row>(id: i64) -> Option<T> needs { sql.Db } fails { sql.Error } {
@@ -325,14 +346,16 @@ pub fn clot.internal.page<D: spatter.Dialect, T: spatter.TableMeta + sql.Row + c
     if limit == 0u64 {
         return clot.Page<T> { items: [], next_after: .None }
     }
+    let t: spatter.Table<D, T, spatter.NoModel, spatter.NoModel> = clot.internal.table<D, T>()
+    let pk: spatter.Column<D, i64> = clot.internal.pk_col<D, T>()
     let rows: Vec<T> = match after {
-        .Some(a) => spatter.select(clot.internal.table<D, T>())
-            .filter(clot.internal.pk_col<D, T>().gt(a))
-            .order(clot.internal.pk_col<D, T>().asc())
+        .Some(a) => spatter.select(t)
+            .filter(pk.gt(a))
+            .order(pk.asc())
             .limit(limit + 1u64)
             .all()?,
-        .None => spatter.select(clot.internal.table<D, T>())
-            .order(clot.internal.pk_col<D, T>().asc())
+        .None => spatter.select(t)
+            .order(pk.asc())
             .limit(limit + 1u64)
             .all()?,
     }
@@ -354,7 +377,7 @@ pub fn clot.internal.alive_expr<D, T: spatter.TableMeta>() -> spatter.Expr<D, bo
 pub fn clot.internal.soft_delete<D: spatter.Dialect, T: spatter.TableMeta + sql.Row>(id: i64) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let del: spatter.Column<D, Option<i64>> = clot.internal.col<D, T, Option<i64>>("deleted_at")
     spatter.update(clot.internal.table<D, T>())
-        .set_col(del.clone(), .Some(clot.now_ms()))
+        .set_col(del, .Some(clot.now_ms()))
         .filter(clot.internal.pk_col<D, T>().eq(id))
         .filter(del.is_null())
         .exec()?
@@ -363,7 +386,7 @@ pub fn clot.internal.soft_delete<D: spatter.Dialect, T: spatter.TableMeta + sql.
 pub fn clot.internal.restore<D: spatter.Dialect, T: spatter.TableMeta + sql.Row>(id: i64) -> i64 needs { sql.Db } fails { sql.Error } {
     let del: spatter.Column<D, Option<i64>> = clot.internal.col<D, T, Option<i64>>("deleted_at")
     spatter.update(clot.internal.table<D, T>())
-        .set_null(del.clone())
+        .set_null(del)
         .filter(clot.internal.pk_col<D, T>().eq(id))
         .exec()?
 }
@@ -372,9 +395,7 @@ pub fn clot.internal.restore<D: spatter.Dialect, T: spatter.TableMeta + sql.Row>
 pub fn clot.internal.create_with<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
     move row: N,
 ) -> T needs { sql.Db } fails { sql.Error } {
-    let t: spatter.Table<D, T, N, spatter.NoModel> =
-        spatter.Table.from_parts<D, T, N, spatter.NoModel>(
-            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let t: spatter.Table<D, T, N, spatter.NoModel> = table_with<D, T, N, spatter.NoModel>()
     spatter.insert(t).values(row).returning_one()?
 }
 
@@ -382,9 +403,7 @@ pub fn clot.internal.create_with<D: spatter.Dialect + spatter.SupportsReturning,
 pub fn clot.internal.create_many_with<D: spatter.Dialect + spatter.SupportsReturning, T: spatter.TableMeta + sql.Row, N: spatter.InsertRow>(
     rows: Vec<N>,
 ) -> Vec<T> needs { sql.Db } fails { sql.Error } {
-    let t: spatter.Table<D, T, N, spatter.NoModel> =
-        spatter.Table.from_parts<D, T, N, spatter.NoModel>(
-            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let t: spatter.Table<D, T, N, spatter.NoModel> = table_with<D, T, N, spatter.NoModel>()
     spatter.insert(t).values_many(rows.view_of()).returning_rows()?
 }
 
@@ -393,9 +412,7 @@ pub fn clot.internal.patch_with<D: spatter.Dialect + spatter.SupportsReturning, 
     id: i64,
     move patch: P,
 ) -> T needs { sql.Db } fails { sql.Error } {
-    let t: spatter.Table<D, T, spatter.NoModel, P> =
-        spatter.Table.from_parts<D, T, spatter.NoModel, P>(
-            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let t: spatter.Table<D, T, spatter.NoModel, P> = table_with<D, T, spatter.NoModel, P>()
     spatter.update(t)
         .set(patch)
         .filter(clot.internal.pk_col<D, T>().eq(id))
@@ -407,9 +424,7 @@ pub fn clot.internal.patch_with_ts<D: spatter.Dialect + spatter.SupportsReturnin
     id: i64,
     move patch: P,
 ) -> T needs { sql.Db, std.sys.Clock } fails { sql.Error } {
-    let t: spatter.Table<D, T, spatter.NoModel, P> =
-        spatter.Table.from_parts<D, T, spatter.NoModel, P>(
-            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let t: spatter.Table<D, T, spatter.NoModel, P> = table_with<D, T, spatter.NoModel, P>()
     let upd: spatter.Column<D, i64> = clot.internal.col<D, T, i64>("updated_at")
     spatter.update(t)
         .set(patch)
@@ -465,7 +480,7 @@ pub fn clot.internal.save_cas<D: spatter.Dialect + spatter.SupportsReturning, T:
     let ver: spatter.Column<D, i64> = clot.internal.version_col<D, T>()
     let updated: Option<T> = spatter.update(clot.internal.table<D, T>())
         .set_all(assigns)
-        .set_expr(ver.clone(), ver.clone().add_i64(1i64))
+        .set_expr(ver, ver.add_i64(1i64))
         .filter(clot.internal.pk_col<D, T>().eq(id))
         .filter(ver.eq(expected_version))
         .returning_opt()?
@@ -484,13 +499,11 @@ pub fn clot.internal.patch_cas<D: spatter.Dialect + spatter.SupportsReturning, T
     expected_version: i64,
     move patch: P,
 ) -> T needs { sql.Db } fails { sql.Error, clot.Error } {
-    let t: spatter.Table<D, T, spatter.NoModel, P> =
-        spatter.Table.from_parts<D, T, spatter.NoModel, P>(
-            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let t: spatter.Table<D, T, spatter.NoModel, P> = table_with<D, T, spatter.NoModel, P>()
     let ver: spatter.Column<D, i64> = clot.internal.version_col<D, T>()
     let updated: Option<T> = spatter.update(t)
         .set(patch)
-        .set_expr(ver.clone(), ver.clone().add_i64(1i64))
+        .set_expr(ver, ver.add_i64(1i64))
         .filter(clot.internal.pk_col<D, T>().eq(id))
         .filter(ver.eq(expected_version))
         .returning_opt()?
@@ -509,15 +522,13 @@ pub fn clot.internal.patch_cas_ts<D: spatter.Dialect + spatter.SupportsReturning
     expected_version: i64,
     move patch: P,
 ) -> T needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error } {
-    let t: spatter.Table<D, T, spatter.NoModel, P> =
-        spatter.Table.from_parts<D, T, spatter.NoModel, P>(
-            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let t: spatter.Table<D, T, spatter.NoModel, P> = table_with<D, T, spatter.NoModel, P>()
     let ver: spatter.Column<D, i64> = clot.internal.version_col<D, T>()
     let upd: spatter.Column<D, i64> = clot.internal.col<D, T, i64>("updated_at")
     let updated: Option<T> = spatter.update(t)
         .set(patch)
         .set_col(upd, clot.now_ms())
-        .set_expr(ver.clone(), ver.clone().add_i64(1i64))
+        .set_expr(ver, ver.add_i64(1i64))
         .filter(clot.internal.pk_col<D, T>().eq(id))
         .filter(ver.eq(expected_version))
         .returning_opt()?
@@ -536,9 +547,7 @@ pub fn clot.internal.upsert_with<D: spatter.Dialect + spatter.SupportsReturning 
     target_cols: [str],
     sets: [spatter.Assignment<D>],
 ) -> T needs { sql.Db } fails { sql.Error } {
-    let t: spatter.Table<D, T, N, spatter.NoModel> =
-        spatter.Table.from_parts<D, T, N, spatter.NoModel>(
-            spatter.TableMeta.schema_name<T>(), spatter.TableMeta.table_name<T>(), .None, spatter.TableMeta.column_names<T>())
+    let t: spatter.Table<D, T, N, spatter.NoModel> = table_with<D, T, N, spatter.NoModel>()
     spatter.insert(t)
         .values(row)
         .on_conflict_do_update(target_cols, sets)
