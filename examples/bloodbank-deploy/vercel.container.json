@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "bash examples/bloodbank-deploy/scripts/vercel-build.sh",
+  "outputDirectory": "examples/bloodbank-web/dist",
+  "framework": null,
+  "services": {
+    "bloodbank-api": {
+      "root": ".",
+      "entrypoint": "examples/bloodbank-deploy/Dockerfile"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "bloodbank-api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

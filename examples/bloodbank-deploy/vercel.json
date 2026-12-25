@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "bash examples/bloodbank-deploy/scripts/vercel-build.sh",
+  "outputDirectory": "examples/bloodbank-web/dist",
+  "framework": null,
+  "functions": {
+    "api/bloodbank.mjs": {
+      "includeFiles": "examples/bloodbank-deploy/bin/**",
+      "maxDuration": 30,
+      "memory": 1024
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/:rest*",
+      "destination": "/api/bloodbank?__path=/api/:rest*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

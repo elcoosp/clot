@@ -1,0 +1,3 @@
+# Binary built by scripts/vercel-build.sh or the Dockerfile
+bin/
+node_modules/
