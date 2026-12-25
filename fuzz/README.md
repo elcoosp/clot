@@ -1,4 +1,10 @@
-# clot migration fuzzing
+# clot fuzzing
+
+Two differential fuzzers and one historical convergence generator:
+
+1. Migration catalog/plan differential (`differential.py`) against `sqlite3`.
+2. ORM entity/relations differential (`orm_differential.py`) against a `sqlite3` reference model.
+3. Convergence fuzzing in `pkg/clot/migrate/convergence_tests.blood` (`./fuzz/run.sh`).
 
 ## 1. Differential fuzzing against sqlite3 (`differential.py`)
 
@@ -141,3 +147,82 @@ canonical(model)`, empty second diff (P4).
 Observed result (Blood 0.0.21): `ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0
 refused=0` (24 seeds, ~46 s in dev mode). This is internal convergence, not a
 `sqlite3` differential — the differential is `differential.py` above.
+
+## 3. ORM-level differential fuzzing (`orm_differential.py`)
+
+Drives clot's entity and relations API from a random sequence of operations (deterministic from
+`--seed`), and compares both the operation result and the full database state after every step
+with a plain Python `sqlite3` reference model.
+
+```sh
+python3 fuzz/orm_differential.py --steps 300 --seed 1,2,3,4,5
+# or through the wrapper:
+./fuzz/run.sh orm --steps 300 --seed 1,2,3,4,5
+```
+
+Options: `--steps N` (default 200), `--seed S` or a comma-separated list (`1,2,3,4,5`). All seeds
+run in a single Blood probe invocation; the harness writes one `#RESET` separator between seeds.
+Exits 1 on the first mismatches (prints up to 10 with expected/actual values).
+
+### Entities and operations generated
+
+Three strict SQLite entities: `FzUser` (`id` auto-increment PK, `email` unique, `name`, `score`,
+`version`, `@clot.Entity(version: true, conflict: "email")`), `FzPost` (`author_id`, `title`,
+`views`) and `FzProfile` (`user_id`, `bio`), plus `FzUserRels` with a `has_many` posts relation
+(`order: "views"`, `limit: 2`) and a `has_one` profile relation (`order: "id"`).
+
+Random operations (weights depend on the current state; rows are bounded to keep sequences dense):
+
+- `create` user (with occasional duplicate-email conflict), post, profile;
+- `patch` user (`email` / `name` / `score`) and post (`title` / `views`);
+- `patch_at` with an up-to-date or stale version (CAS conflict / NotFound);
+- `save` with version CAS (full row, current or stale version);
+- `upsert` on `email` (existing or new email, conflict update preserves `version`);
+- `page` with random `after` (none, existing, missing) and random `limit` (0..4);
+- `destroy` user / post (existing or missing id);
+- relations `load` for a random subset of existing (plus occasional missing) user ids.
+
+### Blood probe
+
+`pkg/clot/orm_fuzz_probe_tests.blood` (test `orm differential probe`) performs the operations
+through `FzUser`/`FzPost`/`FzProfile`/`FzUserRels` in an in-memory `sql.sqlite.Memory` database,
+and emits one JSON line per operation with the outcome (`status`, returned `row`, `affected`,
+`ids`/`next`, `items`, `conflict` expected/actual) and the complete rows of the three tables.
+It is a no-op without `CLOT_ORM_PROBE_IN`; the harness sets `CLOT_ORM_PROBE_IN` /
+`CLOT_ORM_PROBE_OUT` and `BLOOD_TEST_TIMEOUT_MS=300000` (large multi-seed batches can exceed the
+30 s default per-test timeout under load).
+
+### What is checked
+
+At every step: outcome equality (`ok`, `conflict {expected, actual}`, `notfound`, `unique`),
+returned entity row, destroy rowcount, page item ids and `next_after`, loaded relation items
+(ordered post ids truncated to the `has_many` limit, first profile id for `has_one`), and the full
+`users` / `posts` / `profiles` row sets against the `sqlite3` reference model.
+
+### Observed results
+
+macOS arm64, Blood 0.0.23, Python 3 / SQLite 3.51, 2026-12-25 (WP-17.5):
+
+```text
+$ python3 fuzz/orm_differential.py --steps 300 --seed 1,2,3,4,5
+seeds: 5 steps/seed: 300 (seed 1,2,3,4,5) in 12.19s
+statuses: conflict=55 notfound=63 ok=1351 unique=31
+failures: 0
+ok
+
+$ python3 fuzz/orm_differential.py --steps 500 --seed 11,12,13,14,15
+seeds: 5 steps/seed: 500 (seed 11,12,13,14,15) in 3.36s
+statuses: conflict=94 notfound=126 ok=2223 unique=57
+failures: 0
+ok
+```
+
+No divergence found against the reference model over 4,000 operations.
+
+### Limitations
+
+- Scope limited to the operations above (no timestamps, soft-delete, `belongs_to`/`many_to_many`,
+  transactions, or `create_many`); the schema has no foreign keys or CHECK constraints.
+- The reference model is SQLite-only; PostgreSQL is not exercised.
+- The probe runs in the package's test suite (no-op without env vars) and recompiles when
+  `pkg/clot` sources change.
