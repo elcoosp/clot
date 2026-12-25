@@ -1,6 +1,6 @@
 # Observability — clot
 
-> Verified against Blood 0.0.21, `pkg/sql` and `sql.sqlite` from the toolchain.
+> Verified against Blood 0.0.23, `pkg/sql` and `sql.sqlite` from the toolchain.
 > `clot.LogQueries` tests: `pkg/clot/observe_tests.blood`
 > (`blood test pkg/clot -k "observe:"`).
 > `clot.Observer` tests: `pkg/clot/observer_tests.blood`

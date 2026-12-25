@@ -4,6 +4,25 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.9.0] — 2026-12-25
+
+### Changed
+
+- Toolchain upgraded **Blood 0.0.21 → 0.0.23** (`workspace.blood` pin + `package.lock` refreshed;
+  the obsolete repo-local `.blood/` store removed, 0.0.23 keeps its workspace store in the user cache).
+  The whole workspace compiles unchanged on 0.0.23; 209 tests + bench, 10 refusal cases, differential
+  fuzz (500 cases) and the real PostgreSQL integration all pass.
+- `sql.sqlite` on 0.0.23 requires `.Process` and `.Tty` capabilities: grants added to the package
+  capability ceilings (`pkg/clot` `test_caps`, `pkg/clot.cli` `caps`/`test_caps`, `pkg/clot.test`, `bench`)
+  and workspace grant.
+- `clot doctor` reports `toolchain: 0.0.23`; bench `env.blood_version` is `0.0.23`; refusal harness
+  pins 0.0.23; docs (`README`, `AGENTS.md`, `docs/*`) updated to the new toolchain.
+- Bench re-run on 0.0.23 (release, 100 iterations, shared loaded host): new verification section in
+  `docs/benchmarks.md` and refreshed README headlines — `workload.blog_memory` 1.06 ms/iter, 4 300 ops/s,
+  0.96× baseline; `crud.create` min 7.5 µs (vs 9.1 on 0.0.21), `find` min 4.5 µs, `diff_100` 2.3 µs,
+  `catalog_direct_100` 0.21 ms vs 261 ms replay, `plan_blog` 28 µs. No performance regression observed
+  on `min` values; p50s inflated by host load ≈ 37–55 (caveat documented).
+
 ## [0.8.0] — 2026-12-24
 
 ### Added

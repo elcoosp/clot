@@ -15,7 +15,7 @@ Execution report for the `bench` benchmark (WP-9.1). The numbers below come from
 | --- | --- |
 | Machine | Mac mini Apple M4 (`cpu: Apple M4`) |
 | OS / arch | macOS `Darwin 25.6.0`, `arm64` |
-| Toolchain | Blood `0.0.21` (`blood test bench --release`) |
+| Toolchain | Blood `0.0.23` (`blood test bench --release`) |
 | Backing store | SQLite **Memory** for the micro-scenarios; the `workload.blog_file_wal` workload uses a temporary file via `sql.sqlite.Open` (**WAL**, `synchronous=NORMAL`) |
 | Concurrency | single-threaded, one fresh database per scenario/variant |
 | Iterations (reference run, 200) | 200 for lightweight scenarios; 50 for `create_many500` and `relations.load1000`; 10 for the 100-table replay baseline |
@@ -30,7 +30,7 @@ Method: each sample times **one** operation; no state is reused between iteratio
 method: `p95 = sorted[ceil(0.95 * n) - 1]`; `p50` is the median. Baselines are measured in the same
 binary, on the same machine, in a separate Memory database, with the same warmup + iterations loop.
 
-## Results (release, 2026-12-24)
+## Results (release, 2026-12-24, Blood 0.0.21)
 
 Units: nanoseconds. `ratio` = scenario p50 / baseline p50 (1.00 = neutral; < 1 = clot
 faster than the baseline).
@@ -199,7 +199,7 @@ citing file-backed p50s/ratios; the absolute `min` numbers above are the useful 
   Mac mini (other builds in flight). The memory workload and CRUD p50s stayed stable, but
   `relations.load1000`, `migrate.catalog_direct_100` and especially the file-backed workload saw
   occasional 2–10× p50 inflation; `min` is the stable lower bound.
-- **Environment metadata**: Blood 0.0.21 does not expose `uname`; `bench/run.sh` injects
+- **Environment metadata**: Blood 0.0.23 does not expose `uname`; `bench/run.sh` injects
   `CLOT_BENCH_OS/ARCH/CPU` via `std.os.env`. Run without `run.sh`, these fields are `unknown`.
 - **Observed stability**: an immediate re-run of the same binary, while the machine was running
   other `blood` processes (load average ~18–27), produced degraded and non-reproducible p50s
@@ -222,3 +222,46 @@ Do not cite this as a performance gap.
 The `bench` test keeps wide caps on the p50s (`catalog_direct_100 < 100 ms`,
 `diff_100 < 40 ms`, `crud.create < 5 ms`). Per-iteration details and baselines are in
 `bench/results.json` (stable format, see `bench/README.md`).
+
+## Verification run after Blood 0.0.23 upgrade (2026-12-25)
+
+The workspace was moved from toolchain 0.0.21 to 0.0.23 (`workspace.blood`, `package.lock` refreshed;
+`sql.sqlite` now needs `.Process`/`.Tty` capability grants). Everything compiles and the full suite is
+green (209 tests + bench). The bench was re-run with the same binary and methodology: release,
+`CLOT_BENCH_ITERS=100`, 25 iterations for `create_many500`/`relations.load1000`/file workload,
+10 for the replay baseline, 5 warmup. Host: same Mac mini Apple M4, macOS `Darwin 25.6.0` arm64,
+but **shared and loaded (load average ≈ 37–55)** during the run — p50 is inflated for scenarios hit
+by scheduler/IO stalls, use `min` as the stable indicator.
+
+| Scenario | iters | min | p50 | p95 | max | baseline p50 | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `crud.create` | 100 | 7 542 | 7 750 | 8 375 | 9 125 | 7 708 | 1.01 |
+| `crud.find` | 100 | 4 500 | 4 584 | 4 750 | 5 000 | 4 792 | 0.96 |
+| `crud.find` (raw `sql.query_opt`) | 100 | — | 4 584 | — | — | 3 583 | 1.28 |
+| `crud.patch` | 100 | 7 375 | 7 542 | 7 792 | 8 083 | 7 625 | 0.99 |
+| `crud.page25` | 100 | 24 875 | 25 333 | 25 792 | 31 125 | 25 292 | 1.00 |
+| `crud.create_many500` | 25 | 566 708 | 1 252 000 | 6 745 375 | 38 759 834 | 586 042 | 2.14 |
+| `relations.load1000` | 25 | 23 534 750 | 81 193 292 | 180 428 333 | 186 913 667 | 474 585 334 | 0.17 |
+| `migrate.catalog_direct_3` | 100 | 6 083 | 6 250 | 6 333 | 10 292 | 412 208 | 0.02 |
+| `migrate.catalog_direct_100` | 100 | 109 250 | 207 167 | 254 708 | 28 062 083 | 261 269 833 | 0.00 |
+| `migrate.diff_100` | 100 | 2 291 | 2 292 | 5 667 | 181 709 | — | — |
+| `migrate.canonical_hash_100` | 100 | 68 792 | 69 208 | 78 125 | 197 541 | 29 791 | 2.32 |
+| `observe.find_logqueries` | 100 | 11 500 | 11 667 | 12 583 | 41 333 | 11 708 | 1.00 |
+| `migrate.plan_blog` | 100 | 27 666 | 28 041 | 32 666 | 68 250 | — | — |
+
+Realistic workloads (same run):
+
+| Workload | iters | wall | ops/s | iter p50 | iter p95 | baseline ops/s | ratio (iter p50) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `workload.blog_memory` | 100 | 209.3 ms | 4 300 | 1 056 µs | 8 332 µs | 3 723 | 0.96 |
+| `workload.blog_file_wal` | 25 | 53.6 ms | 4 196 | 635 µs | 2 834 µs | 4 390 | 0.87 |
+
+Per-step p50 (memory / file-WAL, µs): `create_user` 27.8 / 24.5, `create_posts` 106.0 / 120.6,
+`tag_posts` 324.5 / 255.3, `load_relations` 172.0 / 79.2, `paginate` 20.2 / 16.5,
+`patch_post` 28.5 / 22.0, `upsert_user` 34.4 / 29.8, `soft_delete_restore` 34.0 / 38.7,
+`stock_tx` 67.3 / 52.5.
+
+Honest reading: the 0.0.23 upgrade changes no API behaviour, but on a loaded host most p50s moved
+up (page25, create_many500, workload iteration) while `min` values stay close or better than the
+0.0.21 reference (`crud.create` min 7.5 µs vs 9.1 µs, `crud.find` min 4.5 µs vs 6.9 µs). The
+upgrade is not a performance regression; re-run on an idle host for publication-grade numbers.

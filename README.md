@@ -1,6 +1,6 @@
 # clot
 
-`v0.3.0` · `pre-alpha` · `Blood 0.0.21` · `SQLite`
+`v0.3.0` · `pre-alpha` · `Blood 0.0.23` · `SQLite`
 
 **Blood ORM built on [`spatter`](https://github.com/rvcas/spatter) and the `sql` package.**
 
@@ -150,28 +150,30 @@ blood run app.main -- verify
 
 ## Benchmarks
 
-Measured on a Mac mini (Apple M4), Blood 0.0.21, release, single-threaded SQLite; full scenarios,
+Measured on a Mac mini (Apple M4), Blood 0.0.23, release, single-threaded SQLite; full scenarios,
 baselines, caveats and the `bench/results.json` schema are in [`docs/benchmarks.md`](docs/benchmarks.md).
 
 - **Realistic blog + stock workload** (one measured loop = create user + 5 posts, upsert 3 tags +
   10 links, load `has_many`/`belongs_to`/`many_to_many` relations, keyset page, patch, upsert,
-  soft-delete/restore, stock transaction): **0.53 ms per iteration**, **2 453 ops/s**, **1.07×** the
-  hand-written spatter/raw-SQL baseline (0.96–1.07× across five 100-iteration runs).
-- **ORM overhead on single operations**: CRUD **1.00–1.02×** of direct spatter; `find` **1.17×**
-  the raw `SELECT` `sql.query_opt`.
-- **No N+1**: `R.load` on 1 000 parents (2 000 children) in 2 queries — **0.13–0.21×** the naive
-  N+1 (1 000 SELECTs), i.e. **~5–7× faster** (~10.8–12 ms vs ~62 ms+ on an idle host).
-- **Workload operations**: `upsert_user` **20.9 µs**, `soft_delete` + `restore` **27.0 µs**,
-  stock transaction **52.1 µs** (1.01–1.13× the baseline); relations load **122.8 µs** (1.23×).
-- **Migrations**: 100-table `model_catalog_direct` + `canonical` + `hash` **0.11–0.20 ms** vs
-  **36–174 ms** SQLite replay; `diff(cat, cat)` on 100 tables **2.4 µs**; 6-table blog plan **15.3 µs**.
-- **File-backed WAL cost**: best iteration **0.64 ms** on disk (`sqlite.Open`, WAL) vs **0.43 ms**
-  in memory (~+50 %); disk p50 is dominated by WAL/IO stalls on a loaded shared host (0.97× baseline
-  in the committed run, 0.37–10.17× across runs).
+  soft-delete/restore, stock transaction): **1.06 ms per iteration**, **4 300 ops/s**, **0.96×** the
+  hand-written spatter/raw-SQL baseline (in-memory, 100 iterations; the 2026-12-24 run on Blood 0.0.21
+  measured 0.53 ms / 2 453 ops/s / 1.07× — host-load noise, see caveat).
+- **ORM overhead on single operations**: `create` **1.01×**, `find` **0.96×** of direct spatter
+  (`find` **1.28×** the raw `SELECT` `sql.query_opt`), `patch` **0.99×**, `page(25)` **1.00×**.
+- **No N+1**: `R.load` on 1 000 parents (2 000 children) in 2 queries — **0.17×** the naive
+  N+1 (1 000 SELECTs), i.e. **~6× faster** (81 ms vs 475 ms on a loaded host; ~11 ms vs ~62 ms
+  when the host was idle).
+- **Workload operations** (ORM p50, this run): `upsert_user` **34.4 µs**, `soft_delete` + `restore`
+  **34.0 µs**, stock transaction **67.3 µs**, relations load **172 µs** (0.99× the batched baseline);
+  ratios 0.66–1.56× across steps.
+- **Migrations**: 100-table `model_catalog_direct` + `canonical` + `hash` **0.21 ms** vs **261 ms**
+  SQLite replay; `diff(cat, cat)` on 100 tables **2.3 µs**; 6-table blog plan **28 µs**.
+- **File-backed WAL cost**: p50 **0.64 ms** on disk (`sqlite.Open`, WAL) vs **1.06 ms** in memory in
+  this run (file p50 is dominated by WAL/IO stalls; the 0.0.21 run saw ~+50 % best-iteration cost).
 
 Methodology caveat: these are single-threaded Blood release measurements on a shared Mac mini
-(host load ≈ 48–53 during the last runs), in-memory unless labelled file-backed, with no PostgreSQL
-or cross-language comparison — treat p50s as indicative and `min` as the stable lower bound.
+(host load ≈ 37–55 during the 2026-12-25 runs), in-memory unless labelled file-backed, with no
+PostgreSQL or cross-language comparison — treat p50s as indicative and `min` as the stable lower bound.
 
 ## What clot is not
 

@@ -1,6 +1,6 @@
 # Concurrency, transactions, and retries — clot
 
-> Verified against Blood 0.0.21, `pkg/sql` and `sql.sqlite` from the toolchain.
+> Verified against Blood 0.0.23, `pkg/sql` and `sql.sqlite` from the toolchain.
 > Examples compiled and executed by `pkg/clot/concurrency_tests.blood`
 > (`blood test pkg/clot -k "concurrency:"`).
 

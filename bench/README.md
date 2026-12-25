@@ -87,7 +87,7 @@ the p50s (`migrate.catalog_direct_100`, `migrate.diff_100`, `migrate.plan_blog`,
 ```json
 {
   "env": {
-    "blood_version": "0.0.21", "date": "2026-12-24", "mode": "release",
+    "blood_version": "0.0.23", "date": "2026-12-24", "mode": "release",
     "os": "Darwin 25.6.0", "arch": "arm64", "cpu": "Apple M4",
     "iterations_default": 200, "warmup": 5,
     "heavy_iterations": 50, "warmup_heavy": 5,
@@ -132,7 +132,7 @@ keys. `workloads.<name>` carries the per-workload totals (`total_ns` = sum of th
 iterations, `ops_per_sec` = `total_ops * 1e9 / total_ns`, per-iteration percentiles) and an `ops`
 object with one entry per loop step (same stat keys plus `baseline_p50_ns`, `baseline_p95_ns`,
 `ratio_p50_x100`). `env.file_backing_store` names the file-backed engine used by
-`workload.blog_file_wal`. `env.os/arch/cpu` come from the variables injected by `run.sh` (Blood 0.0.21
+`workload.blog_file_wal`. `env.os/arch/cpu` come from the variables injected by `run.sh` (Blood 0.0.23
 does not expose `uname`); without `run.sh` they are `unknown`.
 
 ## Limitations

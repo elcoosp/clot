@@ -2,7 +2,7 @@
 
 > Companion to [`docs/spec.md`](spec.md) (the law) and [`docs/contracts.md`](contracts.md) (the signatures).
 > Describes the layers, invariants, module map and extension points. Verified against
-> Blood 0.0.21 and the state of the repository as of 2026-12-24.
+> Blood 0.0.23 and the state of the repository as of 2026-12-24.
 
 ## 1. Overview
 

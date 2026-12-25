@@ -70,6 +70,10 @@
   `docs/benchmarks.md` updated); WP-14.2 CI polish (`clot.yml` timeouts, informational `bench.yml` with
   artifact upload, `actions/upload-artifact@v7`); WP-14.3 API tiers (Stable/Experimental/Internal) and
   compatibility policy in `contracts.md`/`spec.md`/`architecture.md`. Release **v0.8.0**.
+- **Wave 15** (25/12): toolchain upgrade **Blood 0.0.21 → 0.0.23** (`workspace.blood`, refreshed
+  `package.lock`, `.Process`/`.Tty` capability grants for `sql.sqlite`, version strings in doctor/bench/refusals,
+  docs); full verification on 0.0.23 (209 tests, refusals, fuzz 500 cases, PG 18 integration) and a fresh
+  bench run documented in `docs/benchmarks.md` + README. Release **v0.9.0**.
 - Next: `clot introspect` for PostgreSQL (v1.1), prepared-statement reuse for repeated queries,
   pinned Blood installer in CI, backoff for `tx_retry_write`.
 

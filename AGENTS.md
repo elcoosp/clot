@@ -29,7 +29,7 @@ blood test pkg/clot pkg/clot.cli pkg/clot.test                  # full suite
 blood run clot.cli.main -- <args>                               # CLI (when it exists)
 ```
 
-Toolchain: Blood **0.0.21** (pinned in `workspace.blood`). `blood` installs via
+Toolchain: Blood **0.0.23** (pinned in `workspace.blood`). `blood` installs via
 `curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`.
 Do not change the toolchain version without a "contract" PR.
 

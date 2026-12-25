@@ -2,7 +2,7 @@
 
 > Production-grade Blood ORM. Status: **specification frozen for implementation by an agent swarm**.
 > Date: December 24, 2026. **Revision 2026-12-24 (WP-10.1)**: §1–§7 realigned on the shipped code (v0.3.0,
-> Blood 0.0.21, SQLite); exact signatures and the public surface are authoritative in
+> Blood 0.0.23, SQLite); exact signatures and the public surface are authoritative in
 > [`docs/contracts.md`](contracts.md). Verified against `anomalyco/blood` @ `20743377` (toolchain **0.0.21**),
 > `rvcas/spatter` @ `b8f8e088` and `pabloprx/bloodborm` @ HEAD. Any API cited without an "ASSUMPTION" note
 > is verified in the code or compiled in a local probe (see Annex C).
@@ -561,7 +561,7 @@ Status as of 2026-12-24 (v0.7.0): **210 tests** green — 209 in `pkg/clot pkg/c
 - `G7` `verify.property` properties green — CI job `pbt`, **blocking**.
 - `G8` README examples compiled as tests — `examples/blog`, `examples/inventory`, `bench`.
 - `G9` bench: diff 3 tables ≤ 10 ms; 100 tables ≤ 40 ms — `./bench/run.sh` (outside CI).
-- `G10` toolchain `0.0.21` pinned in `workspace.blood` — blocking.
+- `G10` toolchain `0.0.23` pinned in `workspace.blood` — blocking.
 - `docs` `sh tools/check_docs.sh`: stale API patterns + cited paths — blocking (CI job `docs`).
 
 **Actual CI** (`.github/workflows/ci.yml`): job `blood` (`check`, `lint`, `test`), job `refusals`

@@ -1,10 +1,10 @@
 /// clot workspace: the ORM (pkg/clot), its CLI (pkg/clot.cli) and its test helpers (pkg/clot.test).
-/// Pinned toolchain: the spec is verified against Blood 0.0.21.
+/// Pinned toolchain: the spec is verified against Blood 0.0.23.
 Workspace {
-    toolchain: "0.0.21"
+    toolchain: "0.0.23"
     members: ["pkg/*", "examples/*", "bench"]
     grants: [
-        Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }
+        Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Process, .Stdio, .Tty] }
         Grant { via: ["sql.pg", "pg"], caps: [.Clock, .Fs, .Net, .Random] }
         Grant { via: ["sql.pg", "pg", "tls"], caps: [.Fs] }
         Grant { via: ["sql.pg", "pg", "tls.io"], caps: [.Fs, .Net] }

@@ -1,6 +1,7 @@
 # "Production ready" status — WP-13.3 re-audit
 
-> Audit dated 2026-12-24, base `main` = `4efb429` (tag `v0.6.0`), Blood toolchain **0.0.21**,
+> Audit dated 2026-12-24, base `main` = `4efb429` (tag `v0.6.0`), Blood toolchain **0.0.21** (toolchain
+> moved to **0.0.23** on 2026-12-25 in v0.9.0; this audit is a snapshot),
 > work done on branch `w13-audit`. Supersedes the WP-9.2 audit (v0.2). Each status points to
 > verifiable evidence: file + line, or command + exact output. No number is estimated.
 

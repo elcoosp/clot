@@ -33,7 +33,7 @@ cp -R -- "$repo/pkg/clot" "$ws/pkg/clot" || exit 1
 cp -R -- "$repo/refusals/." "$ws/refusals/" || exit 1
 cat > "$ws/workspace.blood" <<'EOF'
 Workspace {
-    toolchain: "0.0.21"
+    toolchain: "0.0.23"
     members: ["pkg/clot", "refusals/*"]
     grants: [
         Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }

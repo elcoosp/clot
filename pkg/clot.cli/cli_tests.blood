@@ -160,7 +160,7 @@ test "run: doctor -> exit 0" {
         let args: Vec<str> = ["doctor"]
         assert run_args([users_table()], args) == 0u8
         let out: str = std.sys.Stdio.Capture.stdout_text()?
-        assert out.contains("toolchain: 0.0.21")
+        assert out.contains("toolchain: 0.0.23")
         assert out.contains("dialect: sqlite")
         assert out.contains("tables: 1")
     }

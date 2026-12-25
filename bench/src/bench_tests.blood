@@ -1229,7 +1229,7 @@ test "bench: p50/p95 table + baselines + results.json" {
 
     let json: str = std.text.with_capacity(32768u64)
     std.text.push(mut json, "{\n")
-    std.text.push(mut json, "  \"env\": {\"blood_version\": \"0.0.21\", \"date\": \"${date}\", \"mode\": \"${mode}\", \"os\": \"${os_name}\", \"arch\": \"${arch}\", \"cpu\": \"${cpu}\", \"iterations_default\": ${n}, \"warmup\": ${warm}, \"heavy_iterations\": ${nh}, \"warmup_heavy\": ${wh}, \"backing_store\": \"sqlite.Memory\", \"file_backing_store\": \"sqlite.Open (WAL, synchronous=NORMAL)\", \"threads\": 1},\n")
+    std.text.push(mut json, "  \"env\": {\"blood_version\": \"0.0.23\", \"date\": \"${date}\", \"mode\": \"${mode}\", \"os\": \"${os_name}\", \"arch\": \"${arch}\", \"cpu\": \"${cpu}\", \"iterations_default\": ${n}, \"warmup\": ${warm}, \"heavy_iterations\": ${nh}, \"warmup_heavy\": ${wh}, \"backing_store\": \"sqlite.Memory\", \"file_backing_store\": \"sqlite.Open (WAL, synchronous=NORMAL)\", \"threads\": 1},\n")
     std.text.push(mut json, "  \"scenarios\": {\n")
     for k in 0u64..results.len() {
         let r = results[k]

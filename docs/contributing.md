@@ -6,7 +6,7 @@
 
 ## 1. Prerequisites and commands
 
-Blood toolchain **0.0.21**, pinned in `workspace.blood` (gate G10). Do not change the version without
+Blood toolchain **0.0.23**, pinned in `workspace.blood` (gate G10). Do not change the version without
 a "contract" PR.
 
 ```sh
@@ -79,7 +79,7 @@ blood test pkg/clot -k "<pattern>"        # targeted iteration on a test name
 | G7 | `pkg/verify.property` properties green | `blood test pkg/clot -k P-` (job `pbt`, blocking) |
 | G8 | README examples compiled as tests | `examples/blog`, `examples/inventory`, `bench` |
 | G9 | Bench: diff 3 tables ≤ 10 ms; 100 tables ≤ 40 ms | CI job `bench` (`./bench/run.sh --quick`) + guards in `bench_tests` |
-| G10 | Toolchain `0.0.21` pinned | `workspace.blood` |
+| G10 | Toolchain `0.0.23` pinned | `workspace.blood` |
 
 A WP is Done only if G1, G2, G4, G5 and the added tests are green; explicitly report any
 unverified gate. CI runs the real PostgreSQL test (`pg integration`) in the `pg` job

@@ -4,7 +4,7 @@ namespace clot.cli
 pub fn cmd_doctor(tables: [clot.Table], db_path: str, dir: str)
     -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     write_out("clot 0.1.0\n")
-    write_out("toolchain: 0.0.21\n")
+    write_out("toolchain: 0.0.23\n")
     write_out("dialect: sqlite\n")
     write_out("dir: ${dir} (")
     write_out(if path_exists(dir) { "present" } else { "absent" })

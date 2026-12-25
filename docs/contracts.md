@@ -300,4 +300,4 @@ Interface: `clot.cli.run(tables: Vec<clot.Table>, argv: Vec<str>) -> u8 needs { 
   in a minor bump (`1.Y.0`), never silently in a patch; breaking experimental changes are listed in the
   changelog, and `clot verify` detects the corresponding schema-lock mismatch where one is persisted.
   **Internal** — outside semver: may change in any release and must not be called by user code.
-- **Pinned toolchain**: `workspace.blood` pins Blood 0.0.21; bumping it is a contract PR.
+- **Pinned toolchain**: `workspace.blood` pins Blood 0.0.23; bumping it is a contract PR.
