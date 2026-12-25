@@ -1,0 +1,296 @@
+/// Blood Bank API definition, live layer over the shared bloodbank package, and schema install.
+namespace bloodbank_hyper
+
+@derive(hyper.Api)
+@hyper.api(title: "Blood Bank", version: "0.1.0")
+pub shareable service BloodBank {
+    /// Reports that the service is up.
+    @hyper.get(path: "/health")
+    fn health() -> Health
+
+    /// Lists alive donors, optionally filtered by blood group.
+    @hyper.get(path: "/donors")
+    fn donors(blood_group: Option<str>) -> Vec<DonorDto> fails { ApiError }
+
+    /// Creates a donor.
+    @hyper.post(path: "/donors", status: 201)
+    fn create_donor(body: NewDonor) -> DonorDto fails { ApiError }
+
+    /// Lists alive patients.
+    @hyper.get(path: "/patients")
+    fn patients() -> Vec<PatientDto> fails { ApiError }
+
+    /// Creates a patient.
+    @hyper.post(path: "/patients", status: 201)
+    fn create_patient(body: NewPatient) -> PatientDto fails { ApiError }
+
+    /// Lists blood units, optionally filtered by stored status and blood group.
+    @hyper.get(path: "/units")
+    fn units(status: Option<str>, blood_group: Option<str>) -> Vec<UnitDto> fails { ApiError }
+
+    /// Registers a collected blood unit for a donor.
+    @hyper.post(path: "/units", status: 201)
+    fn create_unit(body: NewUnit) -> UnitDto fails { ApiError }
+
+    /// Available, non-expired units and volume per blood group (all 8 groups).
+    @hyper.get(path: "/stock")
+    fn stock() -> Vec<StockRow> fails { ApiError }
+
+    /// Available units expiring within `days` days (default 7), soonest first.
+    @hyper.get(path: "/expiring")
+    fn expiring(days: Option<str>) -> Vec<UnitDto> fails { ApiError }
+
+    /// Lists transfusions, newest first, optionally filtered by patient or unit.
+    @hyper.get(path: "/transfusions")
+    fn transfusions(patient_id: Option<i64>, unit_id: Option<i64>) -> Vec<TransfusionDto> fails { ApiError }
+
+    /// Records a transfusion, marks the unit transfused and enforces the compatibility matrix.
+    @hyper.post(path: "/transfusions", status: 201)
+    fn transfuse(body: NewTransfusion) -> TransfusionDto fails { ApiError }
+}
+
+/// Creates the four Blood Bank tables from the shared schema (`bloodbank.tables()`).
+pub fn install() -> () needs { sql.Db } fails { sql.Error } {
+    let tables = bloodbank.tables()
+    for i in 0u64..tables.len() {
+        sql.exec_script(tables[i].create_sql.clone())?
+    }
+}
+
+/// Available, non-expired units per blood group with their total volume, canonical order.
+priv fn stock_rows() -> Vec<StockRow> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = clot.now_ms()
+    let units = bloodbank.BloodUnit.query()
+        .filter(bloodbank.BloodUnit.cols().status.eq("available")
+            .and(bloodbank.BloodUnit.cols().expires_at.gt(now)))
+        .all()?
+    let groups = bloodbank.blood_groups()
+    let rows: Vec<StockRow> = []
+    for i in 0u64..groups.len() {
+        let group = groups[i].clone()
+        let count = 0i64
+        let volume = 0i64
+        for j in 0u64..units.len() {
+            if units[j].blood_group == group {
+                count += 1i64
+                volume += units[j].volume_ml
+            }
+        }
+        rows.push(StockRow { blood_group: group, units: count, volume_ml: volume })
+    }
+    rows
+}
+
+/// All transfusions, newest first (`transfused_at DESC, id DESC`).
+priv fn all_transfusions() -> Vec<bloodbank.Transfusion> needs { sql.Db } fails { sql.Error } {
+    bloodbank.Transfusion.query()
+        .order_by([
+            bloodbank.Transfusion.cols().transfused_at.desc(),
+            bloodbank.Transfusion.cols().id.desc(),
+        ])
+        .all()?
+}
+
+/// Parses the `days` query value: default 7, accepted range 1..365.
+priv fn parse_days(value: Option<str>) -> u64 fails { ApiError } {
+    let .Some(raw) = value else { return 7u64 }
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return 7u64
+    }
+    let days = (try std.num.parse_u64(trimmed)).ok() ?? fail ApiError.Validation
+    if days < 1u64 || days > 365u64 {
+        fail ApiError.Validation
+    }
+    days
+}
+
+/// Live layer over the shared `bloodbank` package. Blood 0.0.22 does not mark `sql.Db`
+/// shareable, so a hyper worker layer cannot need it as a service: each request opens the
+/// SQLite file through `sql.sqlite.Open` (WAL, busy timeout 5 s) and closes it at the end.
+/// The cost is one open/close per request; the benefit is no shared mutable connection state
+/// across hyper workers and no schema difference from the shared data layer.
+pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clock } {
+    fn health() -> Health {
+        Health { status: "ok", service: "bloodbank-hyper" }
+    }
+
+    fn donors(blood_group: Option<str>) -> Vec<DonorDto> fails { ApiError } {
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let rows = bloodbank.list_donors(blood_group)?
+                let out: Vec<DonorDto> = []
+                for i in 0u64..rows.len() {
+                    out.push(donor_view(rows[i].clone()))
+                }
+                out
+            }
+        } catch {
+            _ => fail ApiError.Internal
+        }
+    }
+
+    fn create_donor(body: NewDonor) -> DonorDto fails { ApiError } {
+        let name = required_text(body.name, 200u64)?
+        let email = required_text(body.email, 200u64)?
+        let blood_group = required_text(body.blood_group, 8u64)?
+        let phone = optional_text(body.phone, 40u64)?
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let made = bloodbank.create_donor(name, email, blood_group, phone)?
+                donor_view(made)
+            }
+        } catch {
+            sql.Error.UniqueViolation => fail ApiError.EmailTaken,
+            bloodbank.Error.InvalidBloodGroup { .. } => fail ApiError.Validation,
+            _ => fail ApiError.Internal,
+        }
+    }
+
+    fn patients() -> Vec<PatientDto> fails { ApiError } {
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let rows = bloodbank.list_patients()?
+                let out: Vec<PatientDto> = []
+                for i in 0u64..rows.len() {
+                    out.push(patient_view(rows[i].clone()))
+                }
+                out
+            }
+        } catch {
+            _ => fail ApiError.Internal
+        }
+    }
+
+    fn create_patient(body: NewPatient) -> PatientDto fails { ApiError } {
+        let name = required_text(body.name, 200u64)?
+        let blood_group = required_text(body.blood_group, 8u64)?
+        let hospital = optional_text(body.hospital, 120u64)?
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let made = bloodbank.create_patient(name, blood_group, hospital)?
+                patient_view(made)
+            }
+        } catch {
+            bloodbank.Error.InvalidBloodGroup { .. } => fail ApiError.Validation,
+            _ => fail ApiError.Internal,
+        }
+    }
+
+    fn units(status: Option<str>, blood_group: Option<str>) -> Vec<UnitDto> fails { ApiError } {
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let rows = bloodbank.list_units(status, blood_group)?
+                let out: Vec<UnitDto> = []
+                for i in 0u64..rows.len() {
+                    out.push(unit_view(rows[i].clone()))
+                }
+                out
+            }
+        } catch {
+            _ => fail ApiError.Internal
+        }
+    }
+
+    fn create_unit(body: NewUnit) -> UnitDto fails { ApiError } {
+        let code = required_text(body.code, 60u64)?
+        let donor_id = required_int(body.donor_id, true)?
+        let blood_group = required_text(body.blood_group, 8u64)?
+        let component = required_text(body.component, 20u64)?
+        let volume_ml = required_int(body.volume_ml, true)?
+        let collected_at = required_int(body.collected_at, false)?
+        let expires_at = required_int(body.expires_at, false)?
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let made = bloodbank.create_unit(
+                    code, donor_id, blood_group, component, volume_ml, collected_at, expires_at)? 
+                unit_view(made)
+            }
+        } catch {
+            sql.Error.UniqueViolation => fail ApiError.CodeTaken,
+            sql.Error.NotFound => fail ApiError.Validation,
+            bloodbank.Error.InvalidBloodGroup { .. } => fail ApiError.Validation,
+            bloodbank.Error.InvalidComponent { .. } => fail ApiError.Validation,
+            bloodbank.Error.InvalidVolume { .. } => fail ApiError.Validation,
+            bloodbank.Error.InvalidExpiry { .. } => fail ApiError.Validation,
+            bloodbank.Error.DonorDeleted { .. } => fail ApiError.Validation,
+            bloodbank.Error.BloodGroupMismatch { .. } => fail ApiError.Validation,
+            clot.Error.Conflict { .. } => fail ApiError.Conflict,
+            _ => fail ApiError.Internal,
+        }
+    }
+
+    fn stock() -> Vec<StockRow> fails { ApiError } {
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                stock_rows()?
+            }
+        } catch {
+            _ => fail ApiError.Internal
+        }
+    }
+
+    fn expiring(days: Option<str>) -> Vec<UnitDto> fails { ApiError } {
+        let window = parse_days(days)?
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let rows = bloodbank.expiring_within(window)?
+                let out: Vec<UnitDto> = []
+                for i in 0u64..rows.len() {
+                    out.push(unit_view(rows[i].clone()))
+                }
+                out
+            }
+        } catch {
+            _ => fail ApiError.Internal
+        }
+    }
+
+    fn transfusions(patient_id: Option<i64>, unit_id: Option<i64>) -> Vec<TransfusionDto> fails { ApiError } {
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let rows = all_transfusions()?
+                let out: Vec<TransfusionDto> = []
+                for i in 0u64..rows.len() {
+                    let t = rows[i].clone()
+                    let keep_patient = match patient_id { .Some(id) => t.patient_id == id, .None => true }
+                    let keep_unit = match unit_id { .Some(id) => t.unit_id == id, .None => true }
+                    if keep_patient && keep_unit {
+                        out.push(transfusion_view(t))
+                    }
+                }
+                out
+            }
+        } catch {
+            _ => fail ApiError.Internal
+        }
+    }
+
+    fn transfuse(body: NewTransfusion) -> TransfusionDto fails { ApiError } {
+        let unit_id = required_int(body.unit_id, true)?
+        let patient_id = required_int(body.patient_id, true)?
+        let notes = optional_note(body.notes)?
+        let stamp = body.transfused_at
+        if stamp is .Some(s) && s <= 0i64 {
+            fail ApiError.Validation
+        }
+        try {
+            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                let made = bloodbank.transfuse(unit_id, patient_id, notes)?
+                let final = match stamp {
+                    .Some(s) => bloodbank.Transfusion.patch(made.id, .{ transfused_at: .Set(s) })?,
+                    .None => made,
+                }
+                transfusion_view(final)
+            }
+        } catch {
+            sql.Error.NotFound => fail ApiError.NotFound,
+            bloodbank.Error.UnitUnavailable { .. } => fail ApiError.UnitUnavailable,
+            bloodbank.Error.UnitExpired { .. } => fail ApiError.UnitExpired,
+            bloodbank.Error.Incompatible { .. } => fail ApiError.Incompatible,
+            bloodbank.Error.PatientDeleted { .. } => fail ApiError.NotFound,
+            clot.Error.Conflict { .. } => fail ApiError.Conflict,
+            _ => fail ApiError.Internal,
+        }
+    }
+}

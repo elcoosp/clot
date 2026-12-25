@@ -1,0 +1,206 @@
+/// `clot` observability: `LogQueries` layer on top of `sql.Db`.
+///
+/// `provide { clot.LogQueries }` wraps the SQL operation and emits, for each call
+/// (`run`, `run_batch`, `exec_script`, `begin`, `commit`, `rollback`, `run_savepoint`), an
+/// `Info` event structured on the `"clot.query"` target, with fields `kind`
+/// (`query`, `exec`, `returning`, `tx_*`, `batch` forwards, `begin`, `commit`, `rollback`,
+/// `savepoint`, `exec_script`), `table` when it is detectable in the SQL (first
+/// `INSERT INTO`/`UPDATE`/`DELETE FROM`/`SELECT ... FROM`) and `param_count`.
+/// The layer adds no hard dependency: it does not read the clock and has no state.
+namespace clot
+
+priv struct OqScan {
+    pub s: str,
+    pub i: u64,
+}
+
+priv fn oq_is_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn oq_is_word_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+priv fn oq_skip_ws(mut sc: OqScan) {
+    while sc.i < sc.s.len() && oq_is_space(std.text.byte(sc.s, sc.i)) {
+        sc.i += 1u64
+    }
+}
+
+priv fn oq_peek_word(mut sc: OqScan) -> str {
+    let save: u64 = sc.i
+    oq_skip_ws(mut sc)
+    let start: u64 = sc.i
+    while sc.i < sc.s.len() && oq_is_word_byte(std.text.byte(sc.s, sc.i)) {
+        sc.i += 1u64
+    }
+    let w: str = std.text.ascii_upper_str(sc.s[start..sc.i].clone())
+    sc.i = save
+    w
+}
+
+priv fn oq_take_word(mut sc: OqScan) -> str {
+    oq_skip_ws(mut sc)
+    let start: u64 = sc.i
+    while sc.i < sc.s.len() && oq_is_word_byte(std.text.byte(sc.s, sc.i)) {
+        sc.i += 1u64
+    }
+    std.text.ascii_upper_str(sc.s[start..sc.i].clone())
+}
+
+priv fn oq_take_ident(mut sc: OqScan) -> str {
+    oq_skip_ws(mut sc)
+    if sc.i >= sc.s.len() { return "" }
+    let b: u8 = std.text.byte(sc.s, sc.i)
+    if b == 34u8 || b == 96u8 || b == 91u8 {
+        let close: u8 = if b == 91u8 { 93u8 } else { b }
+        sc.i += 1u64
+        let start: u64 = sc.i
+        while sc.i < sc.s.len() {
+            if std.text.byte(sc.s, sc.i) == close {
+                let name: str = sc.s[start..sc.i].clone()
+                sc.i += 1u64
+                return name
+            }
+            sc.i += 1u64
+        }
+        sc.s[start..sc.i].clone()
+    } else {
+        let start: u64 = sc.i
+        while sc.i < sc.s.len() {
+            let c: u8 = std.text.byte(sc.s, sc.i)
+            if oq_is_space(c) || c == 40u8 || c == 44u8 || c == 59u8 { break }
+            sc.i += 1u64
+        }
+        sc.s[start..sc.i].clone()
+    }
+}
+
+priv fn oq_table_of(sql_text: str) -> str {
+    let sc: OqScan = OqScan { s: sql_text.clone(), i: 0u64 }
+    let head: str = oq_take_word(mut sc)
+    if head == "INSERT" {
+        if oq_peek_word(mut sc) == "OR" {
+            let _ = oq_take_word(mut sc)
+            let _ = oq_take_word(mut sc)
+        }
+        if oq_peek_word(mut sc) == "INTO" {
+            let _ = oq_take_word(mut sc)
+        }
+        return oq_take_ident(mut sc)
+    }
+    if head == "UPDATE" {
+        if oq_peek_word(mut sc) == "OR" {
+            let _ = oq_take_word(mut sc)
+            let _ = oq_take_word(mut sc)
+        }
+        return oq_take_ident(mut sc)
+    }
+    if head == "DELETE" {
+        if oq_peek_word(mut sc) == "FROM" {
+            let _ = oq_take_word(mut sc)
+        }
+        return oq_take_ident(mut sc)
+    }
+    if head == "SELECT" {
+        while sc.i < sc.s.len() {
+            let b: u8 = std.text.byte(sc.s, sc.i)
+            if oq_is_space(b) {
+                sc.i += 1u64
+                continue
+            }
+            if b == 34u8 || b == 96u8 || b == 91u8 {
+                let _ = oq_take_ident(mut sc)
+                continue
+            }
+            if b == 39u8 {
+                sc.i += 1u64
+                while sc.i < sc.s.len() && std.text.byte(sc.s, sc.i) != 39u8 {
+                    sc.i += 1u64
+                }
+                if sc.i < sc.s.len() { sc.i += 1u64 }
+                continue
+            }
+            if oq_is_word_byte(b) {
+                let w: str = oq_take_word(mut sc)
+                if w == "FROM" { return oq_take_ident(mut sc) }
+                continue
+            }
+            sc.i += 1u64
+        }
+        return ""
+    }
+    ""
+}
+
+priv fn oq_kind_name(tx: sql.TxScope, kind: sql.BatchKind) -> str {
+    match tx {
+        sql.TxScope.Auto => match kind {
+            sql.BatchKind.Query => "query",
+            sql.BatchKind.Exec => "exec",
+            sql.BatchKind.Returning => "returning",
+        },
+        sql.TxScope.In(_) => match kind {
+            sql.BatchKind.Query => "tx_query",
+            sql.BatchKind.Exec => "tx_exec",
+            sql.BatchKind.Returning => "tx_returning",
+        },
+    }
+}
+
+priv fn oq_emit(kind: str, sql_text: str, param_count: u64) needs { std.Log } {
+    if !std.Log.enabled(.Info, "clot.query") { return }
+    let fields: Vec<std.log.Field> = Vec.with_capacity<std.log.Field>(4u64)
+    fields.push(.Str("kind", kind))
+    let table: str = oq_table_of(sql_text)
+    if !table.is_empty() {
+        fields.push(.Str("table", table))
+    }
+    fields.push(.Uint("param_count", param_count))
+    std.Log.emit(.Info, "clot.query", .None, "query", fields.view_of())
+}
+
+/// `sql.Db` layer that logs each operation to `std.Log` (target `"clot.query"`).
+/// Stateless and clockless: fields are `kind`, `table` (when detectable) and `param_count`.
+/// `run_batch` emits one event per operation then delegates once to the underlying `Db`.
+pub layer LogQueries: sql.Db needs { sql.Db, std.Log } {
+    fn dialect() -> sql.Dialect { sql.Db.dialect() }
+
+    fn run(tx: sql.TxScope, kind: sql.BatchKind, s: str, params: [sql.Val], stmt_id: u64) -> sql.BatchOut fails { sql.Error } {
+        oq_emit(oq_kind_name(tx, kind), s, params.len())
+        sql.Db.run(tx, kind, s, params, stmt_id)?
+    }
+
+    fn run_batch(tx: sql.TxScope, ops: [sql.BatchOp]) -> Vec<sql.BatchOut> fails { sql.Error } {
+        for i in 0u64..ops.len() {
+            oq_emit(oq_kind_name(tx, ops[i].kind), ops[i].sql, ops[i].params.len())
+        }
+        sql.Db.run_batch(tx, ops)?
+    }
+
+    fn exec_script(s: str) fails { sql.Error } {
+        oq_emit("exec_script", s, 0u64)
+        sql.Db.exec_script(s)?
+    }
+
+    fn begin(mode: sql.TxMode) -> u64 fails { sql.Error } {
+        oq_emit("begin", "", 0u64)
+        sql.Db.begin(mode)?
+    }
+
+    fn commit(tx_id: u64) fails { sql.Error } {
+        oq_emit("commit", "", 0u64)
+        sql.Db.commit(tx_id)?
+    }
+
+    fn rollback(tx_id: u64) fails { sql.Error } {
+        oq_emit("rollback", "", 0u64)
+        sql.Db.rollback(tx_id)?
+    }
+
+    fn run_savepoint(tx_id: u64, op: sql.SavepointOp, seq: u64) fails { sql.Error } {
+        oq_emit("savepoint", "", 0u64)
+        sql.Db.run_savepoint(tx_id, op, seq)?
+    }
+}

@@ -1,0 +1,422 @@
+/// Diff between a model catalog and a target catalog → `clot.Plan` (spec §5.3).
+///
+/// `diff(tables, model, target, renames)`: `tables` provides the `CREATE TABLE` DDL (name -> create_sql)
+/// for tables absent from the target; `model` and `target` are canonical catalogs.
+/// `renames` applies explicit renames (`ALTER TABLE ... RENAME COLUMN`, destructive).
+/// Any difference not fixable by a non-destructive step becomes a `clot.Problem`.
+/// Invariant: if at least one Problem exists, no destructive Step is emitted.
+namespace clot.migrate
+
+/// Explicit column rename (`ALTER TABLE <table> RENAME COLUMN <from> TO <to>`).
+pub struct Rename {
+    pub table: str,
+    pub from: str,
+    pub to: str,
+}
+
+/// Diff model × target. Order: CREATE TABLE (parents before children), then columns, then indexes.
+pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Rename]) -> clot.Plan from {} {
+    let steps: Vec<clot.Step> = []
+    let problems: Vec<clot.Problem> = []
+    let notes: Vec<str> = []
+    if renames.len() == 0u64 && model == target {
+        return clot.Plan { steps: steps, problems: problems, notes: notes }
+    }
+
+    let mcats: Vec<TableCat> = sorted_cats(model)
+    let order: Vec<str> = topo_order(mcats)
+
+    let create_steps: Vec<clot.Step> = []
+    let col_steps: Vec<clot.Step> = []
+    let idx_steps: Vec<clot.Step> = []
+
+    for oi in 0u64..order.len() {
+        let tname: str = order[oi].clone()
+        let mt: TableCat = match find_cat(mcats, tname) {
+            Option.Some(t) => t,
+            Option.None => continue,
+        }
+        match find_cat(target.tables, tname) {
+            Option.None => {
+                match ddl_for(tables, tname) {
+                    Option.Some(ddl) => {
+                        create_steps.push(clot.Step {
+                            sql: std.text.trim(ddl),
+                            destructive: false,
+                            table: tname.clone(),
+                        })
+                    },
+                    Option.None => {
+                        problems.push(mk_problem(tname, "", clot.ProblemKind.NeedsRewrite,
+                            "CREATE TABLE DDL not found for the model table"))
+                    },
+                }
+            },
+            Option.Some(tt) => {
+                let tcols: Vec<ColCat> = tt.columns.clone()
+                for ri in 0u64..renames.len() {
+                    let r: Rename = renames[ri].clone()
+                    if r.table != tname { continue }
+                    let has_to_model: bool = col_named(mt.columns, r.to)
+                    let has_from_target: bool = col_named(tcols, r.from)
+                    let has_to_target: bool = col_named(tcols, r.to)
+                    if has_to_model && has_from_target && !has_to_target && r.from != r.to {
+                        col_steps.push(clot.Step {
+                            sql: rename_sql(tname, r.from, r.to),
+                            destructive: true,
+                            table: tname.clone(),
+                        })
+                        let updated: Vec<ColCat> = Vec.with_capacity<ColCat>(tcols.len())
+                        for ci in 0u64..tcols.len() {
+                            let c: ColCat = tcols[ci].clone()
+                            if c.name == r.from {
+                                updated.push(ColCat {
+                                    name: r.to.clone(),
+                                    sql_type: c.sql_type.clone(),
+                                    not_null: c.not_null,
+                                    default_expr: c.default_expr.clone(),
+                                    pk: c.pk,
+                                    unique: c.unique,
+                                })
+                            } else {
+                                updated.push(c)
+                            }
+                        }
+                        tcols.clear()
+                        for ci in 0u64..updated.len() {
+                            tcols.push(updated[ci].clone())
+                        }
+                        notes.push("rename ${tname}.${r.from} -> ${r.to} (destructive)")
+                    }
+                }
+
+                for ci in 0u64..mt.columns.len() {
+                    let mc: ColCat = mt.columns[ci].clone()
+                    match find_col(tcols, mc.name) {
+                        Option.None => {
+                            if mc.not_null && mc.default_expr is Option.None {
+                                problems.push(mk_problem(tname, mc.name,
+                                    clot.ProblemKind.NeedsRewrite,
+                                    "NOT NULL column without DEFAULT: manual rewrite required"))
+                            } else if mc.pk || mc.unique {
+                                problems.push(mk_problem(tname, mc.name,
+                                    clot.ProblemKind.NeedsRewrite,
+                                    "PK/UNIQUE column added: manual rewrite required"))
+                            } else {
+                                col_steps.push(clot.Step {
+                                    sql: add_column_sql(tname, mc),
+                                    destructive: false,
+                                    table: tname.clone(),
+                                })
+                            }
+                        },
+                        Option.Some(tc) => {
+                            let ps: Vec<clot.Problem> = compare_cols(tname, mc, tc)
+                            for pi in 0u64..ps.len() {
+                                problems.push(ps[pi].clone())
+                            }
+                        },
+                    }
+                }
+
+                for ci in 0u64..tcols.len() {
+                    let tc: ColCat = tcols[ci].clone()
+                    if !col_named(mt.columns, tc.name) {
+                        problems.push(mk_problem(tname, tc.name,
+                            clot.ProblemKind.MissingInDb,
+                            "column absent from the model (never a DROP)"))
+                    }
+                }
+
+                for fi in 0u64..mt.fks.len() {
+                    let mf: FkCat = mt.fks[fi].clone()
+                    if !fk_contains(tt.fks, mf) {
+                        problems.push(mk_problem(tname, mf.from,
+                            clot.ProblemKind.ForeignKeyChanged,
+                            "foreign key absent from the target database"))
+                    }
+                }
+                for fi in 0u64..tt.fks.len() {
+                    let tf: FkCat = tt.fks[fi].clone()
+                    if !fk_contains(mt.fks, tf) {
+                        problems.push(mk_problem(tname, tf.from,
+                            clot.ProblemKind.ForeignKeyChanged,
+                            "foreign key absent from the model"))
+                    }
+                }
+
+                let seen_idx: Vec<str> = []
+                for ii in 0u64..mt.indexes.len() {
+                    let mi: IdxCat = mt.indexes[ii].clone()
+                    if mi.name.starts_with("sqlite_autoindex_") { continue }
+                    if idx_present(tt.indexes, mi) { continue }
+                    let sig: str = idx_signature(mi)
+                    if seen_idx.contains(sig.clone()) { continue }
+                    seen_idx.push(sig)
+                    idx_steps.push(clot.Step {
+                        sql: create_index_sql(tname, mi),
+                        destructive: false,
+                        table: tname.clone(),
+                    })
+                }
+            },
+        }
+    }
+
+    let has_problems: bool = problems.len() > 0u64
+    if has_problems {
+        notes.push("blocking problems: destructive steps are withheld")
+        for i in 0u64..create_steps.len() {
+            if !create_steps[i].destructive { steps.push(create_steps[i].clone()) }
+        }
+        for i in 0u64..col_steps.len() {
+            if !col_steps[i].destructive { steps.push(col_steps[i].clone()) }
+        }
+        for i in 0u64..idx_steps.len() {
+            if !idx_steps[i].destructive { steps.push(idx_steps[i].clone()) }
+        }
+    } else {
+        for i in 0u64..create_steps.len() { steps.push(create_steps[i].clone()) }
+        for i in 0u64..col_steps.len() { steps.push(col_steps[i].clone()) }
+        for i in 0u64..idx_steps.len() { steps.push(idx_steps[i].clone()) }
+    }
+
+    clot.Plan { steps: steps, problems: problems, notes: notes }
+}
+
+/// Plan against the live database: `target = live_catalog()`, `model = model_catalog_direct(tables)`
+/// (parses the DDL, no write to the database).
+pub fn plan(tables: [clot.Table], dialect: sql.Dialect) -> clot.Plan needs { sql.Db } fails { sql.Error } {
+    if sql.Db.dialect() != dialect { fail sql.Error.Usage }
+    let target = live_catalog()?
+    let model = model_catalog_direct(tables)
+    diff(tables, model, target, [])
+}
+
+priv fn mk_problem(table: str, column: str, kind: clot.ProblemKind, message: str) -> clot.Problem {
+    clot.Problem { table: table.clone(), column: column.clone(), kind: kind, message: message.clone() }
+}
+
+priv fn sorted_cats(cat: Catalog) -> Vec<TableCat> {
+    let tables: Vec<TableCat> = cat.tables.clone()
+    tables.sort_by(|a: TableCat, b: TableCat| -> std.Ordering { std.text.cmp(a.name, b.name) })
+    tables
+}
+
+priv fn find_cat(cats: [TableCat], name: str) -> Option<TableCat> {
+    for i in 0u64..cats.len() {
+        if cats[i].name == name { return Option.Some(cats[i].clone()) }
+    }
+    Option.None
+}
+
+priv fn find_col(cols: [ColCat], name: str) -> Option<ColCat> {
+    for i in 0u64..cols.len() {
+        if cols[i].name == name { return Option.Some(cols[i].clone()) }
+    }
+    Option.None
+}
+
+priv fn col_named(cols: [ColCat], name: str) -> bool {
+    for i in 0u64..cols.len() {
+        if cols[i].name == name { return true }
+    }
+    false
+}
+
+priv fn fk_contains(fks: [FkCat], target: FkCat) -> bool {
+    for i in 0u64..fks.len() {
+        if fks[i] == target { return true }
+    }
+    false
+}
+
+priv fn idx_present(idxs: [IdxCat], wanted: IdxCat) -> bool {
+    for i in 0u64..idxs.len() {
+        if idxs[i].unique == wanted.unique && idxs[i].columns == wanted.columns { return true }
+    }
+    false
+}
+
+priv fn idx_signature(idx: IdxCat) -> str {
+    let out: str = std.text.with_capacity(32u64)
+    if idx.unique { std.text.push(mut out, "u:") } else { std.text.push(mut out, "i:") }
+    for i in 0u64..idx.columns.len() {
+        if i > 0u64 { std.text.push(mut out, ",") }
+        std.text.push(mut out, idx.columns[i].clone())
+    }
+    out
+}
+
+priv fn ddl_for(tables: [clot.Table], name: str) -> Option<str> {
+    for i in 0u64..tables.len() {
+        if tables[i].name == name { return Option.Some(tables[i].create_sql.clone()) }
+    }
+    Option.None
+}
+
+priv fn quote_ident(s: str) -> str {
+    let out: str = std.text.with_capacity(s.len() + 2u64)
+    std.text.push(mut out, "\"")
+    for i in 0u64..s.len() {
+        let b: u8 = std.text.byte(s, i)
+        if b == 34u8 { std.text.push(mut out, "\"") }
+        std.text.push(mut out, s[i..(i + 1u64)])
+    }
+    std.text.push(mut out, "\"")
+    out
+}
+
+priv fn rename_sql(table: str, from: str, to: str) -> str {
+    let out: str = std.text.with_capacity(64u64)
+    std.text.push(mut out, "ALTER TABLE ")
+    std.text.push(mut out, quote_ident(table))
+    std.text.push(mut out, " RENAME COLUMN ")
+    std.text.push(mut out, quote_ident(from))
+    std.text.push(mut out, " TO ")
+    std.text.push(mut out, quote_ident(to))
+    out
+}
+
+priv fn add_column_sql(table: str, col: ColCat) -> str {
+    let out: str = std.text.with_capacity(64u64)
+    std.text.push(mut out, "ALTER TABLE ")
+    std.text.push(mut out, quote_ident(table))
+    std.text.push(mut out, " ADD COLUMN ")
+    std.text.push(mut out, quote_ident(col.name))
+    std.text.push(mut out, " ")
+    std.text.push(mut out, col.sql_type)
+    if col.not_null { std.text.push(mut out, " NOT NULL") }
+    match col.default_expr {
+        Option.Some(d) => {
+            std.text.push(mut out, " DEFAULT ")
+            std.text.push(mut out, d)
+        },
+        Option.None => {},
+    }
+    out
+}
+
+priv fn create_index_sql(table: str, idx: IdxCat) -> str {
+    let out: str = std.text.with_capacity(64u64)
+    std.text.push(mut out, "CREATE ")
+    if idx.unique { std.text.push(mut out, "UNIQUE ") }
+    std.text.push(mut out, "INDEX ")
+    let name: str = if idx.name.len() > 0u64 {
+        idx.name.clone()
+    } else {
+        deterministic_index_name(table, idx.columns)
+    }
+    std.text.push(mut out, quote_ident(name))
+    std.text.push(mut out, " ON ")
+    std.text.push(mut out, quote_ident(table))
+    std.text.push(mut out, " (")
+    for i in 0u64..idx.columns.len() {
+        if i > 0u64 { std.text.push(mut out, ", ") }
+        std.text.push(mut out, quote_ident(idx.columns[i]))
+    }
+    std.text.push(mut out, ")")
+    out
+}
+
+priv fn deterministic_index_name(table: str, columns: Vec<str>) -> str {
+    let out: str = std.text.with_capacity(32u64)
+    std.text.push(mut out, "idx_")
+    std.text.push(mut out, table)
+    for i in 0u64..columns.len() {
+        std.text.push(mut out, "_")
+        std.text.push(mut out, columns[i].clone())
+    }
+    out
+}
+
+priv fn compare_cols(table: str, mc: ColCat, tc: ColCat) -> Vec<clot.Problem> {
+    let out: Vec<clot.Problem> = []
+    if !std.text.eq_ignore_ascii_case(canon_type(mc.sql_type), canon_type(tc.sql_type)) {
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.TypeChanged,
+            "different type: model ${mc.sql_type}, target ${tc.sql_type}"))
+    }
+    if mc.not_null != tc.not_null {
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.NullabilityChanged,
+            "different nullability"))
+    }
+    if norm_default(mc.default_expr) != norm_default(tc.default_expr) {
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.DefaultChanged,
+            "different default value"))
+    }
+    if mc.unique != tc.unique {
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.UniqueChanged,
+            "different UNIQUE constraint"))
+    }
+    if mc.pk != tc.pk {
+        out.push(mk_problem(table, mc.name, clot.ProblemKind.PrimaryKeyChanged,
+            "different primary key"))
+    }
+    out
+}
+
+/// Stable topological sort of tables (parents before children via FK), alphabetical tie-break.
+priv fn topo_order(cats: [TableCat]) -> Vec<str> {
+    let names: Vec<str> = Vec.with_capacity<str>(cats.len())
+    for i in 0u64..cats.len() { names.push(cats[i].name.clone()) }
+    names.sort_by(|a: str, b: str| -> std.Ordering { std.text.cmp(a, b) })
+
+    let cat_of: Vec<u64> = Vec.with_capacity<u64>(names.len())
+    for i in 0u64..names.len() {
+        let idx: u64 = match find_cat_idx(cats, names[i]) {
+            Option.Some(k) => k,
+            Option.None => 0u64,
+        }
+        cat_of.push(idx)
+    }
+    let done: Vec<str> = Vec.with_capacity<str>(names.len())
+    let done_at: Vec<bool> = Vec.with_capacity<bool>(names.len())
+    for _ in 0u64..names.len() { done_at.push(false) }
+    while done.len() < names.len() {
+        let progressed: bool = false
+        for i in 0u64..names.len() {
+            if done_at[i] { continue }
+            if find_cat_idx(cats, names[i]) is Option.None { continue }
+            let t: TableCat = cats[cat_of[i]].clone()
+            let ready: bool = for fi in 0u64..t.fks.len() {
+                let dep: str = t.fks[fi].to_table.clone()
+                if dep == names[i] { continue }
+                if dep.len() == 0u64 { continue }
+                if find_cat_idx(cats, dep) is Option.None { continue }
+                let di: u64 = match name_idx(names, dep) {
+                    Option.Some(k) => k,
+                    Option.None => continue,
+                }
+                if !done_at[di] { break false }
+            } else { true }
+            if ready {
+                done.push(names[i].clone())
+                done_at[i] = true
+                progressed = true
+            }
+        }
+        if !progressed {
+            for i in 0u64..names.len() {
+                if !done_at[i] {
+                    done.push(names[i].clone())
+                    done_at[i] = true
+                }
+            }
+        }
+    }
+    done
+}
+
+priv fn name_idx(names: [str], name: str) -> Option<u64> {
+    for i in 0u64..names.len() {
+        if names[i] == name { return Option.Some(i) }
+    }
+    Option.None
+}
+
+priv fn find_cat_idx(cats: [TableCat], name: str) -> Option<u64> {
+    for i in 0u64..cats.len() {
+        if cats[i].name == name { return Option.Some(i) }
+    }
+    Option.None
+}
