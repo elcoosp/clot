@@ -1,0 +1,48 @@
+namespace bloodbank.web
+
+priv fn node_with_attr(f: bloodx.Frame, name: str, value: str) -> Option<u64> {
+    for i in 0..f.nodes.len() {
+        if f.attr(i, name) == .Some(value.clone()) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn has_id(f: bloodx.Frame, id: str) -> bool {
+    bloodbank.web.node_with_attr(f, "id", id) is .Some(_)
+}
+
+test "shell renders the dashboard with every tab" {
+    let f = bloodx.render(bloodbank.web.App {}, bloodx.Request {})?
+    assert f.all("tab").len() == 5
+    assert f.all("panel").len() == 1
+    assert f.attr(f.all("panel")[0], "data-page") == .Some("dashboard")
+    assert bloodbank.web.has_id(f, "stock-body")
+    assert bloodbank.web.has_id(f, "expiring-body")
+}
+
+test "clicking a tab swaps the panel through a typed message" {
+    let first = bloodx.render(bloodbank.web.App {}, bloodx.Request {})?
+    let node = bloodbank.web.node_with_attr(first, "data-tab", "donors").unwrap_or(0)
+    let next = bloodx.fire(bloodbank.web.App {}, first, node, "click")?
+    assert next.attr(next.all("panel")[0], "data-page") == .Some("donors")
+    assert bloodbank.web.has_id(next, "donor-form")
+    assert bloodbank.web.has_id(next, "donors-body")
+    assert next.all("tab").len() == 5
+}
+
+test "every page exposes the containers app.js fills" {
+    for tab in bloodbank.web.TABS {
+        let f = bloodx.render(bloodbank.web.App {}, bloodx.Request {})?
+        let node = bloodbank.web.node_with_attr(f, "data-tab", tab.id()).unwrap_or(0)
+        let opened = bloodx.fire(bloodbank.web.App {}, f, node, "click")?
+        assert opened.attr(opened.all("panel")[0], "data-page") == .Some(tab.id())
+        let expected = match tab {
+            .Dashboard => "stock-body",
+            .Donors => "donors-body",
+            .Units => "units-body",
+            .Transfuse => "transfusion-form",
+            .History => "transfusions-body",
+        }
+        assert bloodbank.web.has_id(opened, expected)
+    }
+}

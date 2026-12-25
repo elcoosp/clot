@@ -1,0 +1,312 @@
+/// Blood Bank UI shell: header, tabs, and the static structure of each page, rendered by BloodX.
+/// Data loading and form submission live in assets/app.js: BloodX messages carry no payload and
+/// WASI has no sockets, so the page requests and DOM updates are bridged there.
+namespace bloodbank.web
+
+pub const API_DEFAULT: str = "http://127.0.0.1:8080"
+
+pub const BLOOD_GROUPS: [str; 8] = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+pub const COMPONENTS: [str; 3] = ["whole", "plasma", "platelets"]
+
+@derive(Copy)
+pub struct App {}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Tab {
+    Dashboard,
+    Donors,
+    Units,
+    Transfuse,
+    History,
+}
+
+pub const TABS: [bloodbank.web.Tab; 5] = [.Dashboard, .Donors, .Units, .Transfuse, .History]
+
+/// The `data-tab` / `data-page` id that app.js looks up.
+pub fn Tab.id(tab: bloodbank.web.Tab) -> str {
+    match tab {
+        .Dashboard => "dashboard",
+        .Donors => "donors",
+        .Units => "units",
+        .Transfuse => "transfuse",
+        .History => "history",
+    }
+}
+
+pub fn Tab.label(tab: bloodbank.web.Tab) -> str {
+    match tab {
+        .Dashboard => "Dashboard",
+        .Donors => "Donors",
+        .Units => "Units",
+        .Transfuse => "Transfuse",
+        .History => "History",
+    }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct State {
+    pub tab: bloodbank.web.Tab
+    pub reloads: u64
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Msg {
+    Tab(bloodbank.web.Tab),
+    Refresh,
+}
+
+impl bloodx.Component<bloodbank.web.State, bloodbank.web.Msg> for bloodbank.web.App {
+    fn init(p: Self) -> bloodbank.web.State {
+        bloodbank.web.State { tab: .Dashboard, reloads: 0 }
+    }
+
+    fn update(p: Self, mut s: bloodbank.web.State, msg: bloodbank.web.Msg) {
+        match msg {
+            .Tab(tab) => s.tab = tab,
+            .Refresh => s.reloads = s.reloads + 1,
+        }
+    }
+
+    fn view(p: Self, s: bloodbank.web.State, mut v: bloodx.View<bloodbank.web.Msg>) {
+        v.el("div", "app") { v =>
+            v.el("header", "topbar") { v =>
+                v.el("div", "brand") { v =>
+                    v.el("span", "brand-mark") { v => v.text("BB") }
+                    v.el("div", "brand-text") { v =>
+                        v.el("h1", "brand-name") { v => v.text("Blood Bank") }
+                        v.el("p", "brand-sub") { v => v.text("Donors, units and transfusions") }
+                    }
+                }
+                v.el("div", "topbar-right") { v =>
+                    v.el("span", "api-base") { v =>
+                        v.attr("title", "API base URL (?api=...)")
+                        v.attr("data-field", "api-base")
+                        v.text(bloodbank.web.API_DEFAULT)
+                    }
+                    v.el("button", "refresh") { v =>
+                        v.attr("type", "button")
+                        v.on("click", bloodbank.web.Msg.Refresh)
+                        v.text("Refresh")
+                    }
+                }
+            }
+            v.el("nav", "tabs") { v =>
+                v.attr("aria-label", "Blood Bank pages")
+                for tab in bloodbank.web.TABS {
+                    v.el("button", if tab == s.tab { "tab active" } else { "tab" }) { v =>
+                        v.attr("type", "button")
+                        v.attr("data-tab", tab.id())
+                        v.on("click", bloodbank.web.Msg.Tab(tab))
+                        v.text(tab.label())
+                    }
+                }
+            }
+            v.el("main", "content") { v =>
+                match s.tab {
+                    .Dashboard => bloodbank.web.dashboard(mut v)
+                    .Donors => bloodbank.web.donors(mut v)
+                    .Units => bloodbank.web.units(mut v)
+                    .Transfuse => bloodbank.web.transfuse(mut v)
+                    .History => bloodbank.web.history(mut v)
+                }
+            }
+            v.el("div", "toast") { v =>
+                v.attr("data-field", "toast")
+                v.attr("role", "status")
+                v.attr("aria-live", "polite")
+            }
+        }
+    }
+}
+
+priv fn dashboard(mut v: bloodx.View<bloodbank.web.Msg>) {
+    v.el("section", "panel") { v =>
+        v.attr("data-page", "dashboard")
+        v.el("h2", "page-title") { v => v.text("Dashboard") }
+        v.el("p", "page-lead") { v => v.text("Live stock by blood group and the units expiring in the next 7 days.") }
+        v.el("div", "stats") { v =>
+            bloodbank.web.stat(mut v, "Donors", "count-donors")
+            bloodbank.web.stat(mut v, "Units available", "count-units")
+            bloodbank.web.stat(mut v, "Expiring in 7 days", "count-expiring")
+        }
+        v.el("h3", "section-title") { v => v.text("Stock by group") }
+        bloodbank.web.table(mut v, "stock-body", ["Blood group", "Units available", "Volume (ml)"], "Loading stock…")
+        v.el("h3", "section-title") { v => v.text("Expiring within 7 days") }
+        bloodbank.web.table(mut v, "expiring-body", ["Code", "Group", "Component", "Expires"], "Loading expiring units…")
+    }
+}
+
+priv fn stat(mut v: bloodx.View<bloodbank.web.Msg>, label: str, field: str) {
+    v.el("div", "stat") { v =>
+        v.el("span", "stat-label") { v => v.text(label) }
+        v.el("strong", "stat-value") { v =>
+            v.attr("data-field", field)
+            v.text("–")
+        }
+    }
+}
+
+priv fn donors(mut v: bloodx.View<bloodbank.web.Msg>) {
+    v.el("section", "panel") { v =>
+        v.attr("data-page", "donors")
+        v.el("h2", "page-title") { v => v.text("Donors") }
+        v.el("p", "page-lead") { v => v.text("Register a donor and browse the registry.") }
+        v.el("form", "form") { v =>
+            v.attr("id", "donor-form")
+            v.attr("autocomplete", "off")
+            bloodbank.web.field(mut v, "Name", "name", "text", true)
+            bloodbank.web.field(mut v, "Email", "email", "email", true)
+            bloodbank.web.select_field(mut v, "Blood group", "blood_group", "donor-group", bloodbank.web.BLOOD_GROUPS)
+            bloodbank.web.field(mut v, "Phone", "phone", "tel", false)
+            v.el("button", "primary") { v =>
+                v.attr("type", "submit")
+                v.text("Add donor")
+            }
+        }
+        v.el("h3", "section-title") { v => v.text("Registry") }
+        bloodbank.web.table(mut v, "donors-body", ["ID", "Name", "Email", "Group", "Phone", "Last donation"], "Loading donors…")
+    }
+}
+
+priv fn units(mut v: bloodx.View<bloodbank.web.Msg>) {
+    v.el("section", "panel") { v =>
+        v.attr("data-page", "units")
+        v.el("h2", "page-title") { v => v.text("Units") }
+        v.el("p", "page-lead") { v => v.text("Record a collected blood unit and follow every unit in inventory.") }
+        v.el("form", "form") { v =>
+            v.attr("id", "unit-form")
+            v.attr("autocomplete", "off")
+            bloodbank.web.field(mut v, "Code", "code", "text", true)
+            v.el("label", "field") { v =>
+                v.el("span", "label") { v => v.text("Donor") }
+                v.el("select", "") { v =>
+                    v.attr("name", "donor_id")
+                    v.attr("id", "unit-donor")
+                    v.attr("required", "")
+                    v.el("option", "") { v => v.attr("value", ""); v.text("Loading donors…") }
+                }
+            }
+            bloodbank.web.select_field(mut v, "Blood group", "blood_group", "unit-group", bloodbank.web.BLOOD_GROUPS)
+            bloodbank.web.select_field(mut v, "Component", "component", "unit-component", bloodbank.web.COMPONENTS)
+            bloodbank.web.field(mut v, "Volume (ml)", "volume_ml", "number", true)
+            bloodbank.web.field(mut v, "Collected at", "collected_at", "datetime-local", true)
+            bloodbank.web.field(mut v, "Expires at", "expires_at", "datetime-local", true)
+            v.el("button", "primary") { v =>
+                v.attr("type", "submit")
+                v.text("Add unit")
+            }
+        }
+        v.el("h3", "section-title") { v => v.text("Inventory") }
+        bloodbank.web.table(mut v, "units-body", ["Code", "Group", "Component", "Volume (ml)", "Donor", "Collected", "Expires", "Status"], "Loading units…")
+    }
+}
+
+priv fn transfuse(mut v: bloodx.View<bloodbank.web.Msg>) {
+    v.el("section", "panel") { v =>
+        v.attr("data-page", "transfuse")
+        v.el("h2", "page-title") { v => v.text("Transfuse") }
+        v.el("p", "page-lead") { v => v.text("Assign an available unit to a patient. Incompatible pairs are refused by the API.") }
+        v.el("form", "form") { v =>
+            v.attr("id", "transfusion-form")
+            v.attr("autocomplete", "off")
+            v.el("label", "field") { v =>
+                v.el("span", "label") { v => v.text("Unit (available)") }
+                v.el("select", "") { v =>
+                    v.attr("name", "unit_id")
+                    v.attr("id", "transfusion-unit")
+                    v.attr("required", "")
+                    v.el("option", "") { v => v.attr("value", ""); v.text("Loading units…") }
+                }
+            }
+            v.el("label", "field") { v =>
+                v.el("span", "label") { v => v.text("Patient") }
+                v.el("select", "") { v =>
+                    v.attr("name", "patient_id")
+                    v.attr("id", "transfusion-patient")
+                    v.attr("required", "")
+                    v.el("option", "") { v => v.attr("value", ""); v.text("Loading patients…") }
+                }
+            }
+            bloodbank.web.field(mut v, "Notes", "notes", "text", false)
+            v.el("button", "primary") { v =>
+                v.attr("type", "submit")
+                v.text("Record transfusion")
+            }
+        }
+        v.el("h3", "section-title") { v => v.text("New patient") }
+        v.el("form", "form inline-form") { v =>
+            v.attr("id", "patient-form")
+            v.attr("autocomplete", "off")
+            bloodbank.web.field(mut v, "Name", "name", "text", true)
+            bloodbank.web.select_field(mut v, "Blood group", "blood_group", "patient-group", bloodbank.web.BLOOD_GROUPS)
+            bloodbank.web.field(mut v, "Hospital", "hospital", "text", false)
+            v.el("button", "primary") { v =>
+                v.attr("type", "submit")
+                v.text("Add patient")
+            }
+        }
+    }
+}
+
+priv fn history(mut v: bloodx.View<bloodbank.web.Msg>) {
+    v.el("section", "panel") { v =>
+        v.attr("data-page", "history")
+        v.el("h2", "page-title") { v => v.text("History") }
+        v.el("p", "page-lead") { v => v.text("Every recorded transfusion, newest first.") }
+        bloodbank.web.table(mut v, "transfusions-body", ["ID", "Unit", "Patient", "Transfused at", "Notes"], "Loading transfusions…")
+    }
+}
+
+priv fn field(mut v: bloodx.View<bloodbank.web.Msg>, label: str, name: str, input_type: str, required: bool) {
+    v.el("label", "field") { v =>
+        v.el("span", "label") { v => v.text(label) }
+        v.el("input", "") { v =>
+            v.attr("type", input_type)
+            v.attr("name", name)
+            v.flag("required", required)
+        }
+    }
+}
+
+priv fn select_field(mut v: bloodx.View<bloodbank.web.Msg>, label: str, name: str, id: str, options: [str]) {
+    v.el("label", "field") { v =>
+        v.el("span", "label") { v => v.text(label) }
+        v.el("select", "") { v =>
+            v.attr("name", name)
+            v.attr("id", id)
+            for option in options {
+                v.el("option", "") { v =>
+                    v.attr("value", option)
+                    v.text(option)
+                }
+            }
+        }
+    }
+}
+
+priv fn table(mut v: bloodx.View<bloodbank.web.Msg>, body_id: str, headers: [str], empty: str) {
+    v.el("div", "table-wrap") { v =>
+        v.el("table", "") { v =>
+            v.el("thead", "") { v =>
+                v.el("tr", "") { v =>
+                    for header in headers {
+                        v.el("th", "") { v => v.text(header) }
+                    }
+                }
+            }
+            v.el("tbody", "") { v =>
+                v.attr("id", body_id)
+                v.el("tr", "") { v =>
+                    v.el("td", "empty") { v =>
+                        v.attr("colspan", "${headers.len()}")
+                        v.text(empty)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    bloodx.serve(bloodbank.web.App {})
+}

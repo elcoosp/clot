@@ -1,0 +1,10 @@
+/// Blood Bank web frontend: a BloodX single-page UI shell for the shared demo API.
+Package {
+    name: "bloodbank.web"
+    src: "src"
+    entry: "bloodbank.web.main"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "bloodx", source: .Git { url: "https://github.com/darylcecile/bloodx", rev: "0ad714a56d66c2bdd642524b9688f5b3db35a91c", path: "bloodx" }, caps: [.Stdio] }
+    ]
+}
