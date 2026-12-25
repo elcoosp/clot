@@ -17,8 +17,9 @@ blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory 
 blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory   # suite (excluding bench)
 ```
 
-Installing Blood if needed:
-`curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`.
+Installing Blood if needed (pinned ref and version must match `workspace.blood`):
+`curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh && sh install.sh --version 0.0.23`
+then check with `blood --version` (expects `blood 0.0.23`).
 
 Helper scripts (all run by CI or usable locally):
 
@@ -41,8 +42,11 @@ CI: `.github/workflows/ci.yml` — all jobs are blocking:
 | `bench` | `./bench/run.sh --quick` (20 iterations) | 10 min |
 | `docs` | `sh tools/check_docs.sh` (stale API patterns + cited paths) | 5 min |
 
-Every job starts with `actions/checkout@v7`; the jobs that run Blood call `blood pkg fetch` right after
-installing the toolchain (package provenance receipts are required on a fresh checkout).
+Every job starts with `actions/checkout@v7`; the Blood install step downloads the installer from the
+pinned `v0.0.23` tag, installs with `--version 0.0.23`, and is followed by a `Verify Blood version` step
+that parses `toolchain` from `workspace.blood` and asserts `blood --version` reports it. The jobs that
+run Blood then call `blood pkg fetch` right after installing the toolchain (package provenance receipts
+are required on a fresh checkout).
 `.github/workflows/clot.yml` covers the `examples/ci` example (job `migrate-check`, 15 min timeout).
 `.github/workflows/bench.yml` is informational and non-blocking (no `push`/`pull_request` trigger): it
 runs the full release bench (`./bench/run.sh`, 200 iterations) on `workflow_dispatch` and weekly
