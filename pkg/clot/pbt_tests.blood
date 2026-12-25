@@ -34,9 +34,21 @@ pub struct PbtOwnerRels {
     pub _parent: Option<PbtOwner> = .None,
 }
 
+priv fn pbt_page_limit(mut t: std.Tape, n: u64) -> u64 {
+    match t.pick(8u64) {
+        0u64 => 0u64,
+        1u64 => 1u64,
+        2u64 => 2u64,
+        3u64 => t.uint_span(3u64, 6u64),
+        4u64 => n,
+        5u64 => n + 5u64,
+        _ => 1u64 + t.uint_span(0u64, 4u64),
+    }
+}
+
 priv fn pbt_page_trial(mut t: std.Tape) -> bool needs { sql.Db } {
     let n: u64 = 1u64 + t.uint_span(0u64, 24u64)
-    let limit: u64 = 1u64 + t.uint_span(0u64, 7u64)
+    let limit: u64 = pbt_page_limit(mut t, n)
     try {
         let _ = spatter.delete(PbtItem.table()).allow_unbounded().exec()?
         let expected: Vec<i64> = Vec.with_capacity(n)
@@ -44,18 +56,39 @@ priv fn pbt_page_trial(mut t: std.Tape) -> bool needs { sql.Db } {
             let row = PbtItem.create(.{ label: "item ${i}" })?
             expected.push(row.id)
         }
+        if limit == 0u64 {
+            let zero = PbtItem.page(.None, 0u64)?
+            if zero.items.len() != 0u64 { return false }
+            match zero.next_after {
+                .Some(_) => { return false }
+                .None => {}
+            }
+            let zero_after = PbtItem.page(.Some(expected[0u64]), 0u64)?
+            if zero_after.items.len() != 0u64 { return false }
+            match zero_after.next_after {
+                .Some(_) => { return false }
+                .None => {}
+            }
+        }
+        let step: u64 = if limit == 0u64 { 1u64 } else { limit }
         let ids: Vec<i64> = Vec.with_capacity(n)
         let after: Option<i64> = .None
         let done: bool = false
         let guard: u64 = 0u64
         while !done && guard <= n {
             guard = guard + 1u64
-            let page = PbtItem.page(after, limit)?
+            let page = PbtItem.page(after, step)?
+            if page.items.len() > step { return false }
             for i in 0..page.items.len() {
+                if ids.len() > 0u64 && page.items[i].id <= ids[ids.len() - 1u64] { return false }
                 ids.push(page.items[i].id)
             }
             match page.next_after {
-                .Some(a) => { after = .Some(a) }
+                .Some(a) => {
+                    if page.items.len() != step { return false }
+                    if page.items[page.items.len() - 1u64].id != a { return false }
+                    after = .Some(a)
+                }
                 .None => { done = true }
             }
         }
@@ -63,7 +96,12 @@ priv fn pbt_page_trial(mut t: std.Tape) -> bool needs { sql.Db } {
         for i in 0..n {
             if ids[i] != expected[i] { return false }
         }
-        true
+        let tail = PbtItem.page(.Some(ids[n - 1u64]), step)?
+        if tail.items.len() != 0u64 { return false }
+        match tail.next_after {
+            .Some(_) => false
+            .None => true
+        }
     } catch {
         sql.Error.Connection => false
         sql.Error.Busy => false
@@ -81,9 +119,25 @@ priv fn pbt_page_trial(mut t: std.Tape) -> bool needs { sql.Db } {
     }
 }
 
+priv fn pbt_loader_parents(mut t: std.Tape) -> u64 {
+    match t.pick(48u64) {
+        0u64 => 0u64,
+        1u64 => 1u64,
+        2u64 => 2u64,
+        3u64 => 3u64,
+        4u64 => 500u64,
+        5u64 => 501u64,
+        _ => 4u64 + t.uint_span(0u64, 8u64),
+    }
+}
+
+priv fn pbt_loader_budget(np: u64) -> u64 {
+    if np == 0u64 { 0u64 } else if np <= 500u64 { 1u64 } else { 2u64 }
+}
+
 priv fn pbt_loader_trial(mut t: std.Tape) -> bool needs { sql.Db } {
-    let np: u64 = 1u64 + t.uint_span(0u64, 5u64)
-    let nc: u64 = t.uint_span(0u64, 20u64)
+    let np: u64 = pbt_loader_parents(mut t)
+    let nc: u64 = if np == 0u64 { 0u64 } else { t.uint_span(0u64, 20u64) }
     let owner_slots: Vec<u64> = Vec.with_capacity(nc)
     let ranks: Vec<i64> = Vec.with_capacity(nc)
     for _ in 0..nc {
@@ -105,7 +159,12 @@ priv fn pbt_loader_trial(mut t: std.Tape) -> bool needs { sql.Db } {
                 label: "child ${i}",
             })?
         }
-        let loaded = PbtOwnerRels.load(owners.view_of())?
+        let budget: u64 = pbt_loader_budget(np)
+        let loaded = provide { sql.QueryBudget(budget) } {
+            let out = PbtOwnerRels.load(owners.view_of())?
+            if sql.QueryBudgetCtrl.used() != budget { fail sql.Error.Usage }
+            out
+        }
         if loaded.len() != owners.len() { return false }
         for i in 0..owners.len() {
             if loaded[i].model.id != owners[i].id { return false }
@@ -138,10 +197,126 @@ priv fn pbt_loader_trial(mut t: std.Tape) -> bool needs { sql.Db } {
     }
 }
 
+priv fn pbt_entity_observed(n: u64, k: u64, d: u64, limit: u64) -> Option<Vec<i64>> needs { sql.Db, clot.ObserverCtrl } fails { sql.Error } {
+    let ids: Vec<i64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let row = PbtItem.create(.{ label: "row ${i}" })?
+        ids.push(row.id)
+    }
+    for i in 0..n {
+        match PbtItem.find(ids[i])? {
+            .Some(r) => { if r.label != "row ${i}" { return .None } }
+            .None => { return .None }
+        }
+    }
+    for i in 0..k {
+        let patched = PbtItem.patch(ids[i], .{ label: .Set("patched ${i}") })?
+        if patched.label != "patched ${i}" { return .None }
+    }
+    let zero = PbtItem.page(.None, 0u64)?
+    if zero.items.len() != 0u64 { return .None }
+    match zero.next_after {
+        .Some(_) => { return .None }
+        .None => {}
+    }
+    let seen: Vec<i64> = Vec.with_capacity(n)
+    let after: Option<i64> = .None
+    let done: bool = false
+    let pages: u64 = 0u64
+    let guard: u64 = 0u64
+    while !done && guard <= n {
+        guard = guard + 1u64
+        let page = PbtItem.page(after, limit)?
+        pages += 1u64
+        for i in 0..page.items.len() {
+            if seen.len() >= n { return .None }
+            let row = page.items[i]
+            let idx: u64 = seen.len()
+            if row.id != ids[idx] { return .None }
+            let want: str = if idx < k { "patched ${idx}" } else { "row ${idx}" }
+            if row.label != want { return .None }
+            seen.push(row.id)
+        }
+        match page.next_after {
+            .Some(a) => { after = .Some(a) }
+            .None => { done = true }
+        }
+    }
+    if !done || seen.len() != n { return .None }
+    let tail = PbtItem.page(.Some(seen[n - 1u64]), limit)?
+    pages += 1u64
+    if tail.items.len() != 0u64 { return .None }
+    match tail.next_after {
+        .Some(_) => { return .None }
+        .None => {}
+    }
+    for i in 0..d {
+        if PbtItem.destroy(ids[i])? != 1i64 { return .None }
+    }
+    let want_returning: u64 = n + k
+    let want_query: u64 = n + pages
+    let want_exec: u64 = d
+    let want_total: u64 = want_returning + want_query + want_exec
+    if clot.ObserverCtrl.count_kind("returning") != want_returning { return .None }
+    if clot.ObserverCtrl.count_kind("query") != want_query { return .None }
+    if clot.ObserverCtrl.count_kind("exec") != want_exec { return .None }
+    if clot.ObserverCtrl.total() != want_total { return .None }
+    if clot.ObserverCtrl.count_table("pbt_items") != want_total { return .None }
+    let snap: clot.ObserverSnapshot = clot.ObserverCtrl.snapshot()
+    if snap.total != want_total { return .None }
+    .Some(ids)
+}
+
+priv fn pbt_entity_trial(mut t: std.Tape) -> bool needs { sql.Db } {
+    let n: u64 = 1u64 + t.uint_span(0u64, 11u64)
+    let k: u64 = t.uint_span(0u64, n)
+    let d: u64 = t.uint_span(0u64, n)
+    let limit: u64 = 1u64 + t.uint_span(0u64, n)
+    try {
+        let _ = spatter.delete(PbtItem.table()).allow_unbounded().exec()?
+        let ids_opt: Option<Vec<i64>> = provide { clot.Observer(clot.ObserverMode.Metrics) } {
+            pbt_entity_observed(n, k, d, limit)?
+        }
+        let ids: Vec<i64> = match ids_opt {
+            .Some(v) => v,
+            .None => { return false }
+        }
+        for i in 0..n {
+            match PbtItem.find(ids[i])? {
+                .None => { if i >= d { return false } }
+                .Some(row) => {
+                    if i < d { return false }
+                    let want: str = if i < k { "patched ${i}" } else { "row ${i}" }
+                    if row.label != want { return false }
+                }
+            }
+        }
+        let noop_ok: bool = provide { clot.Observer(clot.ObserverMode.Noop) } {
+            let _ = PbtItem.find(ids[0])?
+            clot.ObserverCtrl.total() == 0u64 && clot.ObserverCtrl.count_table("pbt_items") == 0u64
+        }
+        noop_ok
+    } catch {
+        sql.Error.Connection => false
+        sql.Error.Busy => false
+        sql.Error.Timeout => false
+        sql.Error.UniqueViolation => false
+        sql.Error.ForeignKeyViolation => false
+        sql.Error.Constraint => false
+        sql.Error.Syntax { .. } => false
+        sql.Error.NotFound => false
+        sql.Error.Decode => false
+        sql.Error.Transaction => false
+        sql.Error.MigrationMismatch { .. } => false
+        sql.Error.Usage => false
+        sql.Error.Internal => false
+    }
+}
+
 test "P-pagination: page enumerates exactly the n pk in ascending order" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(PbtItem.create_table_sql(), [])?
-        verify.property(name: "pbt_page_keyset", seed: 20261228u64, trials: 200u64) { mut t =>
+        verify.property(name: "pbt_page_keyset", seed: 20261228u64, trials: 250u64) { mut t =>
             pbt_page_trial(mut t)
         }
     }
@@ -151,8 +326,17 @@ test "P-loader: R.load(parents) matches the naive per-parent query" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(PbtOwner.create_table_sql(), [])?
         let _ = sql.exec(PbtChild.create_table_sql(), [])?
-        verify.property(name: "pbt_has_many_loader", seed: 20261229u64, trials: 200u64) { mut t =>
+        verify.property(name: "pbt_has_many_loader", seed: 20261229u64, trials: 96u64) { mut t =>
             pbt_loader_trial(mut t)
+        }
+    }
+}
+
+test "P-entity: create, find, patch, page, destroy round-trip with observer counts" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(PbtItem.create_table_sql(), [])?
+        verify.property(name: "pbt_entity_roundtrip", seed: 20261230u64, trials: 150u64) { mut t =>
+            pbt_entity_trial(mut t)
         }
     }
 }

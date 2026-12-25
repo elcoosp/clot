@@ -110,6 +110,54 @@ priv fn pbt_reverse_cats(cat: Catalog) -> Catalog {
     Catalog { tables: tables }
 }
 
+priv fn pbt_rotate_cats(cat: Catalog) -> Catalog {
+    let n: u64 = cat.tables.len()
+    if n <= 1u64 { return cat.clone() }
+    let tables: Vec<TableCat> = Vec.with_capacity(n)
+    for k in 0u64..n {
+        let i: u64 = (k + 1u64) % n
+        tables.push(cat.tables[i].clone())
+    }
+    Catalog { tables: tables }
+}
+
+priv fn pbt_marker_ok(p: clot.Plan, had_renames: bool) -> bool {
+    for i in 0u64..p.steps.len() {
+        let s: clot.Step = p.steps[i].clone()
+        let u: str = std.text.ascii_upper_str(std.text.trim(s.sql))
+        let sql_destructive: bool = u.contains("DROP ")
+            || u.contains("TRUNCATE ")
+            || u.contains("DELETE ")
+            || u.contains("RENAME ")
+        if sql_destructive && !s.destructive { return false }
+        if s.destructive {
+            if !had_renames { return false }
+            if !(u.starts_with("ALTER TABLE ") && u.contains(" RENAME COLUMN ")) { return false }
+        }
+    }
+    true
+}
+
+priv fn pbt_same_steps(a: clot.Plan, b: clot.Plan) -> bool {
+    if a.steps.len() != b.steps.len() { return false }
+    if a.problems.len() != b.problems.len() { return false }
+    if a.notes.len() != b.notes.len() { return false }
+    for i in 0u64..a.steps.len() {
+        if a.steps[i].sql != b.steps[i].sql { return false }
+        if a.steps[i].destructive != b.steps[i].destructive { return false }
+        if a.steps[i].table != b.steps[i].table { return false }
+    }
+    for i in 0u64..a.problems.len() {
+        if a.problems[i].table != b.problems[i].table { return false }
+        if a.problems[i].column != b.problems[i].column { return false }
+        if a.problems[i].kind != b.problems[i].kind { return false }
+    }
+    for i in 0u64..a.notes.len() {
+        if a.notes[i] != b.notes[i] { return false }
+    }
+    true
+}
+
 priv fn pbt_has_create(plan: clot.Plan, name: str) -> bool {
     for i in 0u64..plan.steps.len() {
         if is_create_step(plan.steps[i]) && !plan.steps[i].destructive && plan.steps[i].table == name { return true }
@@ -118,7 +166,7 @@ priv fn pbt_has_create(plan: clot.Plan, name: str) -> bool {
 }
 
 test "P-diff: diff([], c, c, []) is empty for every catalog" {
-    verify.property(name: "pbt_diff_reflexive", seed: 20261224u64, trials: 200u64) { mut t =>
+    verify.property(name: "pbt_diff_reflexive", seed: 20261224u64, trials: 250u64) { mut t =>
         let cat: Catalog = pbt_catalog(mut t)
         let p: clot.Plan = diff([], cat, cat, [])
         p.steps.len() == 0u64 && p.problems.len() == 0u64
@@ -126,7 +174,7 @@ test "P-diff: diff([], c, c, []) is empty for every catalog" {
 }
 
 test "P-safety: a Problem forbids any destructive Step" {
-    verify.property(name: "pbt_plan_safety", seed: 20261225u64, trials: 200u64) { mut t =>
+    verify.property(name: "pbt_plan_safety", seed: 20261225u64, trials: 250u64) { mut t =>
         let model: Catalog = pbt_catalog(mut t)
         let target: Catalog = pbt_catalog(mut t)
         let ddl: Vec<clot.Table> = pbt_tables_ddl(model)
@@ -136,8 +184,20 @@ test "P-safety: a Problem forbids any destructive Step" {
     }
 }
 
+test "P-marker: destructive SQL only carries the explicit rename marker" {
+    verify.property(name: "pbt_no_destructive_marker", seed: 20261231u64, trials: 250u64) { mut t =>
+        let model: Catalog = pbt_catalog(mut t)
+        let target: Catalog = pbt_catalog(mut t)
+        let ddl: Vec<clot.Table> = pbt_tables_ddl(model)
+        let renames: Vec<Rename> = pbt_renames(mut t)
+        let had_renames: bool = renames.len() > 0u64
+        let p: clot.Plan = diff(ddl, model, target, renames)
+        pbt_marker_ok(p, had_renames)
+    }
+}
+
 test "P-create: a table absent from the target is created by a non-destructive Step" {
-    verify.property(name: "pbt_missing_table_create", seed: 20261226u64, trials: 200u64) { mut t =>
+    verify.property(name: "pbt_missing_table_create", seed: 20261226u64, trials: 250u64) { mut t =>
         let nt: u64 = 1u64 + t.uint_span(0u64, 3u64)
         let tables: Vec<TableCat> = Vec.with_capacity(nt)
         for i in 0..nt {
@@ -146,16 +206,23 @@ test "P-create: a table absent from the target is created by a non-destructive S
         let model: Catalog = Catalog { tables: tables }
         let ddl: Vec<clot.Table> = pbt_tables_ddl(model)
         let p: clot.Plan = diff(ddl, model, Catalog { tables: [] }, [])
+        let again: clot.Plan = diff(ddl, model, Catalog { tables: [] }, [])
         if p.problems.len() != 0u64 { return false }
+        if !pbt_same_steps(p, again) { return false }
+        if !p2_no_duplicate_create(p) { return false }
         for i in 0u64..model.tables.len() {
             if !pbt_has_create(p, model.tables[i].name) { return false }
+        }
+        for i in 0u64..p.steps.len() {
+            if p.steps[i].destructive { return false }
+            if !is_create_step(p.steps[i]) { return false }
         }
         true
     }
 }
 
 test "P-catalog: canonical and hash stable, insertion order irrelevant" {
-    verify.property(name: "pbt_catalog_canonical", seed: 20261227u64, trials: 200u64) { mut t =>
+    verify.property(name: "pbt_catalog_canonical", seed: 20261227u64, trials: 250u64) { mut t =>
         let cat: Catalog = pbt_catalog(mut t)
         let a: str = canonical(cat)
         let b: str = canonical(cat)
@@ -165,6 +232,153 @@ test "P-catalog: canonical and hash stable, insertion order irrelevant" {
         if h.len() != 64u64 { return false }
         let rev: Catalog = pbt_reverse_cats(cat)
         if canonical(rev) != a { return false }
-        hash(rev) == h
+        if hash(rev) != h { return false }
+        let rot: Catalog = pbt_rotate_cats(cat)
+        if canonical(rot) != a { return false }
+        hash(rot) == h
+    }
+}
+
+@derive(Copy)
+priv struct PbtLcg {
+    pub state: u64,
+}
+
+priv fn pbt_lcg_next(s: u64) -> u64 {
+    std.u64.wrapping_add(std.u64.wrapping_mul(s, 6364136223846793005u64), 1442695040888963407u64)
+}
+
+priv fn pbt_lcg_pick(s: u64, n: u64) -> u64 {
+    pbt_lcg_next(s) % n
+}
+
+priv struct PbtConvCase {
+    pub tables: Vec<clot.Table>,
+    pub target_sqls: Vec<str>,
+}
+
+priv fn pbt_conv_pick(s: u64, n: u64) -> u64 {
+    pbt_lcg_pick(s, n)
+}
+
+/// LCG-built model schema and a partial target DDL (table prefixes / missing tables)
+/// whose diff is guaranteed non-destructive.
+priv fn pbt_conv_generate(seed: u64) -> PbtConvCase {
+    let state: u64 = seed
+    let nt: u64 = 1u64 + pbt_conv_pick(state, 3u64)
+    state = pbt_lcg_next(state)
+    let tables: Vec<clot.Table> = Vec.with_capacity(nt)
+    let target_sqls: Vec<str> = Vec.with_capacity(nt)
+    for ti in 0..nt {
+        let tname: str = "t${ti}"
+        let ncols: u64 = pbt_conv_pick(state, 3u64)
+        state = pbt_lcg_next(state)
+        let parts: Vec<str> = Vec.with_capacity(ncols + 1u64)
+        let addable: Vec<bool> = Vec.with_capacity(ncols + 1u64)
+        parts.push("id INTEGER PRIMARY KEY")
+        addable.push(false)
+        for ci in 0..ncols {
+            let cname: str = "c${ci}"
+            let ty_kind: u64 = pbt_conv_pick(state, 3u64)
+            state = pbt_lcg_next(state)
+            let ty: str = if ty_kind == 0u64 {
+                "INTEGER"
+            } else if ty_kind == 1u64 {
+                "TEXT"
+            } else {
+                "REAL"
+            }
+            let mode: u64 = pbt_conv_pick(state, 5u64)
+            state = pbt_lcg_next(state)
+            if mode == 0u64 {
+                parts.push("${cname} ${ty} NOT NULL")
+                addable.push(false)
+            } else if mode == 1u64 {
+                let d: str = if ty == "TEXT" { "'x'" } else { "0" }
+                parts.push("${cname} ${ty} NOT NULL DEFAULT ${d}")
+                addable.push(true)
+            } else if mode == 2u64 {
+                let d: str = if ty == "TEXT" { "'x'" } else { "0" }
+                parts.push("${cname} ${ty} DEFAULT ${d}")
+                addable.push(true)
+            } else if mode == 3u64 {
+                parts.push("${cname} ${ty}")
+                addable.push(true)
+            } else {
+                parts.push("${cname} ${ty} UNIQUE")
+                addable.push(false)
+            }
+        }
+        let full: str = "CREATE TABLE ${tname}(${std.text.join(parts, ", ")})"
+        tables.push(clot.Table { name: tname.clone(), create_sql: full })
+        let present: bool = if ti == 0u64 { true } else { pbt_conv_pick(state, 2u64) == 0u64 }
+        state = pbt_lcg_next(state)
+        if present {
+            let last_non: u64 = 0u64
+            for i in 0..addable.len() {
+                if !addable[i] { last_non = i }
+            }
+            let tail: u64 = addable.len() - last_non
+            let cutoff: u64 = last_non + 1u64 + pbt_conv_pick(state, tail)
+            state = pbt_lcg_next(state)
+            let kept: Vec<str> = Vec.with_capacity(cutoff)
+            for i in 0..cutoff { kept.push(parts[i].clone()) }
+            target_sqls.push("CREATE TABLE ${tname}(${std.text.join(kept, ", ")})")
+        }
+    }
+    PbtConvCase { tables: tables, target_sqls: target_sqls }
+}
+
+priv fn pbt_conv_run(c: PbtConvCase) -> bool needs { sql.Db } fails { sql.Error } {
+    for ti in 0u64..3u64 {
+        let _ = sql.exec("DROP TABLE IF EXISTS \"t${ti}\"", [])?
+    }
+    let model_cat: Catalog = model_catalog_direct(c.tables.clone())
+    for i in 0..c.target_sqls.len() {
+        let _ = sql.exec(c.target_sqls[i], [])?
+    }
+    let target_cat: Catalog = live_catalog()?
+    let p: clot.Plan = diff(c.tables.clone(), model_cat, target_cat, [])
+    if p.problems.len() != 0u64 { return false }
+    if !p1_no_destructive_with_problems(p) { return false }
+    if !p2_no_duplicate_create(p) { return false }
+    if !pbt_marker_ok(p, false) { return false }
+    for i in 0..p.steps.len() {
+        let _ = sql.exec(p.steps[i].sql, [])?
+    }
+    let applied: Catalog = live_catalog()?
+    if canonical(applied) != canonical(model_cat) { return false }
+    if hash(applied) != hash(model_cat) { return false }
+    let p2: clot.Plan = diff(c.tables, model_cat, applied, [])
+    p4_empty(p2)
+}
+
+priv fn pbt_convergence_trial(mut t: std.Tape) -> bool needs { sql.Db } {
+    let seed: u64 = 1u64 + t.uint_span(0u64, 4294967294u64)
+    let c: PbtConvCase = pbt_conv_generate(seed)
+    try {
+        pbt_conv_run(c)?
+    } catch {
+        sql.Error.Connection => false
+        sql.Error.Busy => false
+        sql.Error.Timeout => false
+        sql.Error.UniqueViolation => false
+        sql.Error.ForeignKeyViolation => false
+        sql.Error.Constraint => false
+        sql.Error.Syntax { .. } => false
+        sql.Error.NotFound => false
+        sql.Error.Decode => false
+        sql.Error.Transaction => false
+        sql.Error.MigrationMismatch { .. } => false
+        sql.Error.Usage => false
+        sql.Error.Internal => false
+    }
+}
+
+test "P-convergence: diff -> apply -> canonical == model, second diff empty" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        verify.property(name: "pbt_convergence", seed: 20261232u64, trials: 80u64) { mut t =>
+            pbt_convergence_trial(mut t)
+        }
     }
 }
