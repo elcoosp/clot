@@ -2,7 +2,8 @@
 
 Scope: `pkg/clot` (ORM runtime, `clot.migrate`), `pkg/clot.cli` (CLI library),
 `clot.migrate.scaffold_sqlite` scaffold. Adversarial tests live in
-`pkg/clot/security_tests.blood` and `pkg/clot.cli/security_tests.blood`.
+`pkg/clot/security_tests.blood`, `pkg/clot/security_hardening_tests.blood` (WP-17.4) and
+`pkg/clot.cli/security_tests.blood`.
 
 ## Threat model
 
@@ -46,6 +47,24 @@ Outside the threat model (assumed to be developer code, executed as-is):
   `users.a"b:c`, `users.a:b;DROP`, `users.old_name:name;DROP TABLE …` → exit 2, nothing written.
   (`pkg/clot.cli/security_tests.blood`)
 
+### `@clot.Relations` attribute identifiers (WP-17.4)
+
+- `fk` is checked at derive time against a field of the target (`has_many` / `has_one`) or of the
+  parent (`belongs_to`); the value is a Blood field name, not free text.
+- `order`, `via`, `from`, `to` are refused at derive time unless they match
+  `[A-Za-z_][A-Za-z0-9_]*` (at most 128 bytes, the `spatter.is_valid_ident` shape). A hostile value
+  (`order: "views; DROP TABLE x"`) is a `rejected derive_attr` diagnostic; refusal harness cases
+  `refusals/relations_order_ident` and `refusals/relations_via_ident`.
+- The runtime loaders (`rel_children`, `rel_many_to_many`, the window query) also pass every
+  identifier through `spatter` (`SqlWriter.ident`, `Table` / `Column`): a non-identifier passed
+  directly to `clot.internal.*` fails with `sql.Error.Usage` before any SQL is sent, and valid
+  identifiers are quoted. Parent ids and `limit` are bound parameters, never SQL text.
+- Window SQL: the `ROW_NUMBER()` alias is chosen so it never collides with a real column named
+  `__clot_rn` (a `_` suffix is appended), so the per-parent `limit` cannot be bypassed by a table
+  column of that name.
+- Tests: `pkg/clot/security_hardening_tests.blood` (hostile `order` / `fk` / `via` / `from` / `to`,
+  quoted window SQL with bound limit, alias collision).
+
 ### `introspect` scaffold
 
 - Table and column names are filtered: `attr_escape` (backslash, quote, newline)
@@ -70,6 +89,16 @@ Outside the threat model (assumed to be developer code, executed as-is):
   malformed name is cleanly rejected (exit 1 on the CLI side, `clot.Error.Usage` on the API side). `generate` rejects
   `../x`, `../../etc/passwd`, spaces, `;`, hyphens (exit 2, no write).
 
+### Observability layers (WP-17.4)
+
+- `clot.Observer` (`Metrics`) retains only counters keyed by operation kind and the table name
+  detected in the SQL; it never stores SQL text or parameter values.
+- `clot.LogQueries` emits only `kind`, `table` (when detected) and `param_count` for `run`,
+  `run_batch` (one event per operation), `exec_script`, transactions and savepoints. Tests cover
+  string literals, SQL comments and `exec_script` bodies: the full SQL and values never appear.
+- Limitation: table extraction is lexical; a quoted identifier with an embedded `""` is truncated
+  at the first quote, and the extracted table name is logged — do not put a secret in an identifier.
+
 ### Secrets and logs
 
 - `clot.LogQueries` only emits `kind`, `table` (if detectable in the SQL), and `param_count`; it
@@ -77,6 +106,17 @@ Outside the threat model (assumed to be developer code, executed as-is):
 - Test: inserting a secret `SECRET-WP94-9f3a7c` via `create`, `find`, and parameterized `sql.exec`
   under `clot.LogQueries` → no `clot.query` entry contains the secret.
 - Limitation: the table name extracted from the SQL is logged; do not put a secret in an identifier.
+
+### CLI: output and error messages (WP-17.4)
+
+- `--json` / `--dry-run` output escapes `"`, `\` and every C0 control byte (`\n`, `\r`, `\t`,
+  others as `\u00HH`) in SQL, table / column names, problem messages and migration names; the only
+  raw newline is the final one.
+- CLI error messages escape C0 controls and DEL from argv and echoed paths as `\xHH`: an argument
+  cannot emit terminal escape sequences or forge extra output lines. SQL failures print a generic
+  message (`SQL failure on <db>`) and never repeat SQL text or bound values.
+- Tests: `pkg/clot.cli/security_tests.blood` (control characters in argv and `--db`, JSON escaping,
+  SQL failure without secret echo).
 
 ### CLI: exit codes and paths
 

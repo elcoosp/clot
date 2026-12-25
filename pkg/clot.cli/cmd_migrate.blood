@@ -6,7 +6,7 @@ priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bo
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: unable to read migrations in ${dir}")
+            errln("clot: unable to read migrations in ${safe_text(dir)}")
             return 1u8
         },
     }
@@ -36,7 +36,7 @@ priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bo
         Option.Some(n)
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot migrate: SQL failure on ${db_path}")
+            std.sys.Stdio.eprintln("clot migrate: SQL failure on ${safe_text(db_path)}")
             Option.None
         }
     }

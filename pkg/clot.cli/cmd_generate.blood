@@ -7,7 +7,7 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: unable to read migrations in ${dir}")
+            errln("clot: unable to read migrations in ${safe_text(dir)}")
             return 1u8
         },
     }
@@ -36,12 +36,12 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         std.sys.Fs.exists(path)?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot generate: unreadable target file state: ${path}")
+            std.sys.Stdio.eprintln("clot generate: unreadable target file state: ${safe_text(path)}")
             true
         }
     }
     if exists {
-        errln("clot generate: file already exists (never overwritten): ${path}")
+        errln("clot generate: file already exists (never overwritten): ${safe_text(path)}")
         return 1u8
     }
     let content: str = migration_sql(plan.steps)
@@ -50,7 +50,7 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         std.sys.Fs.write(path, std.bytes.of_str(content))?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot generate: write failed: ${path}")
+            std.sys.Stdio.eprintln("clot generate: write failed: ${safe_text(path)}")
             return 1u8
         }
     }
@@ -66,7 +66,7 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         std.sys.Fs.write(gen_path, std.bytes.of_str(gen_src))?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot generate: write failed: ${gen_path}")
+            std.sys.Stdio.eprintln("clot generate: write failed: ${safe_text(gen_path)}")
             return 1u8
         }
     }

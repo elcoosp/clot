@@ -176,3 +176,88 @@ test "security: CLI --rename valid on hostile names does not exist (restricted i
     assert parse_rename_spec("users.old_name:NewName") is .None
     assert parse_rename_spec("users.old_name:new-name") is .None
 }
+
+priv fn sec_invalid_message(cmd: Command) -> str {
+    match cmd {
+        Command.Invalid { message } => message.clone(),
+        _ => "",
+    }
+}
+
+test "security: CLI error messages escape control characters from argv" {
+    let a: Vec<str> = ["bogus\nclot: ok"]
+    let ma: str = sec_invalid_message(parse_args(a))
+    assert ma.contains("bogus\\x0aclot: ok")
+    assert !ma.contains("bogus\nclot")
+    let b: Vec<str> = ["plan", "--bad\noption"]
+    assert sec_invalid_message(parse_args(b)).contains("--bad\\x0aoption")
+    let c: Vec<str> = ["generate", "bad\nname"]
+    assert sec_invalid_message(parse_args(c)).contains("bad\\x0aname")
+    let d: Vec<str> = ["plan", "--rename", "users.a\nb:c"]
+    assert sec_invalid_message(parse_args(d)).contains("users.a\\x0ab:c")
+}
+
+test "security: CLI run does not emit raw control characters from argv" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        sec_seed_old_name_migration()?
+        let args: Vec<str> = ["bogus\nclot: ok"]
+        assert sec_run_args([sec_users_table()], args) == 2u8
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("unknown command: bogus\\x0aclot: ok")
+        assert !err.contains("bogus\nclot")
+    }
+}
+
+test "security: CLI --json escapes hostile identifiers and control bytes" {
+    let steps: Vec<clot.Step> = [
+        clot.Step {
+            sql: "ALTER TABLE \"t\" ADD COLUMN \"a\nb\" TEXT",
+            destructive: false,
+            table: "t\"\\x",
+        },
+    ]
+    let problems: Vec<clot.Problem> = [
+        clot.Problem {
+            table: "t\r",
+            column: "c\t",
+            kind: clot.ProblemKind.TypeChanged,
+            message: "line1\nline2 \"q\" \\",
+        },
+    ]
+    let got: str = json_report(false, steps, problems)
+    assert got.contains("ALTER TABLE \\\"t\\\" ADD COLUMN \\\"a\\nb\\\" TEXT")
+    assert got.contains("\"table\":\"t\\\"\\\\x\"")
+    assert got.contains("\"table\":\"t\\r\",\"column\":\"c\\t\"")
+    assert got.contains("\"message\":\"line1\\nline2 \\\"q\\\" \\\\\"")
+    let nl: u64 = 0u64
+    for i in 0u64..got.len() {
+        if std.text.byte(got, i) == 10u8 { nl += 1u64 }
+    }
+    assert nl == 1u64
+}
+
+test "security: CLI path errors escape control characters from --db" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.write("/bad\n.db", std.bytes.of_str("not a sqlite database"))?
+        let args: Vec<str> = ["check", "--db", "/bad\n.db", "--dir", "/migrations"]
+        assert sec_run_args([sec_users_table()], args) == 1u8
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("/bad\\x0a.db")
+        assert !err.contains("/bad\n.db")
+    }
+}
+
+test "security: CLI SQL failure message never echoes SQL or values" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("INSERT INTO users(nope) VALUES ('CLI-SECRET-1');\n"))?
+        let args: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations"]
+        assert sec_run_args([sec_users_table()], args) == 1u8
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert err.contains("SQL failure")
+        assert !err.contains("CLI-SECRET")
+        assert !out.contains("CLI-SECRET")
+    }
+}

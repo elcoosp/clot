@@ -1,0 +1,29 @@
+/// expect: `order` must be a SQL identifier
+namespace relations_order_ident
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "rel_users", strict: true)
+@clot.Entity()
+pub struct RelUser {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity)
+@spatter.sqlite.Table(name: "rel_posts", strict: true)
+@clot.Entity()
+pub struct RelPost {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub title: str,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "RelUser")
+pub struct RelUserRels {
+    @clot.Relations(kind: "has_many", fk: "author_id", order: "views; DROP TABLE rel_posts; --")
+    pub posts: Vec<RelPost>,
+    pub _parent: Option<RelUser> = .None,
+}

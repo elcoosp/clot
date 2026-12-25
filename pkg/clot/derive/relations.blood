@@ -149,6 +149,22 @@ priv struct RelSpec {
     priv parent_opt: bool,
 }
 
+/// SQL identifier accepted by spatter: `[A-Za-z_][A-Za-z0-9_]*`, at most 128 bytes.
+priv fn rel_ident_valid(s: str) -> bool {
+    let n: u64 = s.len()
+    if n == 0u64 || n > 128u64 { return false }
+    let first: u8 = std.text.byte(s, 0u64)
+    let ok_first: bool = (first >= 65u8 && first <= 90u8) || (first >= 97u8 && first <= 122u8) || first == 95u8
+    if !ok_first { return false }
+    for i in 1u64..n {
+        let c: u8 = std.text.byte(s, i)
+        let ok: bool = (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8)
+            || (c >= 48u8 && c <= 57u8) || c == 95u8
+        if !ok { return false }
+    }
+    true
+}
+
 priv fn rel_target_pk_field(s: std.meta.Schema, target_def: std.meta.Def) -> Option<str> {
     match rel_struct_fields(s, target_def) {
         .Some(fields) => match rel_find_field(fields, "id") {
@@ -207,6 +223,9 @@ priv fn rel_parse_specs(s: std.meta.Schema, fields: Vec<std.meta.Field>, parent_
         if limit < 0i64 {
             fail rel_refuse(f.name, "`limit` must be >= 0")
         }
+        if !order.is_empty() && !rel_ident_valid(order) {
+            fail rel_refuse(f.name, "`order` must be a SQL identifier")
+        }
         let child_opt: bool = false
         let parent_opt: bool = false
         if kind == "has_many" || kind == "has_one" {
@@ -241,6 +260,11 @@ priv fn rel_parse_specs(s: std.meta.Schema, fields: Vec<std.meta.Field>, parent_
         }
         if kind == "many_to_many" && (via.is_empty() || from.is_empty() || to.is_empty()) {
             fail rel_refuse(f.name, "`many_to_many` requires `via`, `from` and `to`")
+        }
+        if kind == "many_to_many" {
+            if !rel_ident_valid(via) { fail rel_refuse(f.name, "`via` must be a SQL identifier") }
+            if !rel_ident_valid(from) { fail rel_refuse(f.name, "`from` must be a SQL identifier") }
+            if !rel_ident_valid(to) { fail rel_refuse(f.name, "`to` must be a SQL identifier") }
         }
         specs.push(RelSpec {
             name: f.name.clone(),

@@ -85,3 +85,10 @@ test "json_migrations and snapshot_json" {
     assert a.contains("\"name\": \"aaa\"")
     assert a.contains("\"name\": \"zzz\"")
 }
+
+test "safe_text escapes C0 controls and DEL visibly" {
+    assert safe_text("a\nb") == "a\\x0ab"
+    assert safe_text("a\tb\r") == "a\\x09b\\x0d"
+    assert safe_text("plain") == "plain"
+    assert safe_text("→") == "→"
+}
