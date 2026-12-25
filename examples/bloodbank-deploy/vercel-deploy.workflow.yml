@@ -1,0 +1,36 @@
+# Optional, manual-only workflow for a Vercel deploy of the Blood Bank demo.
+# It is NOT enabled: copy it to .github/workflows/vercel-deploy.yml and add the
+# VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID repository secrets first.
+# The Vercel project must be linked with `vercel link` and have the files from
+# examples/bloodbank-deploy/vercel.json + api/bloodbank.mjs staged at the repo root (see README.md).
+name: vercel-deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stage Vercel project files
+        run: |
+          cp examples/bloodbank-deploy/vercel.json vercel.json
+          mkdir -p api
+          cp examples/bloodbank-deploy/api/bloodbank.mjs api/bloodbank.mjs
+      - name: Deploy (preview)
+        run: |
+          npx vercel@latest deploy --yes --token "$VERCEL_TOKEN" \
+            --build-env BLOODBANK_ENTRY=bloodbank_hyper.main
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
