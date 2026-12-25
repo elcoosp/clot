@@ -1,15 +1,16 @@
-/// The whole app in memory: real SQL, a clock the test controls, and no socket.
+/// Health, donors and patients in memory: real SQL, a test clock, no socket.
 namespace bloodbank_bloody
 
 fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
 
 test "health answers ok over JSON" {
     provide {
-        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        sql.sqlite.Memory,
         std.sys.Clock.Test,
         std.sys.Random.Live,
         std.sys.Stdio.Capture,
     } {
+        ensure_schema()?
         provide { BloodBank } {
             provide { bloody.App("Blood Bank", "0.1.0") } {
                 let reply = http.call(.Get, "/health", "", "")
@@ -20,27 +21,109 @@ test "health answers ok over JSON" {
     }
 }
 
-test "a donor is created, listed and a duplicate email answers 409" {
+test "donors: create, list, duplicate email 409, bad input and unknown group 422" {
     provide {
-        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        sql.sqlite.Memory,
         std.sys.Clock.Test,
         std.sys.Random.Live,
         std.sys.Stdio.Capture,
     } {
+        ensure_schema()?
         provide { BloodBank } {
             provide { bloody.App("Blood Bank", "0.1.0") } {
                 let body = "{\"name\":\"Ada Lovelace\",\"email\":\"ada@example.com\",\"blood_group\":\"O-\"}"
                 let made = http.call(.Post, "/donors", "Content-Type: application/json\r\n", body)
                 assert made.status == 201
+                assert text(made).contains("\"email\":\"ada@example.com\"")
+                assert text(made).contains("\"id\":1")
+                assert text(made).contains("\"deleted_at\":null")
                 let listed = http.call(.Get, "/donors", "", "")
                 assert listed.status == 200
+                assert text(listed).starts_with("[")
                 assert text(listed).contains("\"email\":\"ada@example.com\"")
+                let filtered = http.call(.Get, "/donors?blood_group=A%2B", "", "")
+                assert filtered.status == 200
+                assert text(filtered) == "[]"
+                let bad_filter = http.call(.Get, "/donors?blood_group=C%2B", "", "")
+                assert bad_filter.status == 422
+                assert text(bad_filter).contains("\"code\":\"invalid_blood_group\"")
                 let dup = http.call(.Post, "/donors", "Content-Type: application/json\r\n", body)
                 assert dup.status == 409
                 assert text(dup).contains("\"code\":\"email_taken\"")
                 let bad = http.call(.Post, "/donors", "Content-Type: application/json\r\n", "{\"email\":\"a@b\"}")
                 assert bad.status == 422
                 assert text(bad).contains("\"code\":\"bad_input\"")
+                let unknown = http.call(
+                    .Post,
+                    "/donors",
+                    "Content-Type: application/json\r\n",
+                    "{\"name\":\"Bob\",\"email\":\"bob@example.com\",\"blood_group\":\"C+\"}",
+                )
+                assert unknown.status == 422
+                assert text(unknown).contains("\"code\":\"invalid_blood_group\"")
+            }
+        }
+    }
+}
+
+test "patients: create, list, bad input and unknown group 422" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                let made = http.call(
+                    .Post,
+                    "/patients",
+                    "Content-Type: application/json\r\n",
+                    "{\"name\":\"Linus Pauling\",\"blood_group\":\"AB+\",\"hospital\":\"City Hospital\"}",
+                )
+                assert made.status == 201
+                assert text(made).contains("\"name\":\"Linus Pauling\"")
+                assert text(made).contains("\"hospital\":\"City Hospital\"")
+                let listed = http.call(.Get, "/patients", "", "")
+                assert listed.status == 200
+                assert text(listed).starts_with("[")
+                assert text(listed).contains("\"blood_group\":\"AB+\"")
+                let unknown = http.call(
+                    .Post,
+                    "/patients",
+                    "Content-Type: application/json\r\n",
+                    "{\"name\":\"Bad\",\"blood_group\":\"Z-\"}",
+                )
+                assert unknown.status == 422
+                assert text(unknown).contains("\"code\":\"invalid_blood_group\"")
+                let bad = http.call(.Post, "/patients", "Content-Type: application/json\r\n", "{}")
+                assert bad.status == 422
+                assert text(bad).contains("\"code\":\"bad_input\"")
+            }
+        }
+    }
+}
+
+test "cors preflight allows a configured web origin on routes" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                provide { bloody.Cors("http://127.0.0.1:5173,http://localhost:5173") } {
+                    let headers = "Origin: http://127.0.0.1:5173\r\nAccess-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n"
+                    let reply = http.call(.Options, "/donors", headers, "")
+                    assert reply.status == 204
+                    let allowed: bool = reply.header("access-control-allow-origin") is .Some {
+                        value: origin
+                    } && origin == "http://127.0.0.1:5173"
+                    assert allowed
+                }
             }
         }
     }

@@ -1,0 +1,112 @@
+/// Blood unit, stock and expiry routes backed by the shared `bloodbank` package.
+namespace bloodbank_bloody
+
+fn now_ms() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1000000i64
+}
+
+/// List blood units, optionally filtered by stored status and blood group
+@derive(bloody.Route)
+pub fn get_units(
+    _access: bloody.Public,
+    q: UnitQuery,
+) -> Vec<UnitJson> needs { sql.Db } fails { ApiError, sql.Error } {
+    let status: Option<str> = match q.status {
+        .Some(s) => {
+            if !bloodbank.is_valid_status(s) {
+                fail ApiError.InvalidStatus
+            }
+            .Some(s.clone())
+        },
+        .None => .None,
+    }
+    let group: Option<str> = match q.blood_group {
+        .Some(g) => {
+            if !bloodbank.is_valid_blood_group(g) {
+                fail ApiError.InvalidBloodGroup
+            }
+            .Some(g.clone())
+        },
+        .None => .None,
+    }
+    let rows = bloodbank.list_units(status, group)?
+    let out: Vec<UnitJson> = []
+    for i in 0u64..rows.len() {
+        out.push(UnitJson.of(rows[i].clone()))
+    }
+    out
+}
+
+/// Create a blood unit
+///
+/// The donor must exist and have the same blood group; the unit starts `available`.
+@derive(bloody.Route)
+pub fn post_units(_access: bloody.Public, input: NewUnit)
+    -> UnitJson needs { sql.Db, std.sys.Clock } fails { ApiError, sql.Error } {
+    try {
+        let unit = bloodbank.create_unit(
+            input.code,
+            input.donor_id,
+            input.blood_group,
+            input.component,
+            input.volume_ml,
+            input.collected_at,
+            input.expires_at,
+        )?
+        UnitJson.of(unit)
+    } catch {
+        bloodbank.Error.InvalidBloodGroup { .. } => fail ApiError.InvalidBloodGroup,
+        bloodbank.Error.InvalidComponent { .. } => fail ApiError.InvalidComponent,
+        bloodbank.Error.InvalidVolume { .. } => fail ApiError.InvalidVolume,
+        bloodbank.Error.InvalidExpiry { .. } => fail ApiError.InvalidExpiry,
+        bloodbank.Error.DonorDeleted { .. } => fail ApiError.DonorDeleted,
+        bloodbank.Error.PatientDeleted { .. } => fail ApiError.PatientDeleted,
+        bloodbank.Error.BloodGroupMismatch { .. } => fail ApiError.BloodGroupMismatch,
+        bloodbank.Error.UnitUnavailable { .. } => fail ApiError.UnitUnavailable,
+        bloodbank.Error.UnitExpired { .. } => fail ApiError.UnitExpired,
+        bloodbank.Error.Incompatible { .. } => fail ApiError.Incompatible,
+        clot.Error.Conflict { .. } => fail ApiError.Conflict,
+        clot.Error.Usage => fail ApiError.Internal,
+        sql.Error.NotFound => fail ApiError.NoSuchDonor,
+        sql.Error.UniqueViolation => fail ApiError.CodeTaken,
+        err => fail err,
+    }
+}
+
+/// Available stock for all eight blood groups, with unit count and total volume
+@derive(bloody.Route)
+pub fn get_stock(_access: bloody.Public)
+    -> Vec<StockJson> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let counts = bloodbank.stock_by_group()?
+    let units = bloodbank.list_units(.Some("available"), .None)?
+    let now = now_ms()
+    let out: Vec<StockJson> = []
+    for i in 0u64..counts.len() {
+        let group = counts[i].blood_group.clone()
+        let volume: i64 = 0i64
+        for j in 0u64..units.len() {
+            if units[j].blood_group == group && units[j].expires_at > now {
+                volume += units[j].volume_ml
+            }
+        }
+        out.push(StockJson { blood_group: group, units: counts[i].available, volume_ml: volume })
+    }
+    out
+}
+
+/// Available units expiring within the next `days` days (default 7), soonest first
+@derive(bloody.Route)
+pub fn get_expiring(
+    _access: bloody.Public,
+    q: ExpiringQuery,
+) -> Vec<UnitJson> needs { sql.Db, std.sys.Clock } fails { ApiError, sql.Error } {
+    if q.days == 0u64 || q.days > 365u64 {
+        fail ApiError.InvalidDays
+    }
+    let rows = bloodbank.expiring_within(q.days)?
+    let out: Vec<UnitJson> = []
+    for i in 0u64..rows.len() {
+        out.push(UnitJson.of(rows[i].clone()))
+    }
+    out
+}

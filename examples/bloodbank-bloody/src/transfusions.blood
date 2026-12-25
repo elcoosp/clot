@@ -1,0 +1,47 @@
+/// Transfusion routes backed by the shared `bloodbank` package.
+namespace bloodbank_bloody
+
+/// List transfusions, newest first
+@derive(bloody.Route)
+pub fn get_transfusions(_access: bloody.Public)
+    -> Vec<TransfusionJson> needs { sql.Db } fails { sql.Error } {
+    let rows = bloodbank.Transfusion.query()
+        .order_by([
+            bloodbank.Transfusion.cols().transfused_at.desc(),
+            bloodbank.Transfusion.cols().id.desc(),
+        ])
+        .all()?
+    let out: Vec<TransfusionJson> = []
+    for i in 0u64..rows.len() {
+        out.push(TransfusionJson.of(rows[i].clone()))
+    }
+    out
+}
+
+/// Record a transfusion
+///
+/// Marks the unit `transfused`; refuses a missing unit or patient (`404`), an unavailable or
+/// expired unit (`409`) and an incompatible blood group (`422`).
+@derive(bloody.Route)
+pub fn post_transfusions(_access: bloody.Public, input: NewTransfusion)
+    -> TransfusionJson needs { sql.Db, std.sys.Clock } fails { ApiError, sql.Error } {
+    try {
+        let row = bloodbank.transfuse(input.unit_id, input.patient_id, input.notes)?
+        TransfusionJson.of(row)
+    } catch {
+        bloodbank.Error.InvalidBloodGroup { .. } => fail ApiError.InvalidBloodGroup,
+        bloodbank.Error.InvalidComponent { .. } => fail ApiError.InvalidComponent,
+        bloodbank.Error.InvalidVolume { .. } => fail ApiError.InvalidVolume,
+        bloodbank.Error.InvalidExpiry { .. } => fail ApiError.InvalidExpiry,
+        bloodbank.Error.DonorDeleted { .. } => fail ApiError.DonorDeleted,
+        bloodbank.Error.PatientDeleted { .. } => fail ApiError.PatientDeleted,
+        bloodbank.Error.BloodGroupMismatch { .. } => fail ApiError.BloodGroupMismatch,
+        bloodbank.Error.UnitUnavailable { .. } => fail ApiError.UnitUnavailable,
+        bloodbank.Error.UnitExpired { .. } => fail ApiError.UnitExpired,
+        bloodbank.Error.Incompatible { .. } => fail ApiError.Incompatible,
+        clot.Error.Conflict { .. } => fail ApiError.Conflict,
+        clot.Error.Usage => fail ApiError.Internal,
+        sql.Error.NotFound => fail ApiError.NotFound,
+        err => fail err,
+    }
+}

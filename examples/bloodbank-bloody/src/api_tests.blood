@@ -1,0 +1,256 @@
+/// Units, stock, expiry and transfusions in memory: real SQL, a test clock, no socket.
+namespace bloodbank_bloody
+
+priv fn json_headers() -> str from {} {
+    "Content-Type: application/json\r\n"
+}
+
+priv fn seed_donor(email: str, group: str) -> () needs { http.App } {
+    let _ = http.call(
+        .Post,
+        "/donors",
+        json_headers(),
+        "{\"name\":\"Donor\",\"email\":\"${email}\",\"blood_group\":\"${group}\"}",
+    )
+}
+
+priv fn seed_patient(name: str, group: str) -> () needs { http.App } {
+    let _ = http.call(
+        .Post,
+        "/patients",
+        json_headers(),
+        "{\"name\":\"${name}\",\"blood_group\":\"${group}\"}",
+    )
+}
+
+test "units, stock, expiring and transfusions: full happy path" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                let now = now_ms()
+                let day = 86_400_000i64
+                seed_donor("ada@example.com", "O-")
+                seed_patient("Linus", "AB+")
+
+                let unit_body = "{\"code\":\"BU-1\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - 2i64 * day},\"expires_at\":${now + 3i64 * day}}"
+                let made = http.call(.Post, "/units", json_headers(), unit_body)
+                assert made.status == 201
+                assert text(made).contains("\"code\":\"BU-1\"")
+                assert text(made).contains("\"status\":\"available\"")
+
+                let all_units = http.call(.Get, "/units", "", "")
+                assert all_units.status == 200
+                assert text(all_units).starts_with("[")
+                assert text(all_units).contains("\"code\":\"BU-1\"")
+                let available = http.call(.Get, "/units?status=available", "", "")
+                assert text(available).contains("\"code\":\"BU-1\"")
+                let filtered = http.call(.Get, "/units?status=available&blood_group=O-", "", "")
+                assert text(filtered).contains("\"code\":\"BU-1\"")
+                let none = http.call(.Get, "/units?status=reserved", "", "")
+                assert text(none) == "[]"
+
+                let stock = http.call(.Get, "/stock", "", "")
+                assert stock.status == 200
+                assert text(stock).contains("\"blood_group\":\"O-\",\"units\":1,\"volume_ml\":450")
+                assert text(stock).contains("\"blood_group\":\"A+\",\"units\":0,\"volume_ml\":0")
+
+                let expiring = http.call(.Get, "/expiring?days=7", "", "")
+                assert expiring.status == 200
+                assert text(expiring).contains("\"code\":\"BU-1\"")
+                let default_expiring = http.call(.Get, "/expiring", "", "")
+                assert text(default_expiring).contains("\"code\":\"BU-1\"")
+                let short_window = http.call(.Get, "/expiring?days=1", "", "")
+                assert text(short_window) == "[]"
+
+                let given = http.call(
+                    .Post,
+                    "/transfusions",
+                    json_headers(),
+                    "{\"unit_id\":1,\"patient_id\":1,\"transfused_at\":${now},\"notes\":\"night shift\"}",
+                )
+                assert given.status == 201
+                assert text(given).contains("\"unit_id\":1")
+                assert text(given).contains("\"patient_id\":1")
+                assert text(given).contains("\"notes\":\"night shift\"")
+
+                let transfused = http.call(.Get, "/units?status=transfused", "", "")
+                assert text(transfused).contains("\"code\":\"BU-1\"")
+                let after_stock = http.call(.Get, "/stock", "", "")
+                assert text(after_stock).contains("\"blood_group\":\"O-\",\"units\":0,\"volume_ml\":0")
+                let listed = http.call(.Get, "/transfusions", "", "")
+                assert listed.status == 200
+                assert text(listed).starts_with("[")
+                assert text(listed).contains("\"notes\":\"night shift\"")
+            }
+        }
+    }
+}
+
+test "units: duplicate code, unknown donor, mismatch, invalid fields and filters" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                let now = now_ms()
+                let day = 86_400_000i64
+                seed_donor("ada@example.com", "O-")
+                let good = "{\"code\":\"BU-1\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + 3i64 * day}}"
+                let made = http.call(.Post, "/units", json_headers(), good)
+                assert made.status == 201
+
+                let dup = http.call(.Post, "/units", json_headers(), good)
+                assert dup.status == 409
+                assert text(dup).contains("\"code\":\"code_taken\"")
+
+                let unknown_donor = http.call(
+                    .Post,
+                    "/units",
+                    json_headers(),
+                    "{\"code\":\"BU-9\",\"donor_id\":999,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + 3i64 * day}}",
+                )
+                assert unknown_donor.status == 422
+                assert text(unknown_donor).contains("\"code\":\"no_such_donor\"")
+
+                let mismatch = http.call(
+                    .Post,
+                    "/units",
+                    json_headers(),
+                    "{\"code\":\"BU-2\",\"donor_id\":1,\"blood_group\":\"A+\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + 3i64 * day}}",
+                )
+                assert mismatch.status == 422
+                assert text(mismatch).contains("\"code\":\"blood_group_mismatch\"")
+
+                let bad_component = http.call(
+                    .Post,
+                    "/units",
+                    json_headers(),
+                    "{\"code\":\"BU-3\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"bone\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + 3i64 * day}}",
+                )
+                assert bad_component.status == 422
+                assert text(bad_component).contains("\"code\":\"invalid_component\"")
+
+                let bad_volume = http.call(
+                    .Post,
+                    "/units",
+                    json_headers(),
+                    "{\"code\":\"BU-4\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":0,\"collected_at\":${now - day},\"expires_at\":${now + 3i64 * day}}",
+                )
+                assert bad_volume.status == 422
+                assert text(bad_volume).contains("\"code\":\"invalid_volume\"")
+
+                let bad_expiry = http.call(
+                    .Post,
+                    "/units",
+                    json_headers(),
+                    "{\"code\":\"BU-5\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now},\"expires_at\":${now - day}}",
+                )
+                assert bad_expiry.status == 422
+                assert text(bad_expiry).contains("\"code\":\"invalid_expiry\"")
+
+                let bad_status = http.call(.Get, "/units?status=lost", "", "")
+                assert bad_status.status == 422
+                assert text(bad_status).contains("\"code\":\"invalid_status\"")
+                let bad_group = http.call(.Get, "/units?blood_group=C%2B", "", "")
+                assert bad_group.status == 422
+                let bad_days = http.call(.Get, "/expiring?days=0", "", "")
+                assert bad_days.status == 422
+                assert text(bad_days).contains("\"code\":\"invalid_days\"")
+                let bad_number = http.call(.Get, "/expiring?days=abc", "", "")
+                assert bad_number.status == 422
+                assert text(bad_number).contains("\"code\":\"bad_input\"")
+            }
+        }
+    }
+}
+
+test "transfusions: missing, incompatible, unavailable and expired refusals" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                let now = now_ms()
+                let day = 86_400_000i64
+                seed_donor("ada@example.com", "A+")
+                seed_patient("Rosalind", "O-")
+                seed_patient("Linus", "A+")
+
+                let unit_a = "{\"code\":\"BU-A\",\"donor_id\":1,\"blood_group\":\"A+\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + 3i64 * day}}"
+                let unit = http.call(.Post, "/units", json_headers(), unit_a)
+                assert unit.status == 201
+
+                let missing_unit = http.call(
+                    .Post,
+                    "/transfusions",
+                    json_headers(),
+                    "{\"unit_id\":999,\"patient_id\":1}",
+                )
+                assert missing_unit.status == 404
+                assert text(missing_unit).contains("\"code\":\"not_found\"")
+
+                let missing_patient = http.call(
+                    .Post,
+                    "/transfusions",
+                    json_headers(),
+                    "{\"unit_id\":1,\"patient_id\":999}",
+                )
+                assert missing_patient.status == 404
+                assert text(missing_patient).contains("\"code\":\"not_found\"")
+
+                let incompatible = http.call(
+                    .Post,
+                    "/transfusions",
+                    json_headers(),
+                    "{\"unit_id\":1,\"patient_id\":1}",
+                )
+                assert incompatible.status == 422
+                assert text(incompatible).contains("\"code\":\"incompatible\"")
+                let still_available = http.call(.Get, "/units?status=available", "", "")
+                assert text(still_available).contains("\"code\":\"BU-A\"")
+
+                let given = http.call(
+                    .Post,
+                    "/transfusions",
+                    json_headers(),
+                    "{\"unit_id\":1,\"patient_id\":2,\"notes\":\"ok\"}",
+                )
+                assert given.status == 201
+                let again = http.call(
+                    .Post,
+                    "/transfusions",
+                    json_headers(),
+                    "{\"unit_id\":1,\"patient_id\":2}",
+                )
+                assert again.status == 409
+                assert text(again).contains("\"code\":\"unit_unavailable\"")
+
+                let expired_body = "{\"code\":\"BU-X\",\"donor_id\":1,\"blood_group\":\"A+\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - 10i64 * day},\"expires_at\":${now - day}}"
+                let expired = http.call(.Post, "/units", json_headers(), expired_body)
+                assert expired.status == 201
+                let refused = http.call(
+                    .Post,
+                    "/transfusions",
+                    json_headers(),
+                    "{\"unit_id\":2,\"patient_id\":2}",
+                )
+                assert refused.status == 409
+                assert text(refused).contains("\"code\":\"unit_expired\"")
+            }
+        }
+    }
+}

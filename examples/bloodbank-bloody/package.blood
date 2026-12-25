@@ -1,4 +1,4 @@
-/// Blood Bank demo API on bloodyapi (v0.5.0): spike proving it builds on Blood 0.0.23.
+/// Blood Bank API on bloodyapi (v0.5.0), backed by the shared `bloodbank` data layer.
 Package {
     name: "bloodbank_bloody"
     src: "src"
@@ -11,6 +11,7 @@ Package {
             source: .Git { url: "https://github.com/onurceri/bloodyapi", tag: "v0.5.0", path: "bloody" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
+        Dep { name: "bloodbank", caps: [.Clock] }
         Dep {
             name: "http"
             source: .Blood

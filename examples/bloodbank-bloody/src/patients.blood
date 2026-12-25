@@ -1,0 +1,36 @@
+/// Patient routes backed by the shared `bloodbank` package.
+namespace bloodbank_bloody
+
+/// List alive patients
+@derive(bloody.Route)
+pub fn get_patients(_access: bloody.Public)
+    -> Vec<PatientJson> needs { sql.Db } fails { sql.Error } {
+    let rows = bloodbank.list_patients()?
+    let out: Vec<PatientJson> = []
+    for i in 0u64..rows.len() {
+        out.push(PatientJson.of(rows[i].clone()))
+    }
+    out
+}
+
+/// Create a patient
+@derive(bloody.Route)
+pub fn post_patients(_access: bloody.Public, input: NewPatient)
+    -> PatientJson needs { sql.Db, std.sys.Clock } fails { ApiError, sql.Error } {
+    try {
+        let patient = bloodbank.create_patient(input.name, input.blood_group, input.hospital)?
+        PatientJson.of(patient)
+    } catch {
+        bloodbank.Error.InvalidBloodGroup { .. } => fail ApiError.InvalidBloodGroup,
+        bloodbank.Error.InvalidComponent { .. } => fail ApiError.InvalidComponent,
+        bloodbank.Error.InvalidVolume { .. } => fail ApiError.InvalidVolume,
+        bloodbank.Error.InvalidExpiry { .. } => fail ApiError.InvalidExpiry,
+        bloodbank.Error.DonorDeleted { .. } => fail ApiError.DonorDeleted,
+        bloodbank.Error.PatientDeleted { .. } => fail ApiError.PatientDeleted,
+        bloodbank.Error.BloodGroupMismatch { .. } => fail ApiError.BloodGroupMismatch,
+        bloodbank.Error.UnitUnavailable { .. } => fail ApiError.UnitUnavailable,
+        bloodbank.Error.UnitExpired { .. } => fail ApiError.UnitExpired,
+        bloodbank.Error.Incompatible { .. } => fail ApiError.Incompatible,
+        err => fail err,
+    }
+}

@@ -1,20 +1,28 @@
 # bloodbank-bloody — Blood Bank API on bloodyapi
 
-Spike that proves [bloodyapi](https://github.com/onurceri/bloodyapi) tag `v0.5.0` builds and serves
-the Blood Bank API on this machine with Blood **0.0.23** (macOS arm64).
+Complete Blood Bank JSON API served by [bloodyapi](https://github.com/onurceri/bloodyapi) tag
+`v0.5.0` on Blood **0.0.23**, backed by the shared `bloodbank` data layer
+(`examples/bloodbank-shared`) and serving the shared BloodX frontend
+(`examples/bloodbank-web`).
 
-bloodyapi v0.5.0 declares Blood 0.0.19; no code changes were needed to compile and run it on 0.0.23.
-The dependency is pinned by git tag, so `blood pkg update` always fetches the same revision.
+bloodyapi v0.5.0 declares Blood 0.0.19; no code changes were needed to compile and run it on
+0.0.23. The dependency is pinned by git tag, so `blood pkg update` always fetches the same
+revision.
 
 ## Layout
 
 ```
-package.blood        deps: bloody (git v0.5.0), http/sql/sql.sqlite (.Blood)
-src/main.blood       routes, layer, migrations (donors table), server entry `main`
-src/donors.blood     Donor structs, DonorError (409/404), GET /health, GET/POST /donors
-src/web.blood        plain http.App layer serving `web/index.html` on `/`
-src/donors_tests.blood  in-memory SQLite tests through http.call (no socket)
-web/index.html       placeholder for the shared BloodX bundle
+package.blood                  deps: bloody (git v0.5.0), bloodbank (workspace), http/sql/sql.sqlite
+src/main.blood                 routes, schema setup (bloodbank.tables()), server entry `main`
+src/types.blood                ApiError (HTTP statuses), JSON DTOs, entity→DTO conversions
+src/donors.blood               GET /health, GET/POST /donors
+src/patients.blood             GET/POST /patients
+src/units.blood                GET/POST /units, GET /stock, GET /expiring
+src/transfusions.blood         GET/POST /transfusions
+src/web.blood                  StaticFiles layer: `/` and `/assets/{name}` from WEB_DIR
+src/donors_tests.blood         health, donors, patients, CORS preflight (in-memory SQLite)
+src/api_tests.blood            units, stock, expiring, transfusions happy + refusal paths
+web/index.html                 placeholder served when WEB_DIR has no bundle
 ```
 
 ## Commands
@@ -23,13 +31,13 @@ Run from the repository root unless noted (Blood 0.0.23 comes from `workspace.bl
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood pkg update                          # refreshes package.lock (bloody v0.5.0 + .Blood 0.0.23)
-blood check examples/bloodbank-bloody
-blood lint examples/bloodbank-bloody
-blood test examples/bloodbank-bloody
+blood pkg fetch                           # once, if a package receipt error appears
+blood check                               # whole workspace
+blood lint examples/bloodbank-bloody      # 0 findings
+blood test examples/bloodbank-bloody      # in-memory SQLite through http.call
 ```
 
-Serve it (from this folder so the default `WEB_DIR=web` resolves):
+Serve it (from this folder so the defaults resolve):
 
 ```sh
 cd examples/bloodbank-bloody
@@ -40,97 +48,127 @@ Environment variables read by `main`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | `8080` | listen port (Bloody's `bloody.serve`) |
+| `PORT` | `8080` | listen port (bloody's `bloody.serve`) |
 | `HOST` | `127.0.0.1` | `127.0.0.1` or `0.0.0.0` only |
-| `DATABASE` | `bloodbank.db` | SQLite file; migrations run at start |
-| `CORS_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | comma-separated origins for `bloody.Cors` |
-| `WEB_DIR` | `web` | folder holding `index.html` for the `/` route |
+| `DATABASE` | `bloodbank.db` | SQLite file, relative to the working directory; the shared `bloodbank.tables()` DDL runs at start (`CREATE TABLE IF NOT EXISTS`) |
+| `CORS_ORIGINS` | `*` | comma-separated allowed origins for `bloody.Cors`; `*` allows any origin (local dev) |
+| `WEB_DIR` | `../bloodbank-web/dist` | folder holding the built frontend `index.html` and optional `assets/` |
 
-Smoke test:
+No migrations are duplicated here: the schema source of truth is `bloodbank.tables()` from the
+shared package, executed at startup. Delete `bloodbank.db` to start from an empty database.
+
+## Frontend
+
+Build the shared BloodX frontend into `examples/bloodbank-web/dist` (gitignored), then serve the
+API and open `http://127.0.0.1:8083/`:
 
 ```sh
-curl -i http://127.0.0.1:8083/health
-curl -i http://127.0.0.1:8083/donors
-curl -i -X POST http://127.0.0.1:8083/donors \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Ada Lovelace","email":"ada@example.com","blood_group":"O-"}'
-curl -s http://127.0.0.1:8083/openapi.json | head -c 400
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8083/docs
+export PATH="$HOME/.blood/bin:$PATH"
+export BLOOD_CC=/path/to/wasi-capable-clang      # e.g. /opt/homebrew/opt/llvm/bin/clang
+export BLOOD_WASM_LD=/path/to/wasm-ld            # e.g. Rust's rust-lld under the name wasm-ld
+cd examples/bloodbank-web
+python3 build.py                                 # writes dist/index.html (+ dist/engine.wasm)
+cd ../bloodbank-bloody
+PORT=8083 DATABASE=./bloodbank.db blood run bloodbank_bloody.main
 ```
 
-## What the spike verified
-
-- `GET /health` → `200` JSON `"ok"`; `GET /donors` → `200` `{"items":[...],"next":null}`.
-- `POST /donors` → `201` with the full `Donor` JSON; duplicate email → `409` problem+json
-  `{"title":"Conflict","status":409,"code":"email_taken",...}`; missing field → `422` `bad_input`.
-- Unknown SQL failures in `fails { sql.Error }` become `500` (reason logged to stderr); catch
-  `sql.Error.UniqueViolation` to answer `409`.
-- `bloody.Cors`: `OPTIONS /donors` preflight → `204` with `Access-Control-Allow-Origin` only for
-  allowed origins; refusals carry the header too. Allowed request headers are fixed to
-  `Authorization, Content-Type, Idempotency-Key`.
-- `/openapi.json` and `/docs` are generated from the handler signatures.
-- No built-in static file router: `src/web.blood` serves `web/index.html` from a plain `http.App`
-  layer via `std.sys.Fs.read` + `http.Response.bytes`. That is enough for one SPA entry point;
-  serve the asset bundle with a reverse proxy (Caddy/nginx) or extend the layer.
-- `bloody.auth` and `bloody.once` are not wired yet. Add `bloody.once` (git tag `v0.5.0`, path
-  `once`) and wrap the routes with `bloody.once.transact` as soon as a handler takes
-  `_once: bloody.Once` (which itself requires a `bloody.CurrentUser`).
-
-## Route plan for the shared Blood Bank model
-
-Follow `AGENTS.md` from bloodyapi: structs derive `std.Json` (inputs) and `std.Json, sql.Row`
-(rows); list endpoints return `bloody.Items<T>`; failures are `@derive(Copy, bloody.Error)` enums
-with `@bloody.Error(status: ...)`. Handler names are the route: `get_donors_by_id` is
-`GET /donors/{id}`.
-
-| Method + path | Handler | Needs / fails | Notes |
-|---|---|---|---|
-| `GET /health` | `get_health` | Public | shipped |
-| `GET /blood-groups` | `get_blood_groups` | Public | static list of the 8 groups |
-| `GET /compatibility/{donor}/{recipient}` | `get_compatibility` | Public, 422 on unknown group | compatibility matrix |
-| `GET /donors` | `get_donors` | Public, `bloody.Page` | shipped: soft-deleted excluded, `id > after` |
-| `POST /donors` | `post_donors` | Public, `sql.Error.UniqueViolation` → 409 | shipped |
-| `GET /donors/{id}` | `get_donors_by_id` | 404 `NoSuchDonor` | `deleted_at IS NULL` |
-| `PATCH /donors/{id}` | `patch_donors_by_id` | 404 | update `name/phone/blood_group`; bump `version`, `updated_at` |
-| `DELETE /donors/{id}` | `delete_donors_by_id` | 404 | soft delete: set `deleted_at`, `updated_at` |
-| `GET /blood-units` | `get_blood_units` | Public, `bloody.Page`, filter query | `?blood_group=&component=&status=` |
-| `POST /blood-units` | `post_blood_units` | 422 bad group/component, 409 duplicate code | FK `donor_id`; `collected_at`, `expires_at` |
-| `GET /blood-units/{id}` | `get_blood_units_by_id` | 404 | |
-| `PATCH /blood-units/{id}` | `patch_blood_units_by_id` | 409 `NotAvailable` | status transitions `available→reserved→transfused` |
-| `GET /patients` | `get_patients` | Public, `bloody.Page` | soft-deleted excluded |
-| `POST /patients` | `post_patients` | Public | |
-| `GET /patients/{id}` | `get_patients_by_id` | 404 | |
-| `PATCH /patients/{id}` | `patch_patients_by_id` | 404 | |
-| `DELETE /patients/{id}` | `delete_patients_by_id` | 404 | soft delete |
-| `GET /transfusions` | `get_transfusions` | Public, `bloody.Page` | optional `unit_id`/`patient_id` filter |
-| `POST /transfusions` | `post_transfusions` | 409 `Incompatible`, 409 `UnitNotAvailable`, 404 `NoSuchUnit` | check compatibility + unit status, mark unit `transfused` in one transaction (`sql.tx`) |
-
-Auth for the demo: keep read endpoints public and protect mutating endpoints later by taking
-`user: bloody.CurrentUser` and providing `bloody.auth.SqlSessions` + `bloody.auth.routes(mut call)`
-(accounts at `/users`, `/sessions`, Argon2id passwords). A simple API-key header would need a
-plain `http.App` layer around the app (`bloody.Cors` is the model to copy).
-
-## Data model mapping
-
-`migrations()` currently creates `donors`:
+The bundle inlines CSS, JS and WASM into one `dist/index.html`, so the page calls the API on its
+own origin (`http://127.0.0.1:8083`) with no `?api=` parameter needed. To point a separately
+hosted frontend at this API, pass the API base in the URL or in `config.js`:
 
 ```
-donors(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
-       blood_group TEXT NOT NULL, phone TEXT, last_donation_at INTEGER,
-       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-       version INTEGER NOT NULL DEFAULT 1, deleted_at INTEGER)
+http://127.0.0.1:8083/?api=https://bloodbank-api.example
 ```
 
-Add one migration per table after the current version `2` (`blood_units` with
-`donor_id INTEGER NOT NULL REFERENCES donors(id)`, `patients`, `transfusions`), never edit a
-migration that has run. Blood groups/components/statuses are plain `str` in JSON today; refine
-them with a plain enum (`#derive(Copy, std.Json)`) once validation errors and OpenAPI enums are
-needed — bloody's schema generator turns plain-name enums into `{"type":"string","enum":[...]}`.
+`StaticFiles` serves `/` from `WEB_DIR/index.html` (falling back to the placeholder
+`web/index.html` when the bundle is absent) and `/assets/{name}` from `WEB_DIR/assets/` with
+path-traversal checks, a MIME type by extension and 404 when the file is missing. CORS is applied
+to all API routes, including preflight `OPTIONS` and error responses.
+
+## API contract
+
+All success bodies are JSON; collection endpoints return bare arrays and timestamps are Unix epoch
+milliseconds (`i64`). Errors use RFC 9457 problem details with the status the caller should use:
+
+```json
+{"title":"Conflict","status":409,"code":"email_taken","detail":"A donor with this email already exists."}
+```
+
+The web client reads `detail`; the stable `code` is what clients should branch on.
+
+| Method | Path | Request body | Success | Refusals |
+|---|---|---|---|---|
+| GET | `/health` | — | `200 "ok"` | |
+| GET | `/donors` | optional `?blood_group=` | `200 [Donor]` | `422 invalid_blood_group` |
+| POST | `/donors` | `{name, email, blood_group, phone?}` | `201 Donor` | `409 email_taken`, `422 invalid_blood_group`, `422 bad_input` |
+| GET | `/patients` | — | `200 [Patient]` | |
+| POST | `/patients` | `{name, blood_group, hospital?}` | `201 Patient` | `422 invalid_blood_group`, `422 bad_input` |
+| GET | `/units` | optional `?status=` and `?blood_group=` | `200 [BloodUnit]` | `422 invalid_status`, `422 invalid_blood_group` |
+| POST | `/units` | `{code, donor_id, blood_group, component, volume_ml, collected_at, expires_at}` | `201 BloodUnit` | `409 code_taken`, `422 no_such_donor`, `422 blood_group_mismatch`, `422 invalid_component`, `422 invalid_volume`, `422 invalid_expiry`, `422 donor_deleted`, `409 conflict` |
+| GET | `/stock` | — | `200 [{blood_group, units, volume_ml}]` | all 8 groups, canonical order, `available` and non-expired only |
+| GET | `/expiring` | optional `?days=7` | `200 [BloodUnit]` | `422 invalid_days` (must be 1..365), `422 bad_input` |
+| GET | `/transfusions` | — | `200 [Transfusion]` | newest first |
+| POST | `/transfusions` | `{unit_id, patient_id, transfused_at?, notes?}` | `201 Transfusion` | `404 not_found` (unit or patient), `409 unit_unavailable`, `409 unit_expired`, `422 incompatible`, `422 patient_deleted`, `409 conflict` |
+
+`POST /transfusions` accepts `transfused_at` for contract compatibility but records the server's
+clock (the shared `bloodbank.transfuse` operation owns the timestamp). A successful transfusion
+marks the unit `transfused` in the same transaction; a refusal leaves the unit available and adds
+no transfusion row. `POST /units` validates the donor exists and is alive, matches its blood
+group, requires `volume_ml > 0`, `expires_at > collected_at`, and bumps the donor's
+`last_donation_at` in the same transaction.
+
+Blood group values: `A+ A- B+ B- AB+ AB- O+ O-`. Component values: `whole`, `plasma`,
+`platelets`. Statuses: `available`, `reserved`, `transfused`, `expired`. Compatibility follows the
+standard RBC matrix (O- universal donor, AB+ universal recipient) via `bloodbank.compatible`.
+
+Entities (JSON DTOs mirror the shared entities):
+
+- `Donor {id, name, email, blood_group, phone|null, last_donation_at|null, created_at, updated_at, version, deleted_at}`
+- `Patient {id, name, blood_group, hospital|null, created_at, updated_at, version, deleted_at}`
+- `BloodUnit {id, code, donor_id, blood_group, component, volume_ml, collected_at, expires_at, status, created_at, updated_at, version}`
+- `Transfusion {id, unit_id, patient_id, transfused_at, notes|null, created_at, updated_at}`
+- `Stock {blood_group, units, volume_ml}`
+
+`GET /transfusions` reads the shared `bloodbank.Transfusion` entity directly (the shared package
+exposes `history_for_patient` but no list-all operation).
+
+## Error mapping
+
+Route handlers translate the shared errors into the `ApiError` enum (`@derive(bloody.Error)`), so
+each refusal has a stable code and HTTP status:
+
+| Shared error | HTTP |
+|---|---|
+| `sql.Error.NotFound` | `404 not_found` on transfusions; `422 no_such_donor` on `POST /units` |
+| `sql.Error.UniqueViolation` | `409 email_taken` (donors), `409 code_taken` (units) |
+| `clot.Error.Conflict` | `409 conflict` |
+| `bloodbank.Error.InvalidBloodGroup/Component/Volume/Expiry` | `422` |
+| `bloodbank.Error.BloodGroupMismatch`, `DonorDeleted`, `PatientDeleted` | `422` |
+| `bloodbank.Error.Incompatible` | `422 incompatible` |
+| `bloodbank.Error.UnitUnavailable`, `UnitExpired` | `409` |
+| any other `sql.Error` | `500` via bloody's generic failure handler (reason logged to stderr) |
+
+Malformed JSON, missing required fields and wrong field types are answered by bloody's route
+derive as `422 bad_input` before the handler runs.
+
+## Verification
+
+- `blood check`, `blood lint examples/bloodbank-bloody` (0 findings) and
+  `blood test examples/bloodbank-bloody` (7 tests) are green.
+- The real server was exercised with `curl` against `PORT=18083 DATABASE=/tmp/bloodbank-w19.db`
+  for every endpoint (happy paths, duplicate email/code, unknown group/donor, incompatible,
+  unavailable unit, missing unit, invalid filters, `OPTIONS` preflight, `/` and `/assets`).
+- The built `examples/bloodbank-web/dist/index.html` was loaded in headless Chrome against the
+  real server (`?api=http://127.0.0.1:18083`): the dashboard rendered donor/unit counts, the stock
+  table for all 8 groups and the expiring list from live API data.
 
 ## Limits
 
 - bloodyapi is pre-alpha and its own README flags Blood crypto/TLS as unaudited; not production.
-- Requests are handled one at a time; no built-in rate limiting or request logging.
-- `bloody check` (the extra static audit) is a separate CLI built from the bloodyapi repo; not
-  built or run here — `blood check` + `blood test` are the gates used in this spike.
-- No auth enabled yet on this skeleton (donors endpoints are public).
+- Requests are handled one at a time; no built-in rate limiting or auth (all endpoints are public).
+- No `reserved` transition endpoint is exposed: the contract only reserves units internally via
+  `bloodbank.reserve_unit`, which this API does not route.
+- `/assets/*` is a plain static route; the current BloodX build inlines its CSS/JS/WASM into one
+  HTML file, so a bundled frontend only requests `/`.
+- SQLite runs in its default rollback-journal mode with `PRAGMA synchronous = FULL`; a single
+  writer is assumed.

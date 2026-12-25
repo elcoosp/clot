@@ -1,0 +1,244 @@
+/// HTTP DTOs, error mapping and conversions from the shared `bloodbank` entities.
+namespace bloodbank_bloody
+
+/// Every business or input refusal the API answers, with its HTTP status and stable code.
+@derive(Copy, bloody.Error)
+pub enum ApiError {
+    /// The request body or one of its fields breaks a rule.
+    @bloody.Error(status: 422)
+    BadInput,
+    /// An unknown blood group was supplied.
+    @bloody.Error(status: 422)
+    InvalidBloodGroup,
+    /// An unknown blood component was supplied.
+    @bloody.Error(status: 422)
+    InvalidComponent,
+    /// A blood unit volume must be positive.
+    @bloody.Error(status: 422)
+    InvalidVolume,
+    /// A blood unit must expire after it was collected.
+    @bloody.Error(status: 422)
+    InvalidExpiry,
+    /// A blood unit's group must match its donor's group.
+    @bloody.Error(status: 422)
+    BloodGroupMismatch,
+    /// The donor is soft-deleted and cannot give blood.
+    @bloody.Error(status: 422)
+    DonorDeleted,
+    /// The patient is soft-deleted and cannot receive blood.
+    @bloody.Error(status: 422)
+    PatientDeleted,
+    /// No alive donor has this id.
+    @bloody.Error(status: 422)
+    NoSuchDonor,
+    /// The unit's group cannot be given to the patient's group.
+    @bloody.Error(status: 422)
+    Incompatible,
+    /// The status filter is not a known unit status.
+    @bloody.Error(status: 422)
+    InvalidStatus,
+    /// The days value must be between 1 and 365.
+    @bloody.Error(status: 422)
+    InvalidDays,
+    /// A donor with this email already exists.
+    @bloody.Error(status: 409)
+    EmailTaken,
+    /// A blood unit with this code already exists.
+    @bloody.Error(status: 409)
+    CodeTaken,
+    /// The unit is not available for transfusion.
+    @bloody.Error(status: 409)
+    UnitUnavailable,
+    /// The unit is past its expiry time.
+    @bloody.Error(status: 409)
+    UnitExpired,
+    /// Another writer changed the row first.
+    @bloody.Error(status: 409)
+    Conflict,
+    /// No unit or patient has this id.
+    @bloody.Error(status: 404)
+    NotFound,
+    /// The data layer reported an unexpected usage failure.
+    @bloody.Error(status: 500)
+    Internal,
+}
+
+/// Request body for `POST /donors`.
+@derive(std.Json)
+pub struct NewDonor {
+    pub name: str,
+    pub email: str,
+    pub blood_group: str,
+    pub phone: Option<str> = .None,
+}
+
+/// Request body for `POST /patients`.
+@derive(std.Json)
+pub struct NewPatient {
+    pub name: str,
+    pub blood_group: str,
+    pub hospital: Option<str> = .None,
+}
+
+/// Request body for `POST /units`.
+@derive(std.Json)
+pub struct NewUnit {
+    pub code: str,
+    pub donor_id: i64,
+    pub blood_group: str,
+    pub component: str,
+    pub volume_ml: i64,
+    pub collected_at: i64,
+    pub expires_at: i64,
+}
+
+/// Request body for `POST /transfusions`. `transfused_at` is accepted for contract compatibility
+/// and ignored: the server records the transfusion time.
+@derive(std.Json)
+pub struct NewTransfusion {
+    pub unit_id: i64,
+    pub patient_id: i64,
+    pub transfused_at: Option<i64> = .None,
+    pub notes: Option<str> = .None,
+}
+
+/// `GET /donors` query.
+@derive(bloody.Query)
+pub struct DonorQuery {
+    pub blood_group: Option<str>,
+}
+
+/// `GET /units` query.
+@derive(bloody.Query)
+pub struct UnitQuery {
+    pub status: Option<str>,
+    pub blood_group: Option<str>,
+}
+
+/// `GET /expiring` query.
+@derive(Copy, bloody.Query)
+pub struct ExpiringQuery {
+    pub days: u64 = 7,
+}
+
+/// Donor JSON payload, mirroring `bloodbank.Donor`.
+@derive(std.Json)
+pub struct DonorJson {
+    pub id: i64,
+    pub name: str,
+    pub email: str,
+    pub blood_group: str,
+    pub phone: Option<str>,
+    pub last_donation_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+
+/// Patient JSON payload, mirroring `bloodbank.Patient`.
+@derive(std.Json)
+pub struct PatientJson {
+    pub id: i64,
+    pub name: str,
+    pub blood_group: str,
+    pub hospital: Option<str>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+
+/// Blood unit JSON payload, mirroring `bloodbank.BloodUnit`.
+@derive(std.Json)
+pub struct UnitJson {
+    pub id: i64,
+    pub code: str,
+    pub donor_id: i64,
+    pub blood_group: str,
+    pub component: str,
+    pub volume_ml: i64,
+    pub collected_at: i64,
+    pub expires_at: i64,
+    pub status: str,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub version: i64,
+}
+
+/// Transfusion JSON payload, mirroring `bloodbank.Transfusion`.
+@derive(std.Json)
+pub struct TransfusionJson {
+    pub id: i64,
+    pub unit_id: i64,
+    pub patient_id: i64,
+    pub transfused_at: i64,
+    pub notes: Option<str>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Stock row: available, non-expired units and their total volume for one blood group.
+@derive(std.Json)
+pub struct StockJson {
+    pub blood_group: str,
+    pub units: i64,
+    pub volume_ml: i64,
+}
+
+pub fn DonorJson.of(d: bloodbank.Donor) -> DonorJson {
+    DonorJson {
+        id: d.id,
+        name: d.name.clone(),
+        email: d.email.clone(),
+        blood_group: d.blood_group.clone(),
+        phone: d.phone.clone(),
+        last_donation_at: d.last_donation_at,
+        created_at: d.created_at,
+        updated_at: d.updated_at,
+        version: d.version,
+        deleted_at: d.deleted_at,
+    }
+}
+
+pub fn PatientJson.of(p: bloodbank.Patient) -> PatientJson {
+    PatientJson {
+        id: p.id,
+        name: p.name.clone(),
+        blood_group: p.blood_group.clone(),
+        hospital: p.hospital.clone(),
+        created_at: p.created_at,
+        updated_at: p.updated_at,
+        version: p.version,
+        deleted_at: p.deleted_at,
+    }
+}
+
+pub fn UnitJson.of(u: bloodbank.BloodUnit) -> UnitJson {
+    UnitJson {
+        id: u.id,
+        code: u.code.clone(),
+        donor_id: u.donor_id,
+        blood_group: u.blood_group.clone(),
+        component: u.component.clone(),
+        volume_ml: u.volume_ml,
+        collected_at: u.collected_at,
+        expires_at: u.expires_at,
+        status: u.status.clone(),
+        created_at: u.created_at,
+        updated_at: u.updated_at,
+        version: u.version,
+    }
+}
+
+pub fn TransfusionJson.of(t: bloodbank.Transfusion) -> TransfusionJson {
+    TransfusionJson {
+        id: t.id,
+        unit_id: t.unit_id,
+        patient_id: t.patient_id,
+        transfused_at: t.transfused_at,
+        notes: t.notes.clone(),
+        created_at: t.created_at,
+        updated_at: t.updated_at,
+    }
+}

@@ -1,20 +1,45 @@
-/// Serves the shared BloodX frontend index from `WEB_DIR` on `/`.
-/// Blood has no built-in static file router: this plain route proves it can be done, while a
-/// reverse proxy (Caddy, nginx) stays the recommended way to serve the whole bundle in production.
+/// Serves the shared BloodX frontend from `WEB_DIR` on `/` and `WEB_DIR/assets/*` on `/assets/*`.
+/// When `WEB_DIR/index.html` is missing, falls back to the placeholder `web/index.html`.
 namespace bloodbank_bloody
 
 const INDEX_ROUTE: u32 = bloody.OWN_ROUTES + 1
+const ASSET_ROUTE: u32 = bloody.OWN_ROUTES + 2
 
-pub layer StaticIndex(dir: str): http.App needs { http.App, std.sys.Fs } {
+priv fn read_file(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+priv fn safe_asset(name: str) -> bool from {} {
+    name != "" && !name.contains("/") && !name.contains("\\") && !name.contains("..")
+}
+
+priv fn content_type(name: str) -> str from {} {
+    if name.ends_with(".js") { return "application/javascript; charset=utf-8" }
+    if name.ends_with(".css") { return "text/css; charset=utf-8" }
+    if name.ends_with(".wasm") { return "application/wasm" }
+    if name.ends_with(".html") { return "text/html; charset=utf-8" }
+    if name.ends_with(".json") { return "application/json; charset=utf-8" }
+    if name.ends_with(".svg") { return "image/svg+xml" }
+    if name.ends_with(".png") { return "image/png" }
+    if name.ends_with(".ico") { return "image/x-icon" }
+    "application/octet-stream"
+}
+
+pub layer StaticFiles(dir: str, fallback: str): http.App needs { http.App, std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         http.App.routes(mut b)?
         b.add(.Get, "/", INDEX_ROUTE)?
+        b.add(.Get, "/assets/{name}", ASSET_ROUTE)?
     }
     fn handle(mut req: http.Request) -> http.Response {
         if req.match_status == 200 && req.route_id == INDEX_ROUTE {
-            let path: str = "${dir}/index.html"
-            let found: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch {
-                std.sys.IoError { .. } => .None,
+            let found: Option<Vec<u8>> = match read_file("${dir}/index.html") {
+                .Some(bytes) => .Some(move bytes),
+                .None => read_file(fallback),
             }
             match found {
                 .Some(bytes) => {
@@ -28,6 +53,23 @@ pub layer StaticIndex(dir: str): http.App needs { http.App, std.sys.Fs } {
                     )
                 },
             }
+        }
+        if req.match_status == 200 && req.route_id == ASSET_ROUTE {
+            if req.param(0) is .Some(name) {
+                if safe_asset(name) {
+                    match read_file("${dir}/assets/${name}") {
+                        .Some(bytes) => {
+                            return http.Response.bytes(200, move bytes).with_content_type(
+                                content_type(name),
+                            )
+                        },
+                        .None => (),
+                    }
+                }
+            }
+            return http.Response.text(404, "asset not found").with_content_type(
+                "text/plain; charset=utf-8",
+            )
         }
         http.App.handle(mut req)
     }

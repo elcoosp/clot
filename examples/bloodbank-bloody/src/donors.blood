@@ -1,40 +1,5 @@
-/// Donors: a minimal slice of the shared Blood Bank data model on bloodyapi.
+/// Health and donor routes backed by the shared `bloodbank` package.
 namespace bloodbank_bloody
-
-@derive(std.Json)
-pub struct NewDonor {
-    pub name: str,
-    pub email: str,
-    pub blood_group: str,
-    pub phone: Option<str> = .None,
-}
-
-@derive(std.Json, sql.Row)
-pub struct Donor {
-    pub id: u64,
-    pub name: str,
-    pub email: str,
-    pub blood_group: str,
-    pub phone: Option<str>,
-    pub last_donation_at: Option<i64>,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub version: i64,
-}
-
-@derive(Copy, bloody.Error)
-pub enum DonorError {
-    /// A donor with this email already exists.
-    @bloody.Error(status: 409)
-    EmailTaken,
-    /// No donor has this id.
-    @bloody.Error(status: 404)
-    NoSuchDonor,
-}
-
-fn now_ms() -> i64 needs { std.sys.Clock } {
-    std.sys.Clock.wall().ns / 1000000i64
-}
 
 /// Tell whether the service is up
 @derive(bloody.Route)
@@ -42,15 +7,27 @@ pub fn get_health(_access: bloody.Public) -> str {
     "ok"
 }
 
-/// List donors
+/// List alive donors, optionally filtered by blood group
 @derive(bloody.Route)
 pub fn get_donors(
     _access: bloody.Public,
-    page: bloody.Page,
-) -> bloody.Items<Donor> needs { sql.Db } fails { sql.Error } {
-    let after: i64 = page.after.to_i64()
-    let rows = sql"SELECT id, name, email, blood_group, phone, last_donation_at, created_at, updated_at, version FROM donors WHERE deleted_at IS NULL AND id > $after ORDER BY id LIMIT ${page.limit()}".query_as<Donor>()?
-    bloody.Items.of(move rows, page, |donor| donor.id)
+    q: DonorQuery,
+) -> Vec<DonorJson> needs { sql.Db } fails { ApiError, sql.Error } {
+    let group: Option<str> = match q.blood_group {
+        .Some(g) => {
+            if !bloodbank.is_valid_blood_group(g) {
+                fail ApiError.InvalidBloodGroup
+            }
+            .Some(g.clone())
+        },
+        .None => .None,
+    }
+    let rows = bloodbank.list_donors(group)?
+    let out: Vec<DonorJson> = []
+    for i in 0u64..rows.len() {
+        out.push(DonorJson.of(rows[i].clone()))
+    }
+    out
 }
 
 /// Create a donor
@@ -58,12 +35,27 @@ pub fn get_donors(
 /// The email must be free; a second donor with the same email answers `409`.
 @derive(bloody.Route)
 pub fn post_donors(_access: bloody.Public, input: NewDonor)
-    -> Donor needs { sql.Db, std.sys.Clock } fails { DonorError, sql.Error } {
-    let now = now_ms()
+    -> DonorJson needs { sql.Db, std.sys.Clock } fails { ApiError, sql.Error } {
     try {
-        sql"INSERT INTO donors(name, email, blood_group, phone, created_at, updated_at, version) VALUES(${input.name}, ${input.email}, ${input.blood_group}, ${input.phone}, $now, $now, 1) RETURNING id, name, email, blood_group, phone, last_donation_at, created_at, updated_at, version".query_one<Donor>()?
+        let donor = bloodbank.create_donor(
+            input.name,
+            input.email,
+            input.blood_group,
+            input.phone,
+        )?
+        DonorJson.of(donor)
     } catch {
-        sql.Error.UniqueViolation => fail DonorError.EmailTaken,
+        bloodbank.Error.InvalidBloodGroup { .. } => fail ApiError.InvalidBloodGroup,
+        bloodbank.Error.InvalidComponent { .. } => fail ApiError.InvalidComponent,
+        bloodbank.Error.InvalidVolume { .. } => fail ApiError.InvalidVolume,
+        bloodbank.Error.InvalidExpiry { .. } => fail ApiError.InvalidExpiry,
+        bloodbank.Error.DonorDeleted { .. } => fail ApiError.DonorDeleted,
+        bloodbank.Error.PatientDeleted { .. } => fail ApiError.PatientDeleted,
+        bloodbank.Error.BloodGroupMismatch { .. } => fail ApiError.BloodGroupMismatch,
+        bloodbank.Error.UnitUnavailable { .. } => fail ApiError.UnitUnavailable,
+        bloodbank.Error.UnitExpired { .. } => fail ApiError.UnitExpired,
+        bloodbank.Error.Incompatible { .. } => fail ApiError.Incompatible,
+        sql.Error.UniqueViolation => fail ApiError.EmailTaken,
         err => fail err,
     }
 }
