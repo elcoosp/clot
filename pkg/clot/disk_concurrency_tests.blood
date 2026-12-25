@@ -1,0 +1,379 @@
+/// File-backed SQLite (WAL) concurrency tests — WP-17.2.
+/// Every test runs against a real temporary database file cleaned up by `defer`:
+/// PoolTasks writers under `tx_retry_write`, read/write contention producing `Busy`,
+/// CAS conflict across two separate connections, rollback visibility and idempotent schema creation.
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp172_disk_products", strict: true)
+@clot.Entity(timestamps: true, version: true, conflict: "sku")
+pub struct DiskProduct {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub sku: str,
+    pub name: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub version: i64,
+}
+
+priv fn disk_count() -> u64 needs { sql.Db } fails { sql.Error } {
+    DiskProduct.query().all()?.len()
+}
+
+priv fn disk_store(flag: std.sync.Shared<std.sync.Atomic<u64>>, v: u64) {
+    let _: () = std.sync.Shared.with<std.sync.Atomic<u64>, ()>(flag, |a: std.sync.Atomic<u64>| {
+        std.sync.Atomic.store<u64>(a, v, std.sync.Ordering.Release)
+    })
+}
+
+priv fn disk_load(flag: std.sync.Shared<std.sync.Atomic<u64>>) -> u64 {
+    std.sync.Shared.with<std.sync.Atomic<u64>, u64>(flag, |a: std.sync.Atomic<u64>| {
+        std.sync.Atomic.load<u64>(a, std.sync.Ordering.Acquire)
+    })
+}
+
+priv fn disk_wait(flag: std.sync.Shared<std.sync.Atomic<u64>>, want: u64) {
+    let waiting: bool = true
+    while waiting {
+        if disk_load(flag) >= want { break }
+    }
+}
+
+priv fn disk_arrive(arrived: std.sync.Shared<std.sync.Atomic<u64>>) {
+    let _: u64 = std.sync.Shared.with<std.sync.Atomic<u64>, u64>(arrived, |a: std.sync.Atomic<u64>| {
+        std.sync.Atomic.fetch_add<u64>(a, 1u64, std.sync.Ordering.AcqRel)
+    })
+    disk_wait(arrived, 2u64)
+}
+
+test "disk concurrency: WAL file + idempotent schema creation across reopens" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-disk-schema")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "schema.db")
+
+        provide { sql.sqlite.Open(db_path.clone(), readers: 1u64) } {
+            assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
+            assert sql.sqlite.Sqlite.pragma_i64("synchronous")? == 1i64
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+        }
+
+        let made: i64 = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+            let row = DiskProduct.create(.{ sku: "IDEMP-1", name: "First" })?
+            row.id
+        }
+        assert made > 0i64
+
+        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+            assert disk_count()? == 1u64
+            let row = DiskProduct.find_or_fail(made)?
+            assert row.sku == "IDEMP-1" && row.name == "First"
+        }
+    }
+}
+
+priv fn disk_write_worker(prefix: str, rows: u64) -> u64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    sql.tx_retry_write(5u64, |mut tx: sql.Tx| -> Result<u64, sql.Error> {
+        for i in 0u64..rows {
+            let _ = try DiskProduct.create_in(tx, .{ sku: "${prefix}-${i}", name: "${prefix} ${i}" })
+        }
+        Result.Ok(rows)
+    })?
+}
+
+test "disk concurrency: PoolTasks — 4 writers × 25 under tx_retry_write on a WAL file" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-disk-writers")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "writers.db")
+
+        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+            let (r0, r1, r2, r3) = scope {
+                let f0 = fork { disk_write_worker("W0", 25u64)? }
+                let f1 = fork { disk_write_worker("W1", 25u64)? }
+                let f2 = fork { disk_write_worker("W2", 25u64)? }
+                let f3 = fork { disk_write_worker("W3", 25u64)? }
+                (
+                    std.tasks.Task.join(move f0),
+                    std.tasks.Task.join(move f1),
+                    std.tasks.Task.join(move f2),
+                    std.tasks.Task.join(move f3),
+                )
+            }
+            assert r0 == Result.Ok(25u64)
+            assert r1 == Result.Ok(25u64)
+            assert r2 == Result.Ok(25u64)
+            assert r3 == Result.Ok(25u64)
+            assert disk_count()? == 100u64
+            assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("W0-24")).opt()? is .Some
+            assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("W1-24")).opt()? is .Some
+            assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("W2-24")).opt()? is .Some
+            assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("W3-24")).opt()? is .Some
+        }
+    }
+}
+
+priv fn disk_pool_holder(
+    started: std.sync.Shared<std.sync.Atomic<u64>>,
+    release: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    sql.tx_write() { mut tx =>
+        let row = DiskProduct.create_in(tx, .{ sku: "DISK-POOL-HOLDER", name: "holder" })?
+        disk_store(started, 1u64)
+        disk_wait(release, 1u64)
+        row.id
+    }?
+}
+
+priv fn disk_pool_holder_fail(
+    started: std.sync.Shared<std.sync.Atomic<u64>>,
+    release: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    disk_pool_holder(started, release)?
+}
+
+priv fn disk_pool_reader(
+    started: std.sync.Shared<std.sync.Atomic<u64>>,
+    release: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> Result<u64, sql.Error> needs { sql.Db } {
+    disk_wait(started, 1u64)
+    let attempt: Result<u64, sql.Error> = try {
+        let rows = DiskProduct.query().all()?
+        rows.len()
+    }
+    disk_store(release, 1u64)
+    attempt
+}
+
+priv fn disk_pool_reader_fail(
+    started: std.sync.Shared<std.sync.Atomic<u64>>,
+    release: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> u64 needs { sql.Db } fails { sql.Error } {
+    match disk_pool_reader(started, release) {
+        Result.Ok(n) => n,
+        Result.Err(e) => fail e,
+    }
+}
+
+test "disk concurrency: PoolTasks — read/write contention on busy_ms 0 → reader fails Busy" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-disk-rwbusy")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "rwbusy.db")
+
+        provide { sql.sqlite.Open(db_path.clone(), busy_ms: 0u64) } {
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+            let started = std.sync.Shared.new_atomic<u64>(0u64)
+            let release = std.sync.Shared.new_atomic<u64>(0u64)
+            let (holder, reader) = scope {
+                let fh = fork { disk_pool_holder_fail(started, release)? }
+                let fr = fork { disk_pool_reader_fail(started, release)? }
+                (
+                    std.tasks.Task.join(move fh),
+                    std.tasks.Task.join(move fr),
+                )
+            }
+            std.sync.Shared.release_atomic<u64>(move started)
+            std.sync.Shared.release_atomic<u64>(move release)
+            assert holder.ok() is .Some
+            assert reader == Result.Err(sql.Error.Busy)
+            assert disk_count()? == 1u64
+            assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("DISK-POOL-HOLDER")).opt()? is .Some
+        }
+    }
+}
+
+test "disk concurrency: two Open connections — write lock contention → Busy, no partial commit" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-disk-filebusy")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "filebusy.db")
+
+        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+        }
+
+        let started = std.sync.Shared.new_atomic<u64>(0u64)
+        let release = std.sync.Shared.new_atomic<u64>(0u64)
+        let holder_path: str = db_path.clone()
+        let contender_path: str = db_path.clone()
+        let (holder, contender) = scope {
+            let fh = fork {
+                provide { sql.sqlite.Open(holder_path, busy_ms: 0u64) } {
+                    sql.tx_write() { mut tx =>
+                        let row = DiskProduct.create_in(tx, .{ sku: "DISK-FILE-HOLDER", name: "holder" })?
+                        disk_store(started, 1u64)
+                        disk_wait(release, 1u64)
+                        row.id
+                    }?
+                }
+            }
+            let fc = fork {
+                disk_wait(started, 1u64)
+                let attempt: Result<i64, sql.Error> = try {
+                    provide { sql.sqlite.Open(contender_path, busy_ms: 0u64) } {
+                        sql.tx_write() { mut tx =>
+                            let row = DiskProduct.create_in(tx, .{ sku: "DISK-FILE-CONTENDER", name: "contender" })?
+                            row.id
+                        }?
+                    }
+                }
+                disk_store(release, 1u64)
+                match attempt {
+                    Result.Ok(id) => id,
+                    Result.Err(e) => fail e,
+                }
+            }
+            (
+                std.tasks.Task.join(move fh),
+                std.tasks.Task.join(move fc),
+            )
+        }
+        std.sync.Shared.release_atomic<u64>(move started)
+        std.sync.Shared.release_atomic<u64>(move release)
+        assert holder.ok() is .Some
+        assert contender == Result.Err(sql.Error.Busy)
+
+        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            assert disk_count()? == 1u64
+            assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("DISK-FILE-HOLDER")).opt()? is .Some
+            assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("DISK-FILE-CONTENDER")).opt()? is .None
+        }
+    }
+}
+
+test "disk concurrency: rollback visibility — uncommitted row is invisible, rollback leaves nothing" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-disk-rollback")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "rollback.db")
+
+        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+        }
+
+        let started = std.sync.Shared.new_atomic<u64>(0u64)
+        let release = std.sync.Shared.new_atomic<u64>(0u64)
+        let holder_path: str = db_path.clone()
+        let observer_path: str = db_path.clone()
+        let (holder, seen) = scope {
+            let fh = fork {
+                let attempt: Result<i64, sql.Error> = try {
+                    provide { sql.sqlite.Open(holder_path, .{}) } {
+                        sql.tx_write() { mut tx =>
+                            let row = DiskProduct.create_in(tx, .{ sku: "DISK-ROLLBACK", name: "uncommitted" })?
+                            disk_store(started, 1u64)
+                            disk_wait(release, 1u64)
+                            if row.id > 0i64 { fail sql.Error.Usage }
+                            row.id
+                        }?
+                    }
+                }
+                match attempt {
+                    Result.Ok(id) => id,
+                    Result.Err(e) => fail e,
+                }
+            }
+            let fo = fork {
+                disk_wait(started, 1u64)
+                let attempt: Result<u64, sql.Error> = try {
+                    provide { sql.sqlite.Open(observer_path, readers: 1u64) } {
+                        DiskProduct.query().all()?.len()
+                    }
+                }
+                disk_store(release, 1u64)
+                match attempt {
+                    Result.Ok(n) => n,
+                    Result.Err(e) => fail e,
+                }
+            }
+            (
+                std.tasks.Task.join(move fh),
+                std.tasks.Task.join(move fo),
+            )
+        }
+        std.sync.Shared.release_atomic<u64>(move started)
+        std.sync.Shared.release_atomic<u64>(move release)
+        assert holder == Result.Err(sql.Error.Usage)
+        assert seen == Result.Ok(0u64)
+
+        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            assert disk_count()? == 0u64
+            assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("DISK-ROLLBACK")).opt()? is .None
+        }
+    }
+}
+
+test "disk concurrency: two Open connections — concurrent CAS gives 1 winner + 1 Conflict" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-disk-cas")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "cas.db")
+
+        let created: i64 = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            let _ = sql.exec(DiskProduct.create_table_sql(), [])?
+            let row = DiskProduct.create(.{ sku: "DISK-CAS-1", name: "v0" })?
+            row.id
+        }
+
+        let arrived = std.sync.Shared.new_atomic<u64>(0u64)
+        let p0: str = db_path.clone()
+        let p1: str = db_path.clone()
+        let (a, b) = scope {
+            let f0 = fork {
+                provide { sql.sqlite.Open(p0, .{}) } {
+                    let _ = DiskProduct.find_or_fail(created)?
+                    disk_arrive(arrived)
+                    try {
+                        let row = DiskProduct.patch_at(created, 0i64, .{ name: .Set("CAS-A") })?
+                        if row.version == 1i64 { 1u64 } else { 3u64 }
+                    } catch {
+                        clot.Error.Conflict { expected, actual } => if expected == 0i64 && actual == 1i64 { 2u64 } else { 3u64 }
+                        clot.Error.Usage => 4u64
+                        e => fail e
+                    }
+                }
+            }
+            let f1 = fork {
+                provide { sql.sqlite.Open(p1, .{}) } {
+                    let _ = DiskProduct.find_or_fail(created)?
+                    disk_arrive(arrived)
+                    try {
+                        let row = DiskProduct.patch_at(created, 0i64, .{ name: .Set("CAS-B") })?
+                        if row.version == 1i64 { 1u64 } else { 3u64 }
+                    } catch {
+                        clot.Error.Conflict { expected, actual } => if expected == 0i64 && actual == 1i64 { 2u64 } else { 3u64 }
+                        clot.Error.Usage => 4u64
+                        e => fail e
+                    }
+                }
+            }
+            (
+                std.tasks.Task.join(move f0),
+                std.tasks.Task.join(move f1),
+            )
+        }
+        std.sync.Shared.release_atomic<u64>(move arrived)
+        assert a == Result.Ok(1u64) || a == Result.Ok(2u64)
+        assert b == Result.Ok(1u64) || b == Result.Ok(2u64)
+        assert !(a == Result.Ok(1u64) && b == Result.Ok(1u64))
+        assert !(a == Result.Ok(2u64) && b == Result.Ok(2u64))
+
+        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            let after = DiskProduct.find_or_fail(created)?
+            assert after.version == 1i64
+            let a_won: bool = a == Result.Ok(1u64)
+            assert after.name == if a_won { "CAS-A" } else { "CAS-B" }
+        }
+    }
+}
