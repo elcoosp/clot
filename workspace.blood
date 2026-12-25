@@ -2,11 +2,12 @@
 /// Pinned toolchain: the spec is verified against Blood 0.0.23.
 Workspace {
     toolchain: "0.0.23"
-    members: ["pkg/*", "examples/blog", "examples/ci", "examples/inventory", "examples/bloodbank-shared", "examples/bloodbank-web", "bench"]
+    members: ["pkg/*", "examples/blog", "examples/ci", "examples/inventory", "examples/bloodbank-shared", "examples/bloodbank-web", "examples/bloodbank-bloody", "bench"]
     grants: [
         Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Process, .Stdio, .Tty] }
         Grant { via: ["sql.pg", "pg"], caps: [.Clock, .Fs, .Net, .Random] }
         Grant { via: ["sql.pg", "pg", "tls"], caps: [.Fs] }
         Grant { via: ["sql.pg", "pg", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
     ]
 }

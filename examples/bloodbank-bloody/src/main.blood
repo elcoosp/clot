@@ -1,0 +1,71 @@
+/// Blood Bank demo API (bloodyapi spike): routes, migrations and the server entry point.
+namespace bloodbank_bloody
+
+/// Every route the app answers. A handler missing here is not served.
+priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock } {
+    Route_for_get_health(mut call)
+    Route_for_get_donors(mut call)
+    Route_for_post_donors(mut call)
+}
+
+pub layer BloodBank: bloody.Api needs { sql.Db, std.sys.Clock } {
+    fn routes(mut call: bloody.Call) {
+        all_routes(mut call)
+    }
+}
+
+/// Add new migrations at the end. Never change one that has run.
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        sql.Migration {
+            version: 1,
+            name: "donors",
+            up: "CREATE TABLE donors(
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                blood_group TEXT NOT NULL,
+                phone TEXT,
+                last_donation_at INTEGER,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER
+            );
+CREATE INDEX donors_alive_by_id ON donors(id) WHERE deleted_at IS NULL",
+        },
+    ]
+}
+
+/// Serves the app. `DATABASE` is its file, `bloodbank.db` when unset; see `bloody.serve` for the rest.
+pub fn main() -> u8
+    needs {
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Fs,
+        std.sys.Signals,
+        std.sys.Stdio,
+    }
+{
+    let file: str = std.sys.Env.var("DATABASE") ?? "bloodbank.db"
+    let origins: str = std.sys.Env.var("CORS_ORIGINS") ?? "http://127.0.0.1:5173,http://localhost:5173"
+    let web_dir: str = std.sys.Env.var("WEB_DIR") ?? "web"
+    try {
+        provide { sql.sqlite.Open(file, .{}) } {
+            // SQLite's usual setting can lose the last answered writes when the power fails.
+            sql.exec_script("PRAGMA synchronous = FULL")?
+            let _ = sql.migrate(migrations().view_of())?
+            provide { BloodBank } {
+                provide { bloody.App("Blood Bank", "0.1.0") } {
+                    provide { bloody.Cors(origins) } {
+                        provide { StaticIndex(web_dir) } { bloody.serve("bloodbank-bloody") }
+                    }
+                }
+            }
+        }
+    } catch {
+        err => { std.sys.Stdio.eprintln("bloodbank-bloody: ${std.text.show(err)}"); 1 },
+    }
+}
