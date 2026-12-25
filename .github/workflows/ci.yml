@@ -29,7 +29,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch --frozen
+        run: blood pkg fetch
       - name: Lockfile is unchanged
         run: |
           blood pkg lock --frozen
@@ -55,7 +55,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch --frozen
+        run: blood pkg fetch
       - name: Test
         run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory 2>&1 | tee test-output.log
       - name: Upload test output on failure
@@ -82,7 +82,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch --frozen
+        run: blood pkg fetch
       - name: Property tests (pbt)
         run: blood test pkg/clot -k "P-"
       - name: Fuzz convergence
@@ -104,7 +104,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch --frozen
+        run: blood pkg fetch
       - name: Refusals
         run: sh tools/check_refusals.sh
 
@@ -138,7 +138,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch --frozen
+        run: blood pkg fetch
       - name: PostgreSQL integration
         run: blood test pkg/clot -k "pg integration" 2>&1 | tee pg-test-output.log
       - name: Upload test output on failure
@@ -165,7 +165,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch --frozen
+        run: blood pkg fetch
       - name: Bench (quick)
         run: ./bench/run.sh --quick 2>&1 | tee bench-output.log
       - name: Upload bench output on failure

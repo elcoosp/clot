@@ -29,7 +29,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch --frozen
+        run: blood pkg fetch
       - name: Release bench (200 iterations)
         run: ./bench/run.sh
       - name: Upload bench results

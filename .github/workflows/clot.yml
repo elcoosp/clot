@@ -34,7 +34,7 @@ jobs:
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
         working-directory: .
-        run: blood pkg fetch --frozen
+        run: blood pkg fetch
       - name: Generate (drift check)
         run: |
           mkdir -p /tmp/clot-migrations
