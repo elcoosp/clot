@@ -1,0 +1,163 @@
+/// `@derive(clot.SoftDelete)` — deriver compile-time.
+///
+/// Emits on struct `T` (which already derives `clot.Entity`):
+/// `alive`, `soft_delete`, `restore`, `soft_delete_in`, `restore_in`.
+/// Requires a `deleted_at: Option<i64>` field.
+namespace clot
+
+priv fn sd_refuse(field: str, reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: field.clone(), reason: reason.clone() }
+}
+
+priv fn sd_is_i64(s: std.meta.Schema, ty: std.meta.Ty) -> bool {
+    if ty.id >= s.types.len() { return false }
+    match s.types[ty.id] {
+        std.meta.TyNode.Scalar { kind } => kind is std.meta.Scalar.I64,
+        _ => false,
+    }
+}
+
+priv fn sd_is_option_i64(s: std.meta.Schema, ty: std.meta.Ty) -> bool {
+    if ty.id >= s.types.len() { return false }
+    match s.types[ty.id] {
+        std.meta.TyNode.Named { def, args } => {
+            if std.meta.def_info(s, def).path != "std.Option" || args.len() != 1u64 { return false }
+            sd_is_i64(s, args[0])
+        },
+        _ => false,
+    }
+}
+
+priv fn sd_find_field(fields: Vec<std.meta.Field>, name: str) -> Option<std.meta.Field> {
+    for i in 0..fields.len() {
+        if fields[i].name == name { return .Some(fields[i].clone()) }
+    }
+    .None
+}
+
+priv struct SdUses {
+    priv sqlite: std.meta.Def,
+    priv pg: std.meta.Def,
+    priv expr_ty: std.meta.Def,
+    priv db: std.meta.Def,
+    priv sql_tx: std.meta.Def,
+    priv clock: std.meta.Def,
+    priv alive_fn: std.meta.Def,
+    priv soft_delete_fn: std.meta.Def,
+    priv restore_fn: std.meta.Def,
+    priv soft_delete_in_fn: std.meta.Def,
+    priv restore_in_fn: std.meta.Def,
+}
+
+priv fn sd_load_uses(s: std.meta.Schema) -> SdUses fails { std.meta.Refused } {
+    SdUses {
+        sqlite: std.meta.declared_use(s, "spatter.sqlite.Sqlite")?,
+        pg: std.meta.declared_use(s, "spatter.pg.Pg")?,
+        expr_ty: std.meta.declared_use(s, "spatter.Expr")?,
+        db: std.meta.declared_use(s, "sql.Db")?,
+        sql_tx: std.meta.declared_use(s, "sql.Tx")?,
+        clock: std.meta.declared_use(s, "std.sys.Clock")?,
+        alive_fn: std.meta.declared_use(s, "clot.internal.alive_expr")?,
+        soft_delete_fn: std.meta.declared_use(s, "clot.internal.soft_delete")?,
+        restore_fn: std.meta.declared_use(s, "clot.internal.restore")?,
+        soft_delete_in_fn: std.meta.declared_use(s, "clot.internal.soft_delete_in")?,
+        restore_in_fn: std.meta.declared_use(s, "clot.internal.restore_in")?,
+    }
+}
+
+priv fn sd_meta_fn(
+    move name: str,
+    move params: Vec<std.meta.ParamSig>,
+    return_type: std.meta.Ty,
+    move needs: Vec<std.meta.Ty>,
+    move body: std.meta.Expr,
+) -> std.meta.Item {
+    std.meta.Item.Fn {
+        name,
+        params,
+        return_type,
+        needs,
+        overflow: std.meta.OverflowMode.Default,
+        body,
+    }
+}
+
+priv fn sd_param(move name: str, ty: std.meta.Ty) -> std.meta.ParamSig {
+    std.meta.ParamSig { name, ty, convention: std.meta.Convention.Read, attrs: [], refined: .None }
+}
+
+priv fn build_soft_delete_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let owner: str = std.meta.def_info(s, s.target).name
+    if owner.is_empty() { fail sd_refuse("", "clot.SoftDelete requires a named struct") }
+    let fields: Vec<std.meta.Field> = s.fields()
+    if fields.len() == 0u64 { fail sd_refuse(owner, "clot.SoftDelete requires a struct with named fields") }
+
+    match sd_find_field(fields, "deleted_at") {
+        .Some(f) => {
+            if !sd_is_option_i64(s, f.ty) { fail sd_refuse(f.name, "clot.SoftDelete requires `deleted_at: Option<i64>`") }
+        },
+        .None => fail sd_refuse(owner, "clot.SoftDelete requires a `deleted_at: Option<i64>` field"),
+    }
+
+    let hdr: Vec<std.meta.AttrArg> = std.meta.def_attrs(s, s.target)
+    let dialect_name: str = std.meta.attr_str(hdr, "dialect", "sqlite")?
+    if dialect_name != "sqlite" && dialect_name != "pg" {
+        fail sd_refuse(owner, "unknown dialect `".concat(dialect_name).concat("` (expected \"sqlite\" or \"pg\")"))
+    }
+    let u: SdUses = sd_load_uses(s)?
+    let b: std.meta.Builder = std.meta.builder(s)
+
+    let target_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: s.target, args: [] })
+    let dialect_def: std.meta.Def = if dialect_name == "pg" { u.pg } else { u.sqlite }
+    let dialect_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: dialect_def, args: [] })
+    let i64_ty: std.meta.Ty = std.meta.push_ty(mut b, .Scalar { kind: std.meta.Scalar.I64 })
+    let bool_ty: std.meta.Ty = std.meta.push_ty(mut b, .Bool)
+    let expr_bool_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.expr_ty, args: [dialect_ty, bool_ty] })
+    let db_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.db, args: [] })
+    let clock_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.clock, args: [] })
+    let sql_tx_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: u.sql_tx, args: [] })
+
+    let p0: std.meta.Expr = std.meta.param(mut b, 0u32)
+    let p1: std.meta.Expr = std.meta.param(mut b, 1u32)
+    let body_alive: std.meta.Expr = quote { $(u.alive_fn)::<$(dialect_ty), $(target_ty)>() }
+    let body_soft_delete: std.meta.Expr = quote { $(u.soft_delete_fn)::<$(dialect_ty), $(target_ty)>($p0)? }
+    let body_restore: std.meta.Expr = quote { $(u.restore_fn)::<$(dialect_ty), $(target_ty)>($p0)? }
+    let body_soft_delete_in: std.meta.Expr = quote { $(u.soft_delete_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
+    let body_restore_in: std.meta.Expr = quote { $(u.restore_in_fn)::<$(dialect_ty), $(target_ty)>($p0, $p1)? }
+
+    let items: Vec<std.meta.Item> = []
+    items.push(std.meta.Item.Impl { trait_def: s.trait_def, self_type: target_ty, fns: [] })
+    items.push(sd_meta_fn(owner.concat(".alive"), [], expr_bool_ty, [], body_alive))
+    items.push(sd_meta_fn(
+        owner.concat(".soft_delete"),
+        [sd_param("id", i64_ty)],
+        i64_ty,
+        [db_ty, clock_ty],
+        body_soft_delete,
+    ))
+    items.push(sd_meta_fn(owner.concat(".restore"), [sd_param("id", i64_ty)], i64_ty, [db_ty], body_restore))
+    items.push(sd_meta_fn(
+        owner.concat(".soft_delete_in"),
+        [sd_param("tx", sql_tx_ty), sd_param("id", i64_ty)],
+        i64_ty,
+        [db_ty, clock_ty],
+        body_soft_delete_in,
+    ))
+    items.push(sd_meta_fn(
+        owner.concat(".restore_in"),
+        [sd_param("tx", sql_tx_ty), sd_param("id", i64_ty)],
+        i64_ty,
+        [db_ty],
+        body_restore_in,
+    ))
+    std.meta.items(b, items)
+}
+
+@budget(max_steps: 500000)
+pub fn derive_soft_delete(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        build_soft_delete_plan(s)?
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
+    }
+}

@@ -1,0 +1,18 @@
+/// Standalone mini-workspace for the hyper-blood Blood Bank API.
+///
+/// hyper-blood v0.4.0 does not compile on Blood 0.0.23 (http.HtmlBuf moved to html in
+/// 0.0.23, upstream issue #139) but builds on 0.0.22, so this folder pins 0.0.22.
+/// Blood refuses workspace members or path deps outside the checkout root, so the shared
+/// bloodbank layer and clot are vendored under `vendor/` as an unmodified 0.0.22 copy.
+Workspace {
+    toolchain: "0.0.22"
+    members: [".", "vendor/bloodbank-shared", "vendor/clot", "vendor/clot.test"]
+    grants: [
+        Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }
+        Grant { via: ["hyper", "http"], caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Grant { via: ["hyper", "http", "schedule"], caps: [.Clock] }
+        Grant { via: ["hyper", "tls"], caps: [.Fs] }
+        Grant { via: ["hyper", "http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["sql.pg", "pg"], caps: [.Clock, .Fs, .Net, .Random] }
+    ]
+}

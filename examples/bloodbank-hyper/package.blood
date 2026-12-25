@@ -1,14 +1,23 @@
-/// Blood Bank API spike on hyper-blood (v0.4.0). See README.md for the build status on macOS.
+/// Blood Bank API on hyper-blood (v0.4.0), pinned to Blood 0.0.22 in this folder's workspace.blood.
 Package {
     name: "bloodbank_hyper"
     version: "0.1.0"
     src: "src"
     entry: "bloodbank_hyper.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
         Dep {
             name: "hyper"
             source: .Git { url: "https://github.com/tunnckoCoreHQ/hyper-blood.git", tag: "v0.4.0", path: "pkg/hyper" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
+        Dep { name: "bloodbank", caps: [.Clock] }
+        Dep { name: "clot", caps: [.Clock] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }
+    ]
+    test_deps: [
+        Dep { name: "clot.test", caps: [.Clock] }
     ]
 }

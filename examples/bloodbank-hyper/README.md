@@ -1,182 +1,210 @@
-# Blood Bank on hyper-blood (spike)
+# Blood Bank on hyper-blood
 
-A minimal API skeleton for the Blood Bank demo on
-[hyper-blood](https://github.com/tunnckoCoreHQ/hyper-blood) `v0.4.0`.
-It defines a health check and an echo route so the toolchain, build and serve path are
-proven before the shared data model is mapped onto it.
+The Blood Bank JSON API on [hyper-blood](https://github.com/tunnckoCoreHQ/hyper-blood) `v0.4.0`,
+backed by the shared data layer `bloodbank` and the clot ORM. It implements the API contract of
+the shared BloodX frontend (`examples/bloodbank-web/README.md`, "API contract").
 
-## Status: blocked on Blood 0.0.23
+## Works on Blood 0.0.22 only
 
-hyper-blood `v0.4.0` (commit `42c855e62950ea9d9e7e3f002bc53f50b1dc740f`) targets Blood **0.0.22**.
-The clot workspace is pinned to Blood **0.0.23**, where `http.HtmlBuf`/`http.SafeHtml` were
-removed (the 0.0.23 stdlib moved HTML to the separate `html` package with `html.Html`).
-hyper-blood's own CI tracks this as issue
-[#139 "Blood 0.0.23 does not work here yet"](https://github.com/tunnckoCoreHQ/hyper-blood/issues/139).
+hyper-blood `v0.4.0` (commit `42c855e62950ea9d9e7e3f002bc53f50b1dc740f`) compiles on Blood
+**0.0.22**, not **0.0.23**. Blood 0.0.23 moved HTML to the separate `html` package
+(`http.HtmlBuf` is gone), and hyper-blood tracks that as
+[issue #139](https://github.com/tunnckoCoreHQ/hyper-blood/issues/139).
 
-`blood check` on the workspace with the `hyper` git dependency fails with 9 `unbound_name`
-rejections, all in two files of the fetched package:
+This folder is therefore a **self-contained mini-workspace pinned to 0.0.22** and is not a
+member of the root clot workspace (which stays on 0.0.23 and stays green):
 
+- `workspace.blood` here sets `toolchain: "0.0.22"` and `members: [".", "vendor/..."]`.
+- The root `workspace.blood` must **not** list `examples/bloodbank-hyper` as a member.
+
+Blood refuses workspace members or `.Path` dependencies outside the checkout root (symlinks are
+refused too), so the shared packages are copied under `vendor/`:
+
+| Path | Source | Notes |
+| --- | --- | --- |
+| `vendor/bloodbank-shared` | `examples/bloodbank-shared` | library source, tests removed |
+| `vendor/clot` | `pkg/clot` | library source, tests removed, batch paths in `package.blood` point at `vendor/clot/...` |
+| `vendor/clot.test` | `pkg/clot.test` | test harness |
+
+The library sources are unmodified and compile on 0.0.22 as-is. Only the vendored test files were
+removed because `vendor/clot/disk_concurrency_tests.blood` uses closure syntax that 0.0.22
+rejects; those tests are covered in the root workspace on 0.0.23. Keep these copies in sync with
+`examples/bloodbank-shared`, `pkg/clot` and `pkg/clot.test`.
+
+## Build, test and serve
+
+Run every command from `examples/bloodbank-hyper` with the 0.0.22 toolchain:
+
+```sh
+export PATH="$HOME/.blood/toolchains/v0.0.22:$PATH"
+# or: export BLOOD_TOOLCHAIN=0.0.22   (and keep the normal ~/.blood/bin on PATH)
+blood toolchain install 0.0.22        # once per machine (already installed here)
+
+blood pkg update                      # writes package.lock (hyper 0.4.0 + 17 deps)
+blood check                           # ok: check
+blood lint .                          # 0 findings for bloodbank_hyper
+blood test .                          # 5 route tests, all pass
+
+blood build bloodbank_hyper.main --dev -o /tmp/bloodbank-hyper-bin
+DATABASE=/tmp/bloodbank-hyper.db PORT=18090 /tmp/bloodbank-hyper-bin serve
 ```
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/oauth/provider/accounts.blood):79:23
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/oauth/provider/accounts.blood):85:13
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/openapi/page.blood):24:13
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/openapi/page.blood):54:25
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/openapi/page.blood):61:25
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/openapi/page.blood):67:30
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/openapi/page.blood):96:26
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/openapi/page.blood):109:24
-[load] rejected unbound_name: http.HtmlBuf (.blood/pkgs/<hash>/openapi/page.blood):137:27
-```
 
-There is no release or branch of hyper-blood newer than `v0.4.0` that supports 0.0.23 yet.
-Because of that the package is **not** a member of the clot workspace for now (see
-`workspace.blood`, explicit member list): `blood check` stays green on Blood 0.0.23.
+- `hyper.cli.run` starts a child process for `serve` (it restarts the server after a trap);
+  add `--children 0` to run it in the current process.
+- **`hyper.cli.run` reads the port from `--port` / `-p`, then the `PORT` environment variable,
+  then the default (8080).** The command above was verified with `PORT=18090` and no `--port`.
+- `DATABASE` selects the SQLite file (`bloodbank.db` in the current directory by default).
+- Other CLI commands work offline: `routes`, `openapi`, `mcp`, `security` (prefix them with
+  `DATABASE=/tmp/x.db` because `main` installs the schema before `hyper.cli.run`).
 
-## Verified on this machine (macOS arm64, Apple clang 21) with Blood 0.0.22
-
-hyper-blood works on macOS when the toolchain matches its pin. `blood toolchain install 0.0.22`
-was run, then the framework's own workspace and this skeleton were checked, built and served:
+From the repository root, keep verifying the 0.0.23 workspace:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood toolchain install 0.0.22
-
-# framework workspace: dependencies + typecheck
-cd /tmp/hyper-blood                 # git clone --branch v0.4.0 https://github.com/tunnckoCoreHQ/hyper-blood
-blood pkg lock                      # pkg: 17 verified dependencies
-blood check                         # ok: check   (exit 0)
-
-# framework example build + serve
-cd examples/shelf
-blood build shelf.main --dev -o /tmp/shelf-bin   # ok: built shelf.main -> /tmp/shelf-bin
-/tmp/shelf-bin serve --port 18081
-curl http://127.0.0.1:18081/books                # 200 []
-curl -X POST http://127.0.0.1:18081/books \
-     -H 'Content-Type: application/json' -d '{"title":"Dune"}'   # 201 {"id":1,"title":"Dune","read":false}
-curl http://127.0.0.1:18081/openapi.json         # 200, OpenAPI 3.1
+blood check                           # root workspace, 0.0.23: ok
 ```
 
-The skeleton in `src/main.blood` was checked in the same hyper-blood workspace
-(`examples/bloodbank-spike`, same source, `.Path { path: "../../pkg/hyper" }`):
+## Layout
+
+```
+workspace.blood      nested 0.0.22 workspace (this folder + vendor/)
+package.blood        hyper (git v0.4.0), bloodbank, clot, sql, sql.sqlite; clot.test test dep
+package.lock         lock for the nested workspace (0.0.22 stdlib refs)
+src/main.blood       main: SQLite file, schema install, CORS config, hyper.cli.run
+src/api.blood        @derive(hyper.Api) service, BloodBankLive layer, stock/transfusion helpers
+src/models.blood     DTOs, request schemas, ApiError (hyper.Failure), ContractErrors plugin
+src/api_tests.blood  hyper.testing route tests
+vendor/              unmodified library copies of bloodbank-shared, clot, clot.test
+```
+
+## Routes and statuses
+
+| Method | Path | Success | Failures |
+| --- | --- | --- | --- |
+| GET | `/health` | `200 {"status":"ok","service":"bloodbank-hyper"}` | |
+| GET | `/donors` (`?blood_group=`) | `200 [Donor]` (alive only) | |
+| POST | `/donors` `{name,email,blood_group,phone?}` | `201 Donor` | `409 email_taken`, `422 validation_failed` |
+| GET | `/patients` | `200 [Patient]` (alive only) | |
+| POST | `/patients` `{name,blood_group,hospital?}` | `201 Patient` | `422 validation_failed` |
+| GET | `/units` (`?status=&blood_group=`) | `200 [BloodUnit]` | |
+| POST | `/units` `{code,donor_id,blood_group,component,volume_ml,collected_at,expires_at}` | `201 BloodUnit` (starts `available`) | `409 code_taken`, `422 validation_failed` (unknown donor, group mismatch, bad component/expiry/volume) |
+| GET | `/stock` | `200 [{blood_group,units,volume_ml}]` (8 groups, `available` and not expired) | |
+| GET | `/expiring?days=7` | `200 [BloodUnit]`, soonest first (default 7, range 1..365) | `422 validation_failed` |
+| GET | `/transfusions` (`?patient_id=&unit_id=`) | `200 [Transfusion]`, newest first (`transfused_at DESC, id DESC`) | |
+| POST | `/transfusions` `{unit_id,patient_id,transfused_at?,notes?}` | `201 Transfusion`; marks the unit `transfused` | `404 not_found`, `409 unit_unavailable`/`unit_expired`, `422 incompatible`/`validation_failed` |
+
+Shapes match the web contract: bare arrays, epoch-millisecond `i64` timestamps, `Option` fields
+as `null`. DTOs mirror the shared entities (`Donor` with `version`/`deleted_at`, `Patient`
+without `version` as in the frontend README, `Transfusion {id,unit_id,patient_id,transfused_at,notes}`).
+
+Input schemas (`NewDonor`, `NewPatient`, `NewUnit`, `NewTransfusion`) derive `hyper.Schema`.
+Required fields are `Option` in the schema so missing/blank values reach the layer and fail with
+`422 validation_failed`; a wrong JSON type (for example `"volume_ml": "abc"`) or malformed JSON is
+rejected earlier by hyper with `400 validation_failed` / `invalid_json`.
+
+### Error bodies
+
+hyper answers failures as RFC 9457 `application/problem+json` (`title`, `status`, `detail`,
+`code`). The `ContractErrors` plugin rewrites those answers to the shared frontend contract:
+
+```json
+{"error":"A donor with this email already exists.","code":"email_taken","status":409}
+```
+
+`error` is `detail` (or `title` when `detail` is empty), and `code`/`status` keep the stable
+hyper problem fields. The shared BloodX frontend reads `body.error` first, so both shapes work.
+
+## CORS
+
+`web_cors()` in `src/main.blood` allows the shared BloodX frontend origins:
+
+- `http://127.0.0.1:18000`, `http://localhost:18000` (the static server in `bloodbank-web/README.md`)
+- `http://127.0.0.1:5173`, `http://localhost:5173` (dev server)
+- `http://127.0.0.1:8080`, `http://localhost:8080` (default API base)
+- `http://127.0.0.1:18080`, `http://localhost:18080` (mock API port)
+
+Preflight `OPTIONS` answers `204` with `Access-Control-Allow-Origin` for those origins and
+`Vary: Origin` on every answer.
+
+## SQLite: opened per request
+
+The layer opens the SQLite file **per request** with `sql.sqlite.Open(db_path, .{})` (WAL,
+`foreign_keys = ON`, `busy_ms = 5000`); `main` also opens it once at startup to run
+`bloodbank.tables()` (`CREATE TABLE IF NOT EXISTS ...`).
+
+Reason: Blood 0.0.22's `sql.Db` is a non-`shareable` service, while hyper's API layers implement
+`shareable service hyper.App` and are called from parallel workers. The compiler rejects a
+shareable layer with `needs { sql.Db }` ("mark sql.Db shareable too, or drop shareable"). The
+supported escape is to provide `sql.sqlite.Open` inside each operation, so each request has its
+own connection and no mutable state is shared across workers. The trade-off is one open/close per
+request; for this demo's data size it is fine, and it matches the "opened per request" option in
+the work package. Tests use a per-test SQLite file under the package folder so state persists
+between `hyper.testing` requests in the same test.
+
+The shared `bloodbank` functions do the work: `create_donor`, `list_donors`, `create_patient`,
+`list_patients`, `create_unit`, `list_units`, `stock_by_group`, `expiring_within`, `transfuse`,
+`compatible`. `/stock` needs the total volume per group as well as the count, so it queries
+`bloodbank.BloodUnit` (the shared entity's public query API) once; `/transfusions` lists all
+transfusions with `bloodbank.Transfusion` ordered newest first. `POST /transfusions` calls
+`bloodbank.transfuse` (transaction, compatibility matrix, unit status), then patches
+`transfused_at` when the client supplies it.
+
+## Verified on this machine (macOS arm64, Blood 0.0.22)
 
 ```sh
-blood check                         # ok: check   (exit 0)
-blood build bloodbank_hyper.main --dev -o /tmp/bloodbank-hyper-bin
-/tmp/bloodbank-hyper-bin serve --port 18082
-curl http://127.0.0.1:18082/health               # 200 {"status":"ok","service":"bloodbank-hyper"}
-curl 'http://127.0.0.1:18082/echo?message=O-'    # 200 {"message":"O-"}
-curl http://127.0.0.1:18082/echo                 # 400 application/problem+json, issues[0].path = query.message
-/tmp/bloodbank-hyper-bin routes                  # GET /health, GET /echo
+$ blood pkg update
+pkg: updated lockfile (17 change(s))
+$ blood check
+ok: check
+$ blood test .
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
 ```
 
-Note: Blood 0.0.23 refuses to run a checkout pinned to 0.0.22 unless `BLOOD_TOOLCHAIN=0.0.22`
-is set (`blood: ./workspace.blood pins Blood 0.0.22, which is older than the minimum allowed
-checkout pin 0.0.23`). On the `v0.4.0` tree the lock/check/build commands above worked without it
-because the workspace pin was resolved first; use the env var if a subcommand refuses.
+Real server run with `DATABASE=/tmp/bloodbank-hyper-live.db PORT=18090`:
+
+```sh
+$ curl -s http://127.0.0.1:18090/health
+{"status":"ok","service":"bloodbank-hyper"}
+
+$ curl -s -X OPTIONS http://127.0.0.1:18090/donors \
+    -H 'Origin: http://127.0.0.1:18000' \
+    -H 'Access-Control-Request-Method: POST' -i
+HTTP/1.1 204 No Content
+Access-Control-Allow-Origin: http://127.0.0.1:18000
+
+$ curl -s -X POST http://127.0.0.1:18090/donors -H 'Content-Type: application/json' \
+    -d '{"name":"Ada Lovelace","email":"ada@example.org","blood_group":"O-","phone":"+33 6 00 00 00 01"}'
+201 {"id":1,"name":"Ada Lovelace","email":"ada@example.org","blood_group":"O-","phone":"+33 6 00 00 00 01","last_donation_at":null,"created_at":1798228238401,"updated_at":1798228238401,"version":0,"deleted_at":null}
+
+$ curl -s -X POST http://127.0.0.1:18090/donors -H 'Content-Type: application/json' \
+    -d '{"name":"Ada Clone","email":"ada@example.org","blood_group":"A+"}'
+409 {"error":"A donor with this email already exists.","code":"email_taken","status":409}
+
+$ curl -s 'http://127.0.0.1:18090/stock'
+200 [{"blood_group":"A+","units":0,"volume_ml":0},...,{"blood_group":"O-","units":2,"volume_ml":650}]
+
+$ curl -s -X POST http://127.0.0.1:18090/transfusions -H 'Content-Type: application/json' \
+    -d '{"unit_id":3,"patient_id":2}'
+422 {"error":"The unit and patient blood groups are incompatible.","code":"incompatible","status":422}
+
+$ curl -s -X POST http://127.0.0.1:18090/transfusions -H 'Content-Type: application/json' \
+    -d '{"unit_id":3,"patient_id":1,"transfused_at":1700000000000,"notes":"round two"}'
+201 {"id":2,"unit_id":3,"patient_id":1,"transfused_at":1700000000000,"notes":"round two"}
+
+$ curl -s http://127.0.0.1:18090/transfusions
+200 [{"id":1,"unit_id":2,"patient_id":2,"transfused_at":1798228239004,"notes":null},{"id":2,"unit_id":3,"patient_id":1,"transfused_at":1700000000000,"notes":"round two"}]
+```
+
+`bloodbank-hyper-bin routes` lists all 11 operations; `openapi` prints OpenAPI 3.1.
 
 ## Re-enabling on Blood 0.0.23
 
-When hyper-blood ships a tag that supports 0.0.23:
+When hyper-blood ships a tag that compiles on 0.0.23 (issue #139 fixed):
 
-1. Change `tag` in `package.blood` to that tag (or `branch: "master"` while tracking it).
-2. Add the package dir back to `members` in the root `workspace.blood` (`examples/*` restores it).
-3. Add hyper's grants to the root `workspace.blood` (grants in a workspace member's
-   `package.blood` are refused: `grants are approved only in the root workspace.blood or
-   package.blood`). Install guide lines:
+1. Change the `hyper` tag in `package.blood` and add the package to the root `workspace.blood`
+   members with hyper's grants (see the root grant block: `hyper`, `hyper http schedule`,
+   `hyper tls`, `hyper http tls.io`); drop the nested workspace and `vendor/`.
+2. `blood pkg update`, `blood check`, `blood test`.
 
-   ```rust
-   Grant { via: ["hyper", "http"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-   Grant { via: ["hyper", "http", "schedule"], caps: [.Clock] }
-   Grant { via: ["hyper", "tls"], caps: [.Fs] }
-   Grant { via: ["hyper", "http", "tls.io"], caps: [.Fs, .Net] }
-   ```
-
-   Toolchain 0.0.23 currently refuses a second grant naming `tls`/`tls.io` in one workspace
-   (`'grants' names 'tls' twice`) because the `sql.pg` grants already use those names. The
-   `hyper` and `hyper http schedule` grants alone were accepted and were enough for the spike;
-   HTTPS/Redis/TLS paths will need a resolution from the parent (e.g. a workspace-level grant
-   merge or building the hyper example outside the clot workspace).
-4. `blood pkg lock` and `blood check`.
-
-Current `package.blood` (already committed, inactive):
-
-```rust
-Dep {
-    name: "hyper"
-    source: .Git { url: "https://github.com/tunnckoCoreHQ/hyper-blood.git", tag: "v0.4.0", path: "pkg/hyper" }
-    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
-}
-```
-
-Dependencies are not vendored; `blood pkg lock` fetches hyper and its stdlib peers
-(`http`, `cache`, `jsonrpc`, `regex`, `msgpack`, `tls`, `html`, `schedule`).
-
-## What the framework offers for the Blood Bank routes
-
-- **Routing and DTOs.** `@derive(hyper.Schema)` on a struct gives JSON encode/decode,
-  validation and OpenAPI schema. `@hyper.Schema(rename_all: "camelCase")`, `min_len`, `max`,
-  `format: "email"` etc. are available and checked before the layer runs. Responses are JSON by
-  default; failures return `application/problem+json`.
-- **Error status codes.** `@derive(hyper.Failure)` on an enum maps variants to
-  `@hyper.Failure(status: 404)` etc. Invalid input is `400 validation_failed` with an
-  `issues` list (`path`, `code`, `message`); malformed JSON is `400 invalid_json`. The
-  generated OpenAPI and typed clients carry those statuses.
-- **SQLite state.** `hyper.store.Store` is a key/value store (in-memory,
-  `hyper_sqlite.Store("app.db")` for SQLite, `hyper_redis.Store(url)` for Redis) for plugins
-  and simple JSON rows with `incr`/`change`; it has no queries/sorting. For the Blood Bank
-  relational model, use `bsqlite` (or clot) directly inside the layer, as the store docs say:
-  *"For a search or a sort, use a database such as Blood's `bsqlite` in your layer."*
-  `hyper_sqlite` lives in its own package (`pkg/hyper_sqlite`) and needs the `hyper_sqlite` dep
-  plus the `Grant { via: ["hyper_sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }` line.
-- **CORS.** `hyper.cors.Plugin(hyper.cors.Config { origins: ["https://frontend.example"] })`
-  in `provide`, with `methods`, `headers`, `expose`, `max_age`, `credentials`; `*` is refused.
-  Every answer carries `Vary: Origin`. Set the origin of the shared BloodX frontend here.
-- **Static files.** `hyper.static_files.Plugin(hyper.static_files.Config { root: "public",
-  prefix: "/assets", index: "index.html", fallback: "index.html" })` serves a folder when no
-  route matches, so the BloodX build can be served from `public/` with an SPA fallback.
-- **Health.** `hyper.health.Plugin(hyper.health.Config {})` answers `/healthz` and `/readyz`;
-  a `hyper.health.Checks` layer can ping the database.
-- **Tooling from one definition.** `serve`, `openapi` (`/openapi.json`, `/docs`),
-  `mcp`, `routes`, `security`, and typed clients (`client typescript`) are generated.
-  Tests run in memory: `hyper.testing.get(...).send().expect_status(...)`.
-- **Deployment.** `hyper.serve`/`hyper.run`/`hyper run ... -- serve` produce a single static
-  binary; `hyper.supervise`/`--children N` respawns after traps. No Vercel/serverless adapter is
-  provided by hyper-blood; the Vercel story for the demo has to be a container/VM binary or a
-  separate API example.
-
-## Planned routes (shared data model)
-
-Model contract: `Donor`, `BloodUnit`, `Patient`, `Transfusion` (soft delete on Donor/Patient,
-optimistic `version`, standard compatibility matrix, O- universal donor, AB+ universal
-recipient). Map each entity to a `hyper.Schema` DTO and a layer over the data store.
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/health` | Liveness (already implemented) |
-| GET | `/donors` | List donors (filters: `blood_group`, `include_deleted`) |
-| POST | `/donors` | Create donor (201; 409 `email_taken` via `hyper.Failure(status: 409)`) |
-| GET | `/donors/{id}` | One donor (404 `donor_missing`) |
-| PATCH | `/donors/{id}` | Update donor, `version` precondition (409 `version_conflict`) |
-| DELETE | `/donors/{id}` | Soft delete donor (204) |
-| GET | `/units` | List units (filters: `blood_group`, `status`, `component`) |
-| POST | `/units` | Register a collected unit (201; `expires_at` derived from component) |
-| GET | `/units/{id}` | One unit |
-| POST | `/units/{id}/reserve` | `available -> reserved` |
-| POST | `/units/{id}/transfuse` | `reserved/available -> transfused` |
-| GET | `/patients` | List patients |
-| POST | `/patients` | Create patient (201) |
-| GET | `/patients/{id}` | One patient |
-| PATCH | `/patients/{id}` | Update patient |
-| DELETE | `/patients/{id}` | Soft delete patient |
-| POST | `/transfusions` | Record a transfusion (`unit_id`, `patient_id`, `notes`); enforces the compatibility matrix and unit status (409/422) |
-| GET | `/transfusions` | List transfusions (filter by patient/unit) |
-| GET | `/compatibility` | Static compatibility matrix (`donor`/`recipient` groups) or `/compatibility/{unit}/{patient}` |
-
-Layer shape: a `layer BloodBankLive: BloodBank needs { Db }` backed by `bsqlite`
-(or clot entities) with the DTO mapping in the layer, and `hyper.Failure` variants for the
-status codes (404/409/422).
-
-## Files
-
-- `package.blood` — pinned `hyper` dependency (inactive until 0.0.23 support lands).
-- `src/main.blood` — health, echo, in-memory layer, `hyper.testing` tests.
+Until then this folder must stay outside the root workspace so `blood check` on 0.0.23 remains
+green.

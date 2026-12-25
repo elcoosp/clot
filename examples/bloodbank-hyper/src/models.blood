@@ -1,0 +1,258 @@
+/// Blood Bank API models: validated input schemas, response DTOs and the HTTP error mapping.
+namespace bloodbank_hyper
+
+@derive(hyper.Schema, Eq, Show)
+pub struct Health {
+    pub status: str,
+    pub service: str,
+}
+
+@derive(hyper.Schema, Eq, Show)
+pub struct DonorDto {
+    pub id: i64,
+    pub name: str,
+    pub email: str,
+    pub blood_group: str,
+    pub phone: Option<str>,
+    pub last_donation_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub version: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(hyper.Schema, Eq, Show)
+pub struct UnitDto {
+    pub id: i64,
+    pub code: str,
+    pub donor_id: i64,
+    pub blood_group: str,
+    pub component: str,
+    pub volume_ml: i64,
+    pub collected_at: i64,
+    pub expires_at: i64,
+    pub status: str,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub version: i64,
+}
+
+@derive(hyper.Schema, Eq, Show)
+pub struct PatientDto {
+    pub id: i64,
+    pub name: str,
+    pub blood_group: str,
+    pub hospital: Option<str>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(hyper.Schema, Eq, Show)
+pub struct TransfusionDto {
+    pub id: i64,
+    pub unit_id: i64,
+    pub patient_id: i64,
+    pub transfused_at: i64,
+    pub notes: Option<str>,
+}
+
+@derive(hyper.Schema, Eq, Show)
+pub struct StockRow {
+    pub blood_group: str,
+    pub units: i64,
+    pub volume_ml: i64,
+}
+
+/// Request body for `POST /donors`. `Option` fields keep missing values under our 422 check.
+@derive(hyper.Schema, Eq, Show)
+pub struct NewDonor {
+    pub name: Option<str>,
+    pub email: Option<str>,
+    pub blood_group: Option<str>,
+    pub phone: Option<str>,
+}
+
+@derive(hyper.Schema, Eq, Show)
+pub struct NewPatient {
+    pub name: Option<str>,
+    pub blood_group: Option<str>,
+    pub hospital: Option<str>,
+}
+
+@derive(hyper.Schema, Eq, Show)
+pub struct NewUnit {
+    pub code: Option<str>,
+    pub donor_id: Option<i64>,
+    pub blood_group: Option<str>,
+    pub component: Option<str>,
+    pub volume_ml: Option<i64>,
+    pub collected_at: Option<i64>,
+    pub expires_at: Option<i64>,
+}
+
+@derive(hyper.Schema, Eq, Show)
+pub struct NewTransfusion {
+    pub unit_id: Option<i64>,
+    pub patient_id: Option<i64>,
+    pub transfused_at: Option<i64>,
+    pub notes: Option<str>,
+}
+
+/// Failures answered by the API, with the statuses of the shared contract (404/409/422).
+@derive(hyper.Failure, Copy, Eq, Show)
+pub enum ApiError {
+    /// Some fields are missing or invalid.
+    @hyper.Failure(status: 422, code: "validation_failed") Validation,
+    /// There is no record with this id.
+    @hyper.Failure(status: 404, code: "not_found") NotFound,
+    /// A donor with this email already exists.
+    @hyper.Failure(status: 409, code: "email_taken") EmailTaken,
+    /// A blood unit with this code already exists.
+    @hyper.Failure(status: 409, code: "code_taken") CodeTaken,
+    /// The unit is not available.
+    @hyper.Failure(status: 409, code: "unit_unavailable") UnitUnavailable,
+    /// The unit has expired.
+    @hyper.Failure(status: 409, code: "unit_expired") UnitExpired,
+    /// The unit and patient blood groups are incompatible.
+    @hyper.Failure(status: 422, code: "incompatible") Incompatible,
+    /// The record was changed by another request.
+    @hyper.Failure(status: 409, code: "conflict") Conflict,
+    /// The database failed.
+    @hyper.Failure(status: 500, code: "internal") Internal,
+}
+
+/// Response body of a failure in the shared frontend contract: `{"error": "..."}` plus the
+/// hyper problem code and status so programmatic callers keep the stable code.
+@derive(std.Json)
+pub struct ErrorBody {
+    pub error: str,
+    pub code: str,
+    pub status: u16,
+}
+
+/// Rewrites hyper's problem+json failures to the web contract body `{"error": "message"}`.
+/// Problem codes, statuses and the `issues` of a schema validation are still in the response
+/// when the caller needs them (`hyper.Problem`), but `error` is always the first message.
+pub layer ContractErrors: hyper.App needs { hyper.App } {
+    fn handle(mut c: hyper.Ctx) -> http.Response {
+        let answer = hyper.App.handle(mut c)
+        if answer.status < 400 {
+            return answer
+        }
+        let text = match answer.body {
+            .Text(t) => t.clone(),
+            _ => return answer,
+        }
+        let p = try { std.json.decode<hyper.Problem>(text)? } catch { std.json.Bad { .. } => return answer }
+        let message = if p.detail.is_empty() { p.title.clone() } else { p.detail.clone() }
+        let body = std.json.encode(ErrorBody { error: message, code: p.code.clone(), status: p.status })
+        http.Response {
+            status: answer.status,
+            content_type: "application/json",
+            headers: answer.headers.clone(),
+            body: .Text(body),
+        }
+    }
+    ..
+}
+
+priv fn required_text(value: Option<str>, max_len: u64) -> str fails { ApiError } {
+    let .Some(raw) = value else { fail ApiError.Validation }
+    let trimmed = raw.trim()
+    if trimmed.is_empty() || trimmed.len() > max_len {
+        fail ApiError.Validation
+    }
+    trimmed.clone()
+}
+
+priv fn optional_text(value: Option<str>, max_len: u64) -> Option<str> fails { ApiError } {
+    match value {
+        .None => .None,
+        .Some(raw) => {
+            let trimmed = raw.trim()
+            if trimmed.is_empty() || trimmed.len() > max_len {
+                fail ApiError.Validation
+            }
+            .Some(trimmed.clone())
+        },
+    }
+}
+
+priv fn optional_note(value: Option<str>) -> Option<str> fails { ApiError } {
+    match value {
+        .None => .None,
+        .Some(raw) => {
+            let trimmed = raw.trim()
+            if trimmed.is_empty() {
+                .None
+            } else if trimmed.len() > 500 {
+                fail ApiError.Validation
+            } else {
+                .Some(trimmed.clone())
+            }
+        },
+    }
+}
+
+priv fn required_int(value: Option<i64>, positive: bool) -> i64 fails { ApiError } {
+    let .Some(n) = value else { fail ApiError.Validation }
+    if positive && n <= 0i64 {
+        fail ApiError.Validation
+    }
+    n
+}
+
+pub fn donor_view(d: bloodbank.Donor) -> DonorDto {
+    DonorDto {
+        id: d.id,
+        name: d.name.clone(),
+        email: d.email.clone(),
+        blood_group: d.blood_group.clone(),
+        phone: d.phone.clone(),
+        last_donation_at: d.last_donation_at,
+        created_at: d.created_at,
+        updated_at: d.updated_at,
+        version: d.version,
+        deleted_at: d.deleted_at,
+    }
+}
+
+pub fn unit_view(u: bloodbank.BloodUnit) -> UnitDto {
+    UnitDto {
+        id: u.id,
+        code: u.code.clone(),
+        donor_id: u.donor_id,
+        blood_group: u.blood_group.clone(),
+        component: u.component.clone(),
+        volume_ml: u.volume_ml,
+        collected_at: u.collected_at,
+        expires_at: u.expires_at,
+        status: u.status.clone(),
+        created_at: u.created_at,
+        updated_at: u.updated_at,
+        version: u.version,
+    }
+}
+
+pub fn patient_view(p: bloodbank.Patient) -> PatientDto {
+    PatientDto {
+        id: p.id,
+        name: p.name.clone(),
+        blood_group: p.blood_group.clone(),
+        hospital: p.hospital.clone(),
+        created_at: p.created_at,
+        updated_at: p.updated_at,
+        deleted_at: p.deleted_at,
+    }
+}
+
+pub fn transfusion_view(t: bloodbank.Transfusion) -> TransfusionDto {
+    TransfusionDto {
+        id: t.id,
+        unit_id: t.unit_id,
+        patient_id: t.patient_id,
+        transfused_at: t.transfused_at,
+        notes: t.notes.clone(),
+    }
+}

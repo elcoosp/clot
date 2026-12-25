@@ -1,59 +1,39 @@
-/// Blood Bank API spike on hyper-blood: health and echo only.
+/// Blood Bank API entry point: SQLite file, schema install, CORS for the shared web origin,
+/// and the hyper CLI (`serve`, `routes`, `openapi`, ...).
 namespace bloodbank_hyper
 
-@derive(hyper.Schema, Eq, Show)
-pub struct Health {
-    pub status: str,
-    pub service: str,
-}
-
-@derive(hyper.Schema, Eq, Show)
-pub struct Echo {
-    pub message: str,
-}
-
-@derive(hyper.Api)
-@hyper.api(title: "Blood Bank", version: "0.1.0")
-pub shareable service BloodBank {
-    /// Reports that the service is up.
-    @hyper.get(path: "/health")
-    fn health() -> Health
-
-    /// Echoes a message back.
-    @hyper.get(path: "/echo")
-    fn echo(message: str) -> Echo
-}
-
-pub layer BloodBankLive: BloodBank {
-    fn health() -> Health {
-        Health { status: "ok", service: "bloodbank-hyper" }
-    }
-
-    fn echo(message: str) -> Echo {
-        Echo { message: message.clone() }
+/// Origins of the shared BloodX frontend (static server on 18000, dev servers, local API).
+pub fn web_cors() -> hyper.cors.Config {
+    hyper.cors.Config {
+        origins: [
+            "http://127.0.0.1:18000",
+            "http://localhost:18000",
+            "http://127.0.0.1:5173",
+            "http://localhost:5173",
+            "http://127.0.0.1:8080",
+            "http://localhost:8080",
+            "http://127.0.0.1:18080",
+            "http://localhost:18080",
+        ],
     }
 }
 
+/// `DATABASE` names the SQLite file (`bloodbank.db` when unset); `PORT` picks the serve port.
 pub fn main() -> u8 needs { std.sys.Host } {
-    provide {
-        BloodBankLive, BloodBank.App,
-        hyper.openapi.Serve(hyper.openapi.Options {}),
-        hyper.llms.Serve(hyper.llms.Options {}),
-    } { hyper.cli.run("bloodbank") }
-}
-
-test "health reports ok" {
-    provide { BloodBankLive, BloodBank.App } {
-        let r = hyper.testing.get("/health").send()
-        r.expect_status(200)
-        r.expect_json(r#"{"status":"ok"}"#)
-    }
-}
-
-test "echo returns the message" {
-    provide { BloodBankLive, BloodBank.App } {
-        let r = hyper.testing.get("/echo").query("message", "O-").send()
-        r.expect_status(200)
-        r.expect_json(r#"{"message":"O-"}"#)
+    let file: str = std.sys.Env.var("DATABASE") ?? "bloodbank.db"
+    try {
+        provide { sql.sqlite.Open(file.clone(), .{}) } {
+            install()?
+        }
+        provide {
+            BloodBankLive(file),
+            BloodBank.App,
+            ContractErrors,
+            hyper.cors.Plugin(web_cors()),
+            hyper.openapi.Serve(hyper.openapi.Options {}),
+            hyper.llms.Serve(hyper.llms.Options {}),
+        } { hyper.cli.run("bloodbank") }
+    } catch {
+        _ => { std.sys.Stdio.eprintln("bloodbank-hyper: startup failed"); 1 },
     }
 }

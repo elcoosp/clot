@@ -1,0 +1,872 @@
+/// Parser for SQLite DDL emitted by `spatter.sqlite.create_table_sql` into an in-memory `Catalog`.
+/// Covers: CREATE TABLE [IF NOT EXISTS], columns (type, PK/AUTOINCREMENT, NOT NULL, UNIQUE,
+/// DEFAULT, REFERENCES/ON DELETE/ON UPDATE, CHECK), table constraints (PRIMARY KEY, UNIQUE,
+/// FOREIGN KEY, CHECK), WITHOUT ROWID / STRICT suffixes. No database is opened.
+namespace clot.migrate
+
+priv struct DdlScan {
+    pub s: str,
+    pub i: u64,
+}
+
+priv struct DdlUniq {
+    pub columns: Vec<str>,
+    pub is_pk: bool,
+}
+
+priv struct DdlActs {
+    pub del: str,
+    pub upd: str,
+}
+
+priv struct DdlIndex {
+    pub idx: IdxCat,
+    pub pk_origin: bool,
+}
+
+priv struct DdlTable {
+    pub name: str,
+    pub columns: Vec<ColCat>,
+    pub fks: Vec<FkCat>,
+    pub events: Vec<DdlUniq>,
+    pub pk_cols: Vec<str>,
+    pub without_rowid: bool,
+    pub strict: bool,
+}
+
+priv fn ddl_is_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn ddl_is_word_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 || b == 36u8 || b >= 128u8
+}
+
+priv fn ddl_skip_ws(mut sc: DdlScan) {
+    while sc.i < sc.s.len() && ddl_is_space(std.text.byte(sc.s, sc.i)) {
+        sc.i += 1u64
+    }
+}
+
+priv fn ddl_peek(mut sc: DdlScan) -> u8 {
+    ddl_skip_ws(mut sc)
+    if sc.i >= sc.s.len() { return 0u8 }
+    std.text.byte(sc.s, sc.i)
+}
+
+priv fn ddl_word_end(s: str, start: u64) -> u64 {
+    let i: u64 = start
+    while i < s.len() && ddl_is_word_byte(std.text.byte(s, i)) {
+        i += 1u64
+    }
+    i
+}
+
+priv fn ddl_kw_eq(s: str, start: u64, end: u64, kw: str) -> bool {
+    if end - start != kw.len() { return false }
+    for k in 0u64..kw.len() {
+        let a: u8 = std.text.byte(s, start + k)
+        let up: u8 = if a >= 97u8 && a <= 122u8 { a - 32u8 } else { a }
+        if up != std.text.byte(kw, k) { return false }
+    }
+    true
+}
+
+priv fn ddl_peek_kw(mut sc: DdlScan, kw: str) -> bool {
+    ddl_skip_ws(mut sc)
+    let end: u64 = ddl_word_end(sc.s, sc.i)
+    ddl_kw_eq(sc.s, sc.i, end, kw)
+}
+
+priv fn ddl_take_kw(mut sc: DdlScan, kw: str) -> bool {
+    ddl_skip_ws(mut sc)
+    let end: u64 = ddl_word_end(sc.s, sc.i)
+    let ok: bool = ddl_kw_eq(sc.s, sc.i, end, kw)
+    sc.i = end
+    ok
+}
+
+priv fn ddl_skip_word(mut sc: DdlScan) {
+    ddl_skip_ws(mut sc)
+    sc.i = ddl_word_end(sc.s, sc.i)
+}
+
+priv fn ddl_take_word(mut sc: DdlScan) -> str {
+    ddl_skip_ws(mut sc)
+    let start: u64 = sc.i
+    while sc.i < sc.s.len() && ddl_is_word_byte(std.text.byte(sc.s, sc.i)) {
+        sc.i += 1u64
+    }
+    std.text.ascii_upper_str(sc.s[start..sc.i].clone())
+}
+
+priv fn ddl_skip_quoted(mut sc: DdlScan, q: u8) {
+    let close: u8 = if q == 91u8 { 93u8 } else { q }
+    sc.i += 1u64
+    while sc.i < sc.s.len() {
+        let c: u8 = std.text.byte(sc.s, sc.i)
+        if c == close {
+            if close != 93u8 && sc.i + 1u64 < sc.s.len() && std.text.byte(sc.s, sc.i + 1u64) == close {
+                sc.i += 2u64
+            } else {
+                sc.i += 1u64
+                return
+            }
+        } else {
+            sc.i += 1u64
+        }
+    }
+}
+
+priv fn ddl_take_ident(mut sc: DdlScan) -> str {
+    ddl_skip_ws(mut sc)
+    if sc.i >= sc.s.len() { return "" }
+    let b: u8 = std.text.byte(sc.s, sc.i)
+    if b == 34u8 || b == 96u8 || b == 91u8 {
+        let close: u8 = if b == 91u8 { 93u8 } else { b }
+        sc.i += 1u64
+        let out: str = std.text.with_capacity(32u64)
+        let start: u64 = sc.i
+        while sc.i < sc.s.len() {
+            let c: u8 = std.text.byte(sc.s, sc.i)
+            if c == close {
+                if close != 93u8 && sc.i + 1u64 < sc.s.len() && std.text.byte(sc.s, sc.i + 1u64) == close {
+                    std.text.push(mut out, sc.s[start..sc.i + 1u64])
+                    sc.i += 2u64
+                    start = sc.i
+                    continue
+                }
+                std.text.push(mut out, sc.s[start..sc.i])
+                sc.i += 1u64
+                return out
+            }
+            sc.i += 1u64
+        }
+        std.text.push(mut out, sc.s[start..sc.i])
+        return out
+    }
+    let start: u64 = sc.i
+    while sc.i < sc.s.len() && ddl_is_word_byte(std.text.byte(sc.s, sc.i)) {
+        sc.i += 1u64
+    }
+    sc.s[start..sc.i].clone()
+}
+
+priv fn ddl_skip_group(mut sc: DdlScan) {
+    ddl_skip_ws(mut sc)
+    if sc.i >= sc.s.len() || std.text.byte(sc.s, sc.i) != 40u8 { return }
+    let depth: u64 = 0u64
+    while sc.i < sc.s.len() {
+        let b: u8 = std.text.byte(sc.s, sc.i)
+        if b == 40u8 {
+            depth += 1u64
+            sc.i += 1u64
+            continue
+        }
+        if b == 41u8 {
+            sc.i += 1u64
+            if depth > 0u64 { depth -= 1u64 }
+            if depth == 0u64 { return }
+            continue
+        }
+        if b == 39u8 || b == 34u8 || b == 96u8 {
+            ddl_skip_quoted(mut sc, b)
+            continue
+        }
+        sc.i += 1u64
+    }
+}
+
+priv fn ddl_read_group_raw(mut sc: DdlScan) -> str {
+    ddl_skip_ws(mut sc)
+    let start: u64 = sc.i
+    if sc.i >= sc.s.len() || std.text.byte(sc.s, sc.i) != 40u8 { return "" }
+    let depth: u64 = 0u64
+    while sc.i < sc.s.len() {
+        let b: u8 = std.text.byte(sc.s, sc.i)
+        if b == 40u8 {
+            depth += 1u64
+            sc.i += 1u64
+            continue
+        }
+        if b == 41u8 {
+            sc.i += 1u64
+            if depth > 0u64 { depth -= 1u64 }
+            if depth == 0u64 { return sc.s[start..sc.i].clone() }
+            continue
+        }
+        if b == 39u8 || b == 34u8 || b == 96u8 {
+            ddl_skip_quoted(mut sc, b)
+            continue
+        }
+        sc.i += 1u64
+    }
+    sc.s[start..sc.i].clone()
+}
+
+priv fn ddl_read_paren_idents(mut sc: DdlScan) -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity<str>(2u64)
+    ddl_skip_ws(mut sc)
+    if sc.i >= sc.s.len() || std.text.byte(sc.s, sc.i) != 40u8 { return out }
+    sc.i += 1u64
+    while sc.i < sc.s.len() {
+        ddl_skip_ws(mut sc)
+        if sc.i >= sc.s.len() { return out }
+        let b: u8 = std.text.byte(sc.s, sc.i)
+        if b == 41u8 {
+            sc.i += 1u64
+            return out
+        }
+        if b == 44u8 {
+            sc.i += 1u64
+            continue
+        }
+        let id: str = ddl_take_ident(mut sc)
+        if id.len() == 0u64 {
+            sc.i += 1u64
+            continue
+        }
+        if std.text.eq_ignore_ascii_case(id, "ASC") || std.text.eq_ignore_ascii_case(id, "DESC") { continue }
+        if std.text.eq_ignore_ascii_case(id, "COLLATE") {
+            let _ = ddl_take_ident(mut sc)
+            continue
+        }
+        out.push(id)
+    }
+    out
+}
+
+priv fn ddl_is_constraint_kw(s: str, start: u64, end: u64) -> bool {
+    ddl_kw_eq(s, start, end, "PRIMARY") || ddl_kw_eq(s, start, end, "NOT")
+        || ddl_kw_eq(s, start, end, "NULL") || ddl_kw_eq(s, start, end, "UNIQUE")
+        || ddl_kw_eq(s, start, end, "DEFAULT") || ddl_kw_eq(s, start, end, "REFERENCES")
+        || ddl_kw_eq(s, start, end, "CHECK") || ddl_kw_eq(s, start, end, "CONSTRAINT")
+        || ddl_kw_eq(s, start, end, "COLLATE") || ddl_kw_eq(s, start, end, "GENERATED")
+        || ddl_kw_eq(s, start, end, "AS")
+}
+
+priv fn ddl_outer_paren_single(t: str) -> bool {
+    if t.len() < 2u64 { return false }
+    if std.text.byte(t, 0u64) != 40u8 || std.text.byte(t, t.len() - 1u64) != 41u8 { return false }
+    let depth: u64 = 0u64
+    let i: u64 = 0u64
+    while i < t.len() {
+        let b: u8 = std.text.byte(t, i)
+        if b == 39u8 || b == 34u8 || b == 96u8 {
+            let close: u8 = b
+            i += 1u64
+            while i < t.len() {
+                if std.text.byte(t, i) == close {
+                    if i + 1u64 < t.len() && std.text.byte(t, i + 1u64) == close {
+                        i += 2u64
+                    } else {
+                        i += 1u64
+                        break
+                    }
+                } else {
+                    i += 1u64
+                }
+            }
+            continue
+        }
+        if b == 40u8 { depth += 1u64 }
+        if b == 41u8 {
+            depth -= 1u64
+            if depth == 0u64 && i + 1u64 < t.len() { return false }
+        }
+        i += 1u64
+    }
+    depth == 0u64
+}
+
+priv fn ddl_strip_default_parens(raw: str) -> str {
+    let t: str = std.text.trim(raw)
+    if t.len() >= 2u64 && ddl_outer_paren_single(t) {
+        return std.text.trim(t[1u64..t.len() - 1u64])
+    }
+    t
+}
+
+priv fn ddl_read_default(mut sc: DdlScan) -> str {
+    ddl_skip_ws(mut sc)
+    let start: u64 = sc.i
+    if sc.i < sc.s.len() {
+        let b: u8 = std.text.byte(sc.s, sc.i)
+        if b == 40u8 {
+            let _ = ddl_read_group_raw(mut sc)
+        } else if b == 39u8 || b == 34u8 || b == 96u8 {
+            ddl_skip_quoted(mut sc, b)
+        } else {
+            if b == 43u8 || b == 45u8 {
+                sc.i += 1u64
+                ddl_skip_ws(mut sc)
+            }
+            if sc.i + 1u64 < sc.s.len()
+                && (std.text.byte(sc.s, sc.i) == 120u8 || std.text.byte(sc.s, sc.i) == 88u8)
+                && std.text.byte(sc.s, sc.i + 1u64) == 39u8 {
+                sc.i += 1u64
+                ddl_skip_quoted(mut sc, 39u8)
+            } else {
+                while sc.i < sc.s.len() {
+                    let c: u8 = std.text.byte(sc.s, sc.i)
+                    if ddl_is_space(c) || c == 44u8 || c == 41u8 { break }
+                    sc.i += 1u64
+                }
+            }
+        }
+    }
+    ddl_strip_default_parens(sc.s[start..sc.i].clone())
+}
+
+priv fn ddl_skip_on_conflict(mut sc: DdlScan) {
+    if ddl_peek_kw(mut sc, "ON") {
+        ddl_skip_word(mut sc)
+        if ddl_peek_kw(mut sc, "CONFLICT") {
+            ddl_skip_word(mut sc)
+            ddl_skip_word(mut sc)
+        }
+    }
+}
+
+priv fn ddl_skip_pk_tail(mut sc: DdlScan) {
+    while sc.i < sc.s.len() {
+        if ddl_peek_kw(mut sc, "ASC") || ddl_peek_kw(mut sc, "DESC") || ddl_peek_kw(mut sc, "AUTOINCREMENT") {
+            ddl_skip_word(mut sc)
+            continue
+        }
+        if ddl_peek_kw(mut sc, "ON") {
+            ddl_skip_on_conflict(mut sc)
+            continue
+        }
+        break
+    }
+}
+
+priv fn ddl_take_fk_action(mut sc: DdlScan) -> str {
+    if ddl_peek_kw(mut sc, "NO") {
+        ddl_skip_word(mut sc)
+        ddl_skip_word(mut sc)
+        return "NO ACTION"
+    }
+    if ddl_peek_kw(mut sc, "SET") {
+        ddl_skip_word(mut sc)
+        let w2: str = ddl_take_word(mut sc)
+        if w2 == "NULL" { return "SET NULL" }
+        if w2 == "DEFAULT" { return "SET DEFAULT" }
+        return w2
+    }
+    ddl_take_word(mut sc)
+}
+
+priv fn ddl_parse_fk_actions(mut sc: DdlScan) -> DdlActs {
+    let del: str = "NO ACTION"
+    let upd: str = "NO ACTION"
+    while sc.i < sc.s.len() {
+        if ddl_peek_kw(mut sc, "ON") {
+            ddl_skip_word(mut sc)
+            let is_del: bool = ddl_peek_kw(mut sc, "DELETE")
+            let is_upd: bool = ddl_peek_kw(mut sc, "UPDATE")
+            ddl_skip_word(mut sc)
+            let act: str = ddl_take_fk_action(mut sc)
+            if is_del { del = act } else if is_upd { upd = act }
+            continue
+        }
+        if ddl_peek_kw(mut sc, "MATCH") {
+            ddl_skip_word(mut sc)
+            ddl_skip_word(mut sc)
+            continue
+        }
+        if ddl_peek_kw(mut sc, "INITIALLY") {
+            ddl_skip_word(mut sc)
+            ddl_skip_word(mut sc)
+            continue
+        }
+        if ddl_peek_kw(mut sc, "DEFERRABLE") {
+            ddl_skip_word(mut sc)
+            if ddl_peek_kw(mut sc, "INITIALLY") {
+                ddl_skip_word(mut sc)
+                ddl_skip_word(mut sc)
+            }
+            continue
+        }
+        if ddl_peek_kw(mut sc, "NOT") {
+            let save: u64 = sc.i
+            ddl_skip_word(mut sc)
+            if ddl_peek_kw(mut sc, "DEFERRABLE") {
+                ddl_skip_word(mut sc)
+                if ddl_peek_kw(mut sc, "INITIALLY") {
+                    ddl_skip_word(mut sc)
+                    ddl_skip_word(mut sc)
+                }
+                continue
+            }
+            sc.i = save
+            break
+        }
+        break
+    }
+    DdlActs { del: del, upd: upd }
+}
+
+/// Parses `REFERENCES t [(col)] [ON DELETE/UPDATE ...]` (the REFERENCES word is already consumed).
+priv fn ddl_parse_reference(mut sc: DdlScan, from_col: str) -> FkCat {
+    let ref_table: str = ddl_take_ident(mut sc)
+    let to_col: str = ""
+    if ddl_peek(mut sc) == 40u8 {
+        let cols: Vec<str> = ddl_read_paren_idents(mut sc)
+        if cols.len() > 0u64 { to_col = cols[0u64].clone() }
+    }
+    let acts: DdlActs = ddl_parse_fk_actions(mut sc)
+    FkCat {
+        from: from_col.clone(),
+        to_table: ref_table,
+        to_col: to_col,
+        on_delete: acts.del.clone(),
+        on_update: acts.upd.clone(),
+    }
+}
+
+priv fn ddl_parse_column(mut sc: DdlScan, mut dt: DdlTable) {
+    let name: str = ddl_take_ident(mut sc)
+    ddl_skip_ws(mut sc)
+    let tstart: u64 = sc.i
+    let depth: u64 = 0u64
+    while sc.i < sc.s.len() {
+        let b: u8 = std.text.byte(sc.s, sc.i)
+        if b == 40u8 {
+            depth += 1u64
+            sc.i += 1u64
+            continue
+        }
+        if b == 41u8 {
+            if depth == 0u64 { break }
+            depth -= 1u64
+            sc.i += 1u64
+            continue
+        }
+        if b == 44u8 && depth == 0u64 { break }
+        if b == 39u8 || b == 34u8 || b == 96u8 {
+            ddl_skip_quoted(mut sc, b)
+            continue
+        }
+        if depth == 0u64 && ddl_is_space(b) {
+            let save: u64 = sc.i
+            ddl_skip_ws(mut sc)
+            if sc.i >= sc.s.len() { break }
+            let nb: u8 = std.text.byte(sc.s, sc.i)
+            if nb == 44u8 || nb == 41u8 { break }
+            let lend: u64 = ddl_word_end(sc.s, sc.i)
+            let is_kw: bool = ddl_is_constraint_kw(sc.s, sc.i, lend)
+            sc.i = save
+            if is_kw { break }
+            sc.i = save + 1u64
+            continue
+        }
+        sc.i += 1u64
+    }
+    let ty: str = canon_type(sc.s[tstart..sc.i])
+    let has_nn: bool = false
+    let def: Option<str> = Option<str>.None
+
+    while sc.i < sc.s.len() {
+        ddl_skip_ws(mut sc)
+        if sc.i >= sc.s.len() { break }
+        let b: u8 = std.text.byte(sc.s, sc.i)
+        if b == 44u8 || b == 41u8 { break }
+        if ddl_peek_kw(mut sc, "CONSTRAINT") {
+            ddl_skip_word(mut sc)
+            let _ = ddl_take_ident(mut sc)
+            continue
+        }
+        if ddl_peek_kw(mut sc, "PRIMARY") {
+            ddl_skip_word(mut sc)
+            ddl_skip_word(mut sc)
+            dt.pk_cols.push(name.clone())
+            dt.events.push(DdlUniq { columns: [name.clone()], is_pk: true })
+            ddl_skip_pk_tail(mut sc)
+            continue
+        }
+        if ddl_peek_kw(mut sc, "NOT") {
+            ddl_skip_word(mut sc)
+            if ddl_peek_kw(mut sc, "NULL") { ddl_skip_word(mut sc) }
+            ddl_skip_on_conflict(mut sc)
+            has_nn = true
+            continue
+        }
+        if ddl_peek_kw(mut sc, "NULL") {
+            ddl_skip_word(mut sc)
+            ddl_skip_on_conflict(mut sc)
+            continue
+        }
+        if ddl_peek_kw(mut sc, "UNIQUE") {
+            ddl_skip_word(mut sc)
+            ddl_skip_on_conflict(mut sc)
+            dt.events.push(DdlUniq { columns: [name.clone()], is_pk: false })
+            continue
+        }
+        if ddl_peek_kw(mut sc, "DEFAULT") {
+            ddl_skip_word(mut sc)
+            let raw: str = ddl_read_default(mut sc)
+            def = norm_default(Option.Some(raw))
+            continue
+        }
+        if ddl_peek_kw(mut sc, "REFERENCES") {
+            ddl_skip_word(mut sc)
+            dt.fks.push(ddl_parse_reference(mut sc, name))
+            continue
+        }
+        if ddl_peek_kw(mut sc, "CHECK") {
+            ddl_skip_word(mut sc)
+            ddl_skip_group(mut sc)
+            continue
+        }
+        if ddl_peek_kw(mut sc, "COLLATE") {
+            ddl_skip_word(mut sc)
+            let _ = ddl_take_ident(mut sc)
+            continue
+        }
+        if ddl_peek_kw(mut sc, "GENERATED") {
+            ddl_skip_word(mut sc)
+            while sc.i < sc.s.len() {
+                if ddl_peek_kw(mut sc, "ALWAYS") || ddl_peek_kw(mut sc, "STORED") || ddl_peek_kw(mut sc, "VIRTUAL") {
+                    ddl_skip_word(mut sc)
+                    continue
+                }
+                if ddl_peek_kw(mut sc, "AS") {
+                    ddl_skip_word(mut sc)
+                    ddl_skip_group(mut sc)
+                    continue
+                }
+                break
+            }
+            continue
+        }
+        if ddl_peek_kw(mut sc, "AS") {
+            ddl_skip_word(mut sc)
+            ddl_skip_group(mut sc)
+            if ddl_peek_kw(mut sc, "STORED") || ddl_peek_kw(mut sc, "VIRTUAL") { ddl_skip_word(mut sc) }
+            continue
+        }
+        let on_kw: bool = ddl_peek_kw(mut sc, "ON")
+        let wend: u64 = ddl_word_end(sc.s, sc.i)
+        if wend > sc.i {
+            ddl_skip_word(mut sc)
+            if on_kw {
+                if ddl_peek_kw(mut sc, "CONFLICT") {
+                    ddl_skip_word(mut sc)
+                    ddl_skip_word(mut sc)
+                }
+            }
+            continue
+        }
+        sc.i += 1u64
+    }
+    dt.columns.push(ColCat {
+        name: name,
+        sql_type: ty,
+        not_null: has_nn,
+        default_expr: def,
+        pk: false,
+        unique: false,
+    })
+}
+
+priv fn ddl_parse_table_constraint(mut sc: DdlScan, mut dt: DdlTable) {
+    if ddl_peek_kw(mut sc, "CONSTRAINT") {
+        ddl_skip_word(mut sc)
+        let _ = ddl_take_ident(mut sc)
+    }
+    if ddl_peek_kw(mut sc, "PRIMARY") {
+        ddl_skip_word(mut sc)
+        ddl_skip_word(mut sc)
+        let cols: Vec<str> = ddl_read_paren_idents(mut sc)
+        dt.pk_cols = cols.clone()
+        dt.events.push(DdlUniq { columns: cols.clone(), is_pk: true })
+        ddl_skip_on_conflict(mut sc)
+        return
+    }
+    if ddl_peek_kw(mut sc, "UNIQUE") {
+        ddl_skip_word(mut sc)
+        let cols: Vec<str> = ddl_read_paren_idents(mut sc)
+        dt.events.push(DdlUniq { columns: cols.clone(), is_pk: false })
+        ddl_skip_on_conflict(mut sc)
+        return
+    }
+    if ddl_peek_kw(mut sc, "CHECK") {
+        ddl_skip_word(mut sc)
+        ddl_skip_group(mut sc)
+        return
+    }
+    if ddl_peek_kw(mut sc, "FOREIGN") {
+        ddl_skip_word(mut sc)
+        ddl_skip_word(mut sc)
+        let cols: Vec<str> = ddl_read_paren_idents(mut sc)
+        ddl_skip_word(mut sc)
+        let ref_table: str = ddl_take_ident(mut sc)
+        let refcols: Vec<str> = if ddl_peek(mut sc) == 40u8 {
+            ddl_read_paren_idents(mut sc)
+        } else {
+            Vec.with_capacity<str>(0u64)
+        }
+        let acts: DdlActs = ddl_parse_fk_actions(mut sc)
+        for k in 0u64..cols.len() {
+            let to_col: str = if k < refcols.len() { refcols[k].clone() } else { "" }
+            dt.fks.push(FkCat {
+                from: cols[k].clone(),
+                to_table: ref_table.clone(),
+                to_col: to_col,
+                on_delete: acts.del.clone(),
+                on_update: acts.upd.clone(),
+            })
+        }
+        return
+    }
+    ddl_skip_word(mut sc)
+}
+
+priv fn ddl_parse_items(mut sc: DdlScan, mut dt: DdlTable) {
+    while sc.i < sc.s.len() {
+        ddl_skip_ws(mut sc)
+        if sc.i >= sc.s.len() { return }
+        let b: u8 = std.text.byte(sc.s, sc.i)
+        if b == 41u8 {
+            sc.i += 1u64
+            return
+        }
+        if b == 44u8 {
+            sc.i += 1u64
+            continue
+        }
+        if ddl_peek_kw(mut sc, "CONSTRAINT") || ddl_peek_kw(mut sc, "PRIMARY") || ddl_peek_kw(mut sc, "UNIQUE")
+            || ddl_peek_kw(mut sc, "CHECK") || ddl_peek_kw(mut sc, "FOREIGN") {
+            ddl_parse_table_constraint(mut sc, mut dt)
+        } else {
+            ddl_parse_column(mut sc, mut dt)
+        }
+    }
+}
+
+priv fn ddl_trim_stmt(raw: str) -> str {
+    let t: str = std.text.trim(raw)
+    while t.len() > 0u64 && t.ends_with(";") {
+        t = std.text.trim(t[0u64..t.len() - 1u64])
+    }
+    t
+}
+
+priv fn ddl_parse_one(raw: str) -> Option<DdlTable> {
+    let sql: str = ddl_trim_stmt(raw)
+    if sql.len() == 0u64 { return Option<DdlTable>.None }
+    let sc = DdlScan { s: sql, i: 0u64 }
+    if !ddl_take_kw(mut sc, "CREATE") { return Option<DdlTable>.None }
+    if ddl_peek_kw(mut sc, "TEMP") || ddl_peek_kw(mut sc, "TEMPORARY") {
+        ddl_skip_word(mut sc)
+    }
+    if !ddl_take_kw(mut sc, "TABLE") { return Option<DdlTable>.None }
+    if ddl_peek_kw(mut sc, "IF") {
+        ddl_skip_word(mut sc)
+        if ddl_peek_kw(mut sc, "NOT") { ddl_skip_word(mut sc) }
+        if ddl_peek_kw(mut sc, "EXISTS") { ddl_skip_word(mut sc) }
+    }
+    let name: str = ddl_take_ident(mut sc)
+    if name.len() == 0u64 || ddl_peek(mut sc) != 40u8 { return Option<DdlTable>.None }
+    sc.i += 1u64
+    let dt = DdlTable {
+        name: name.clone(),
+        columns: Vec.with_capacity<ColCat>(8u64),
+        fks: Vec.with_capacity<FkCat>(0u64),
+        events: Vec.with_capacity<DdlUniq>(4u64),
+        pk_cols: Vec.with_capacity<str>(2u64),
+        without_rowid: false,
+        strict: false,
+    }
+    ddl_parse_items(mut sc, mut dt)
+    while sc.i < sc.s.len() {
+        ddl_skip_ws(mut sc)
+        if sc.i >= sc.s.len() { break }
+        let b: u8 = std.text.byte(sc.s, sc.i)
+        if b == 44u8 || b == 59u8 {
+            sc.i += 1u64
+            continue
+        }
+        if ddl_peek_kw(mut sc, "WITHOUT") {
+            ddl_skip_word(mut sc)
+            if ddl_take_kw(mut sc, "ROWID") {
+                dt.without_rowid = true
+            }
+            continue
+        }
+        if ddl_peek_kw(mut sc, "STRICT") {
+            ddl_skip_word(mut sc)
+            dt.strict = true
+            continue
+        }
+        let wend: u64 = ddl_word_end(sc.s, sc.i)
+        if wend > sc.i { sc.i = wend } else { sc.i += 1u64 }
+    }
+    Option.Some(dt)
+}
+
+priv fn ddl_cols_eq(a: [str], b: [str]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0u64..a.len() {
+        if !std.text.eq_ignore_ascii_case(a[i], b[i]) { return false }
+    }
+    true
+}
+
+priv fn ddl_finish_table(dt: DdlTable) -> TableCat {
+    let rowid_alias: bool = false
+    if !dt.without_rowid && dt.pk_cols.len() == 1u64 {
+        for k in 0u64..dt.columns.len() {
+            if std.text.eq_ignore_ascii_case(dt.columns[k].name, dt.pk_cols[0u64]) {
+                if dt.columns[k].sql_type == "INTEGER" { rowid_alias = true }
+            }
+        }
+    }
+
+    let pk_integer: bool = if dt.without_rowid && dt.pk_cols.len() == 1u64 {
+        let hit: bool = false
+        for k in 0u64..dt.columns.len() {
+            if std.text.eq_ignore_ascii_case(dt.columns[k].name, dt.pk_cols[0u64])
+                && dt.columns[k].sql_type == "INTEGER" {
+                hit = true
+            }
+        }
+        hit
+    } else {
+        false
+    }
+
+    let ev_order: Vec<u64> = Vec.with_capacity<u64>(dt.events.len())
+    for ei in 0u64..dt.events.len() {
+        if pk_integer && dt.events[ei].is_pk { continue }
+        ev_order.push(ei)
+    }
+    if pk_integer {
+        for ei in 0u64..dt.events.len() {
+            if dt.events[ei].is_pk { ev_order.push(ei) }
+        }
+    }
+
+    let built: Vec<DdlIndex> = Vec.with_capacity<DdlIndex>(dt.events.len())
+    let seq: u64 = 0u64
+    for oi in 0u64..ev_order.len() {
+        let ei: u64 = ev_order[oi]
+        if dt.events[ei].is_pk && rowid_alias { continue }
+        let found: Option<u64> = Option<u64>.None
+        for k in 0u64..built.len() {
+            if ddl_cols_eq(built[k].idx.columns, dt.events[ei].columns) { found = Option.Some(k) }
+        }
+        match found {
+            Option.Some(fk_i) => {
+                if dt.events[ei].is_pk {
+                    let old_idx: IdxCat = built[fk_i].idx.clone()
+                    built[fk_i] = DdlIndex { idx: old_idx, pk_origin: true }
+                }
+                continue
+            },
+            Option.None => {},
+        }
+        seq += 1u64
+        let nm: str = "sqlite_autoindex_${dt.name}_${seq}"
+        let entry = DdlIndex {
+            idx: IdxCat { name: nm, unique: true, columns: dt.events[ei].columns.clone() },
+            pk_origin: dt.events[ei].is_pk,
+        }
+        built.push(entry)
+    }
+
+    let cols: Vec<ColCat> = Vec.with_capacity<ColCat>(dt.columns.len())
+    for k in 0u64..dt.columns.len() {
+        let is_pk: bool = false
+        for j in 0u64..dt.pk_cols.len() {
+            if std.text.eq_ignore_ascii_case(dt.columns[k].name, dt.pk_cols[j]) { is_pk = true }
+        }
+        let uniq: bool = false
+        for j in 0u64..built.len() {
+            if !built[j].pk_origin && built[j].idx.columns.len() == 1u64
+                && std.text.eq_ignore_ascii_case(dt.columns[k].name, built[j].idx.columns[0u64]) {
+                uniq = true
+            }
+        }
+        cols.push(ColCat {
+            name: dt.columns[k].name.clone(),
+            sql_type: dt.columns[k].sql_type.clone(),
+            not_null: if is_pk && (dt.without_rowid || (dt.strict && !rowid_alias)) { true } else { dt.columns[k].not_null },
+            default_expr: dt.columns[k].default_expr.clone(),
+            pk: is_pk,
+            unique: uniq,
+        })
+    }
+
+    let indexes: Vec<IdxCat> = Vec.with_capacity<IdxCat>(built.len())
+    for k in 0u64..built.len() {
+        indexes.push(built[k].idx.clone())
+    }
+    indexes.sort_by(|a: IdxCat, b: IdxCat| -> std.Ordering { std.text.cmp(a.name, b.name) })
+
+    TableCat { name: dt.name.clone(), columns: cols, fks: dt.fks.clone(), indexes: indexes }
+}
+
+priv fn ddl_pk_of(tables: [TableCat], table_name: str) -> str {
+    for i in 0u64..tables.len() {
+        if tables[i].name == table_name {
+            for j in 0u64..tables[i].columns.len() {
+                if tables[i].columns[j].pk {
+                    return tables[i].columns[j].name.clone()
+                }
+            }
+        }
+    }
+    ""
+}
+
+priv fn ddl_fk_cmp(a: FkCat, b: FkCat) -> std.Ordering {
+    std.text.cmp(a.from, b.from)
+        .then(std.text.cmp(a.to_table, b.to_table))
+        .then(std.text.cmp(a.to_col, b.to_col))
+        .then(std.text.cmp(a.on_delete, b.on_delete))
+        .then(std.text.cmp(a.on_update, b.on_update))
+}
+
+/// Builds the in-memory catalog by parsing the DDL (without a database), same conventions
+/// as `live_catalog`: tables sorted by name, ordinal columns, sorted fks, auto-generated indexes.
+pub fn catalog_from_ddl(tables: [clot.Table]) -> Catalog from {} {
+    let cats: Vec<TableCat> = Vec.with_capacity<TableCat>(tables.len())
+    for i in 0u64..tables.len() {
+        match ddl_parse_one(tables[i].create_sql.clone()) {
+            Option.Some(t) => cats.push(ddl_finish_table(t)),
+            Option.None => {},
+        }
+    }
+    for i in 0u64..cats.len() {
+        if cats[i].fks.len() == 0u64 { continue }
+        let t: TableCat = cats[i].clone()
+        let fks: Vec<FkCat> = Vec.with_capacity<FkCat>(t.fks.len())
+        for j in 0u64..t.fks.len() {
+            let f: FkCat = t.fks[j].clone()
+            let to_col: str = if f.to_col.len() == 0u64 {
+                ddl_pk_of(cats, f.to_table)
+            } else {
+                f.to_col.clone()
+            }
+            fks.push(FkCat {
+                from: f.from.clone(),
+                to_table: f.to_table.clone(),
+                to_col: to_col,
+                on_delete: f.on_delete.clone(),
+                on_update: f.on_update.clone(),
+            })
+        }
+        fks.sort_by(|a: FkCat, b: FkCat| -> std.Ordering { ddl_fk_cmp(a, b) })
+        cats[i] = TableCat {
+            name: t.name.clone(),
+            columns: t.columns.clone(),
+            fks: fks,
+            indexes: t.indexes.clone(),
+        }
+    }
+    cats.sort_by(|a: TableCat, b: TableCat| -> std.Ordering { std.text.cmp(a.name, b.name) })
+    Catalog { tables: cats }
+}

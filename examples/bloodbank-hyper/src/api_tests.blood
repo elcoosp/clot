@@ -1,0 +1,339 @@
+/// Route tests for the Blood Bank API through `hyper.testing` (in memory, no socket).
+/// Each test gets its own SQLite file because the layer opens the database per request.
+namespace bloodbank_hyper
+
+priv fn fresh_db(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "bloodbank-hyper-${name}.db"
+    for suffix in ["", "-wal", "-shm"] {
+        let candidate = "${path}${suffix}"
+        if std.sys.Fs.exists(candidate)? {
+            std.sys.Fs.remove(candidate)?
+        }
+    }
+    path
+}
+
+priv fn prepare(db: str) -> () needs { std.sys.Fs, std.sys.Clock } fails { sql.Error } {
+    provide { sql.sqlite.Open(db.clone(), .{}) } {
+        install()?
+    }
+}
+
+priv fn create_patient_req(name: str, group: str, hospital: Option<str>) -> NewPatient {
+    NewPatient { name: .Some(name.clone()), blood_group: .Some(group.clone()), hospital: hospital.clone() }
+}
+
+priv fn create_donor_req(name: str, email: str, group: str, phone: Option<str>) -> NewDonor {
+    NewDonor {
+        name: .Some(name.clone()),
+        email: .Some(email.clone()),
+        blood_group: .Some(group.clone()),
+        phone: phone.clone(),
+    }
+}
+
+priv fn create_unit_req(code: str, donor_id: i64, group: str, component: str,
+                        volume_ml: i64, collected_at: i64, expires_at: i64) -> NewUnit {
+    NewUnit {
+        code: .Some(code.clone()),
+        donor_id: .Some(donor_id),
+        blood_group: .Some(group.clone()),
+        component: .Some(component.clone()),
+        volume_ml: .Some(volume_ml),
+        collected_at: .Some(collected_at),
+        expires_at: .Some(expires_at),
+    }
+}
+
+test "health, CORS preflight and the shared error body" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs } {
+        let db = fresh_db("health")?
+        prepare(db)?
+        provide {
+            BloodBankLive(db.clone()), BloodBank.App, ContractErrors,
+            hyper.cors.Plugin(web_cors()),
+        } {
+            let health = hyper.testing.get("/health").send()
+            health.expect_status(200)
+            health.expect_json(r#"{"status":"ok","service":"bloodbank-hyper"}"#)
+
+            let preflight = hyper.testing.request(.Options, "/donors")
+                .header("Origin", "http://127.0.0.1:18000")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "content-type")
+                .send()
+            preflight.expect_status(204)
+            preflight.expect_header("Access-Control-Allow-Origin", "http://127.0.0.1:18000")
+
+            let with_origin = hyper.testing.get("/donors")
+                .header("Origin", "http://127.0.0.1:18000")
+                .send()
+            with_origin.expect_status(200)
+            with_origin.expect_header("Access-Control-Allow-Origin", "http://127.0.0.1:18000")
+            with_origin.expect_text("[]")
+
+            let missing = hyper.testing.get("/donors/999").send()
+            missing.expect_status(404)
+            missing.expect_json(r#"{"code":"not_found","status":404}"#)
+        }
+    }
+}
+
+test "donors: create, duplicate email, validation and bare list" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs } {
+        let db = fresh_db("donors")?
+        prepare(db)?
+        provide { BloodBankLive(db.clone()), BloodBank.App, ContractErrors } {
+            let made = hyper.testing.post("/donors")
+                .json(create_donor_req("Ada Lovelace", "ada@example.org", "O-", .Some("+33 6 00 00 00 01")))
+                .send()
+            made.expect_status(201)
+            made.expect_json(r#"{"id":1,"name":"Ada Lovelace","email":"ada@example.org","blood_group":"O-","phone":"+33 6 00 00 00 01","last_donation_at":null,"version":0,"deleted_at":null}"#)
+
+            let duplicate = hyper.testing.post("/donors")
+                .json(create_donor_req("Ada Clone", "ada@example.org", "A+", .None))
+                .send()
+            duplicate.expect_status(409)
+            duplicate.expect_json(r#"{"code":"email_taken","status":409}"#)
+            let dup_body = duplicate.json<ErrorBody>()?
+            assert dup_body.error.contains("already exists")
+
+            let bad_group = hyper.testing.post("/donors")
+                .json(create_donor_req("Bob", "bob@example.org", "C+", .None))
+                .send()
+            bad_group.expect_status(422)
+            bad_group.expect_json(r#"{"code":"validation_failed","status":422}"#)
+
+            let missing_name = hyper.testing.post("/donors")
+                .text("application/json", r#"{"email":"noname@example.org","blood_group":"O-"}"#)
+                .send()
+            missing_name.expect_status(422)
+
+            let blank = hyper.testing.post("/donors")
+                .text("application/json", r#"{"name":"   ","email":"blank@example.org","blood_group":"O-"}"#)
+                .send()
+            blank.expect_status(422)
+
+            let list = hyper.testing.get("/donors").send()
+            list.expect_status(200)
+            list.expect_json(r#"[{"id":1,"name":"Ada Lovelace","blood_group":"O-"}]"#)
+            let rows = list.json<Vec<DonorDto>>()?
+            assert rows.len() == 1u64
+
+            let filtered = hyper.testing.get("/donors").query("blood_group", "A+").send()
+            filtered.expect_status(200)
+            filtered.expect_text("[]")
+        }
+    }
+}
+
+test "patients: create and list" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs } {
+        let db = fresh_db("patients")?
+        prepare(db)?
+        provide { BloodBankLive(db.clone()), BloodBank.App, ContractErrors } {
+            let made = hyper.testing.post("/patients")
+                .json(create_patient_req("Linus Pauling", "AB+", .Some("City Hospital")))
+                .send()
+            made.expect_status(201)
+            made.expect_json(r#"{"id":1,"name":"Linus Pauling","blood_group":"AB+","hospital":"City Hospital","deleted_at":null}"#)
+
+            let second = hyper.testing.post("/patients")
+                .json(create_patient_req("Rosalind Franklin", "A+", .None))
+                .send()
+            second.expect_status(201)
+
+            let invalid = hyper.testing.post("/patients")
+                .json(create_patient_req("Bad Group", "ZZ", .None))
+                .send()
+            invalid.expect_status(422)
+
+            let list = hyper.testing.get("/patients").send()
+            list.expect_status(200)
+            let rows = list.json<Vec<PatientDto>>()?
+            assert rows.len() == 2u64
+            assert rows[0].name == "Linus Pauling"
+            assert rows[1].name == "Rosalind Franklin"
+        }
+    }
+}
+
+test "units, stock and expiring" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs } {
+        let db = fresh_db("units")?
+        prepare(db)?
+        provide { BloodBankLive(db.clone()), BloodBank.App, ContractErrors } {
+            let day = 86_400_000i64
+            let donor = hyper.testing.post("/donors")
+                .json(create_donor_req("Ada Lovelace", "ada@example.org", "O-", .None))
+                .send()
+            donor.expect_status(201)
+
+            let unit = hyper.testing.post("/units")
+                .json(create_unit_req("BU-0001", 1i64, "O-", "whole", 450i64, -1000i64, 3i64 * day))
+                .send()
+            unit.expect_status(201)
+            unit.expect_json(r#"{"id":1,"code":"BU-0001","donor_id":1,"blood_group":"O-","component":"whole","volume_ml":450,"status":"available"}"#)
+
+            let second = hyper.testing.post("/units")
+                .json(create_unit_req("BU-0002", 1i64, "O-", "plasma", 200i64, -1000i64, 30i64 * day))
+                .send()
+            second.expect_status(201)
+
+            let duplicate = hyper.testing.post("/units")
+                .json(create_unit_req("BU-0001", 1i64, "O-", "whole", 450i64, -1000i64, 3i64 * day))
+                .send()
+            duplicate.expect_status(409)
+            duplicate.expect_json(r#"{"code":"code_taken","status":409}"#)
+
+            let unknown_donor = hyper.testing.post("/units")
+                .json(create_unit_req("BU-0003", 99i64, "O-", "whole", 450i64, -1000i64, 3i64 * day))
+                .send()
+            unknown_donor.expect_status(422)
+
+            let wrong_group = hyper.testing.post("/units")
+                .json(create_unit_req("BU-0004", 1i64, "A+", "whole", 450i64, -1000i64, 3i64 * day))
+                .send()
+            wrong_group.expect_status(422)
+
+            let bad_component = hyper.testing.post("/units")
+                .json(create_unit_req("BU-0005", 1i64, "O-", "bones", 450i64, -1000i64, 3i64 * day))
+                .send()
+            bad_component.expect_status(422)
+
+            let bad_expiry = hyper.testing.post("/units")
+                .json(create_unit_req("BU-0006", 1i64, "O-", "whole", 450i64, 1000i64, 1000i64))
+                .send()
+            bad_expiry.expect_status(422)
+
+            let all = hyper.testing.get("/units").send()
+            all.expect_status(200)
+            assert all.json<Vec<UnitDto>>()?.len() == 2u64
+
+            let available = hyper.testing.get("/units").query("status", "available").send()
+            available.expect_status(200)
+            assert available.json<Vec<UnitDto>>()?.len() == 2u64
+
+            let none_transfused = hyper.testing.get("/units").query("status", "transfused").send()
+            none_transfused.expect_status(200)
+            none_transfused.expect_text("[]")
+
+            let stock = hyper.testing.get("/stock").send()
+            stock.expect_status(200)
+            let rows = stock.json<Vec<StockRow>>()?
+            assert rows.len() == 8u64
+            assert rows[0].blood_group == "A+" && rows[0].units == 0i64 && rows[0].volume_ml == 0i64
+            assert rows[7].blood_group == "O-" && rows[7].units == 2i64 && rows[7].volume_ml == 650i64
+
+            let expiring = hyper.testing.get("/expiring").query("days", "7").send()
+            expiring.expect_status(200)
+            let soon = expiring.json<Vec<UnitDto>>()?
+            assert soon.len() == 1u64 && soon[0].code == "BU-0001"
+
+            let default_days = hyper.testing.get("/expiring").send()
+            default_days.expect_status(200)
+            assert default_days.json<Vec<UnitDto>>()?.len() == 1u64
+
+            let wide = hyper.testing.get("/expiring").query("days", "60").send()
+            wide.expect_status(200)
+            assert wide.json<Vec<UnitDto>>()?.len() == 2u64
+
+            let invalid_days = hyper.testing.get("/expiring").query("days", "0").send()
+            invalid_days.expect_status(422)
+            let not_a_number = hyper.testing.get("/expiring").query("days", "week").send()
+            not_a_number.expect_status(422)
+        }
+    }
+}
+
+test "transfusions: compatibility, unit status, newest-first history" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs } {
+        let db = fresh_db("transfusions")?
+        prepare(db)?
+        provide { BloodBankLive(db.clone()), BloodBank.App, ContractErrors } {
+            let day = 86_400_000i64
+            let donor = hyper.testing.post("/donors")
+                .json(create_donor_req("Grace Hopper", "grace@example.org", "A+", .None))
+                .send()
+            donor.expect_status(201)
+            let unit_a = hyper.testing.post("/units")
+                .json(create_unit_req("BU-A", 1i64, "A+", "whole", 450i64, -1000i64, 30i64 * day))
+                .send()
+            unit_a.expect_status(201)
+            let unit_b = hyper.testing.post("/units")
+                .json(create_unit_req("BU-B", 1i64, "A+", "whole", 450i64, -1000i64, 30i64 * day))
+                .send()
+            unit_b.expect_status(201)
+            let patient_ab = hyper.testing.post("/patients")
+                .json(create_patient_req("Linus Pauling", "AB+", .None))
+                .send()
+            patient_ab.expect_status(201)
+            let patient_a_neg = hyper.testing.post("/patients")
+                .json(create_patient_req("Rosalind Franklin", "A-", .None))
+                .send()
+            patient_a_neg.expect_status(201)
+
+            let first = hyper.testing.post("/transfusions")
+                .text("application/json", r#"{"unit_id":1,"patient_id":1,"transfused_at":1000,"notes":"round one"}"#)
+                .send()
+            first.expect_status(201)
+            first.expect_json(r#"{"id":1,"unit_id":1,"patient_id":1,"transfused_at":1000,"notes":"round one"}"#)
+
+            let unit_now = hyper.testing.get("/units").query("status", "transfused").send()
+            unit_now.expect_status(200)
+            let transfused = unit_now.json<Vec<UnitDto>>()?
+            assert transfused.len() == 1u64 && transfused[0].code == "BU-A"
+
+            let again = hyper.testing.post("/transfusions")
+                .text("application/json", r#"{"unit_id":1,"patient_id":1}"#)
+                .send()
+            again.expect_status(409)
+            again.expect_json(r#"{"code":"unit_unavailable","status":409}"#)
+
+            let incompatible = hyper.testing.post("/transfusions")
+                .text("application/json", r#"{"unit_id":2,"patient_id":2,"transfused_at":2000}"#)
+                .send()
+            incompatible.expect_status(422)
+            incompatible.expect_json(r#"{"code":"incompatible","status":422}"#)
+
+            let missing_unit = hyper.testing.post("/transfusions")
+                .text("application/json", r#"{"unit_id":999,"patient_id":1}"#)
+                .send()
+            missing_unit.expect_status(404)
+            missing_unit.expect_json(r#"{"code":"not_found","status":404}"#)
+
+            let missing_patient = hyper.testing.post("/transfusions")
+                .text("application/json", r#"{"unit_id":2,"patient_id":999}"#)
+                .send()
+            missing_patient.expect_status(404)
+
+            let missing_field = hyper.testing.post("/transfusions")
+                .text("application/json", r#"{"unit_id":2}"#)
+                .send()
+            missing_field.expect_status(422)
+
+            let second = hyper.testing.post("/transfusions")
+                .text("application/json", r#"{"unit_id":2,"patient_id":1,"transfused_at":2000,"notes":null}"#)
+                .send()
+            second.expect_status(201)
+            second.expect_json(r#"{"id":2,"unit_id":2,"patient_id":1,"transfused_at":2000,"notes":null}"#)
+
+            let history = hyper.testing.get("/transfusions").send()
+            history.expect_status(200)
+            let rows = history.json<Vec<TransfusionDto>>()?
+            assert rows.len() == 2u64
+            assert rows[0].id == 2i64 && rows[0].transfused_at == 2000i64
+            assert rows[1].id == 1i64 && rows[1].notes is .Some { value: n } && n == "round one"
+
+            let by_patient = hyper.testing.get("/transfusions").query("patient_id", "1").send()
+            by_patient.expect_status(200)
+            assert by_patient.json<Vec<TransfusionDto>>()?.len() == 2u64
+            let by_unit = hyper.testing.get("/transfusions").query("unit_id", "2").send()
+            by_unit.expect_status(200)
+            assert by_unit.json<Vec<TransfusionDto>>()?.len() == 1u64
+            let by_other_patient = hyper.testing.get("/transfusions").query("patient_id", "2").send()
+            by_other_patient.expect_status(200)
+            by_other_patient.expect_text("[]")
+        }
+    }
+}
