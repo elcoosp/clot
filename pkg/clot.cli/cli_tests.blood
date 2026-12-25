@@ -7,12 +7,12 @@ priv fn users_table() -> clot.Table {
     }
 }
 
-priv fn run_args(tables: [clot.Table], args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn run_args(tables: [clot.Table], args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots } {
     run(tables.clone(), args)
 }
 
 test "run: unknown command -> exit 2, help -> exit 0" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         let bad: Vec<str> = ["frobnicate"]
         assert run_args([users_table()], bad) == 2u8
         let help: Vec<str> = ["--help"]
@@ -20,11 +20,12 @@ test "run: unknown command -> exit 2, help -> exit 0" {
         let out: str = std.sys.Stdio.Capture.stdout_text()?
         assert out.contains("Usage:")
         assert out.contains("clot introspect --db PATH [--out FILE]")
+        assert out.contains("clot introspect --pg URL [--out FILE]")
     }
 }
 
 test "run: plan with up-to-date migrations -> exit 0, no steps" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
@@ -38,7 +39,7 @@ test "run: plan with up-to-date migrations -> exit 0, no steps" {
 }
 
 test "run: plan without migrations -> CREATE TABLE step, exit 0" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
         assert run_args([users_table()], args) == 0u8
@@ -50,7 +51,7 @@ test "run: plan without migrations -> CREATE TABLE step, exit 0" {
 }
 
 test "run: plan with column missing from model -> problem, exit 1" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_bad.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, legacy TEXT);\n"))?
@@ -64,7 +65,7 @@ test "run: plan with column missing from model -> problem, exit 1" {
 }
 
 test "run: generate writes 0001_init.sql and migrations.gen.blood, then plan is empty" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         let args: Vec<str> = ["generate", "init", "--dir", "/migrations", "--gen", "/migrations.gen.blood"]
         assert run_args([users_table()], args) == 0u8
@@ -83,7 +84,7 @@ test "run: generate writes 0001_init.sql and migrations.gen.blood, then plan is 
 }
 
 test "run: generate refuses when there are problems and writes nothing" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_bad.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, legacy TEXT);\n"))?
@@ -95,7 +96,7 @@ test "run: generate refuses when there are problems and writes nothing" {
 }
 
 test "run: verify validates, marker required for destructive" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY);\n"))?
@@ -113,7 +114,7 @@ test "run: verify validates, marker required for destructive" {
 }
 
 test "run: verify accepts the destructive marker" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_drop.sql",
             std.bytes.of_str("-- clot: destructive (raison)\nDROP TABLE old;\n"))?
@@ -123,7 +124,7 @@ test "run: verify accepts the destructive marker" {
 }
 
 test "run: migrate --dry-run prints JSON and refuses without --allow-destructive" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY);\n"))?
@@ -142,7 +143,7 @@ test "run: migrate --dry-run prints JSON and refuses without --allow-destructive
 }
 
 test "run: snapshot writes deterministic schema.lock.json" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         let a1: Vec<str> = ["snapshot", "--dir", "/out"]
         assert run_args([users_table()], a1) == 0u8
         let first: str = std.sys.Fs.read_text("/out/schema.lock.json")?
@@ -156,7 +157,7 @@ test "run: snapshot writes deterministic schema.lock.json" {
 }
 
 test "run: doctor -> exit 0" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         let args: Vec<str> = ["doctor"]
         assert run_args([users_table()], args) == 0u8
         let out: str = std.sys.Stdio.Capture.stdout_text()?
@@ -167,7 +168,7 @@ test "run: doctor -> exit 0" {
 }
 
 test "run: migrate then check on a sql.sqlite database" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
@@ -184,7 +185,7 @@ test "run: migrate then check on a sql.sqlite database" {
 }
 
 test "run: check reports a pending migration and migrate is idempotent" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
@@ -203,7 +204,7 @@ test "run: check reports a pending migration and migrate is idempotent" {
 }
 
 test "run: generate increments the version and regenerates the module" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
@@ -235,7 +236,7 @@ priv fn seed_old_name_migration() needs { std.sys.Fs } fails { std.sys.IoError }
 }
 
 test "run: plan --rename shows the destructive step and no MissingInDb Problem" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         seed_old_name_migration()?
         let args: Vec<str> = ["plan", "--dir", "/migrations", "--rename", "users.old_name:name", "--json"]
         assert run_args([renamed_users_table()], args) == 0u8
@@ -255,7 +256,7 @@ test "run: plan --rename shows the destructive step and no MissingInDb Problem" 
 }
 
 test "run: plan without --rename reports the missing column" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         seed_old_name_migration()?
         let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
         assert run_args([renamed_users_table()], args) == 1u8
@@ -265,7 +266,7 @@ test "run: plan without --rename reports the missing column" {
 }
 
 test "run: generate --rename requires --allow-destructive and writes nothing otherwise" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         seed_old_name_migration()?
         let refused: Vec<str> = [
             "generate", "rename_name", "--dir", "/migrations", "--gen", "/migrations.gen.blood",
@@ -300,7 +301,7 @@ priv fn seed_brownfield_db() needs { std.sys.Clock, std.sys.Fs } fails { sql.Err
 }
 
 test "run: introspect --db writes the Blood scaffold to stdout" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         seed_brownfield_db()?
         let args: Vec<str> = ["introspect", "--db", "/brownfield.db"]
         assert run_args([], args) == 0u8
@@ -318,7 +319,7 @@ test "run: introspect --db writes the Blood scaffold to stdout" {
 }
 
 test "run: introspect --out writes a file, exit 2 on invalid usage, exit 1 on unreadable database" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         seed_brownfield_db()?
         let out_args: Vec<str> = ["introspect", "--db", "/brownfield.db", "--out", "/models.blood"]
         assert run_args([], out_args) == 0u8
@@ -333,5 +334,27 @@ test "run: introspect --out writes a file, exit 2 on invalid usage, exit 1 on un
         std.sys.Fs.write("/bad.db", std.bytes.of_str("not a sqlite database"))?
         let bad: Vec<str> = ["introspect", "--db", "/bad.db"]
         assert run_args([], bad) == 1u8
+    }
+}
+
+test "run: introspect --pg invalid URL exits 1 without echoing credentials" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let args: Vec<str> = ["introspect", "--pg", "not-a-postgres-url?password=secret-token"]
+        assert run_args([], args) == 1u8
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("clot introspect: unable to read PostgreSQL database")
+        assert !err.contains("secret-token")
+    }
+}
+
+test "run: introspect --db with --pg exits 2" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let both: Vec<str> = ["introspect", "--db", "/app.db", "--pg", "postgres://localhost/app"]
+        assert run_args([], both) == 2u8
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("only one of --db or --pg")
+        let missing: Vec<str> = ["introspect", "--pg"]
+        assert run_args([], missing) == 2u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("missing value for --pg")
     }
 }

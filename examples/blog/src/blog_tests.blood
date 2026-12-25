@@ -138,7 +138,7 @@ test "blog: transaction commit and rollback with _in(tx)" {
 }
 
 test "blog: CLI plan, generate, verify under MemFs" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         let plan: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
         assert clot.cli.run(tables().view_of(), plan) == 0u8

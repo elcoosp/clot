@@ -1,18 +1,40 @@
-/// `clot introspect --db PATH [--out FILE]`: Blood scaffold from an existing SQLite database.
+/// `clot introspect --db PATH [--out FILE]` (SQLite) or `--pg URL` (PostgreSQL, experimental, dev-only):
+/// Blood scaffold from an existing database.
 namespace clot.cli
 
-pub fn cmd_introspect(db_path: str, out_path: str)
-    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
-    let cat: Option<clot.migrate.Catalog> = try {
-        let c: clot.migrate.Catalog = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
-            clot.migrate.live_catalog()?
+pub fn cmd_introspect(db_path: str, pg_url: str, out_path: str)
+    -> u8 needs {
+        std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net,
+        std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
+    } {
+    let cat: Option<clot.migrate.Catalog> = if pg_url.is_empty() {
+        try {
+            let c: clot.migrate.Catalog = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+                clot.migrate.live_catalog()?
+            }
+            Option.Some(c)
+        } catch {
+            _ => {
+                std.sys.Stdio.eprintln("clot introspect: unable to read database: ${db_path}")
+                Option.None
+            },
         }
-        Option.Some(c)
-    } catch {
-        _ => {
-            std.sys.Stdio.eprintln("clot introspect: unable to read database: ${db_path}")
-            Option.None
-        },
+    } else {
+        // PostgreSQL is experimental/dev-only (sql.pg inherits unaudited crypto).
+        // The URL is never echoed in errors because it may carry credentials.
+        try {
+            let pool: sql.pg.Pool = sql.pg.Pool.open_url(pg_url)?
+            defer pool.close()
+            let c: clot.migrate.Catalog = provide { sql.pg.Pooled(pool) } {
+                clot.migrate.live_catalog_pg()?
+            }
+            Option.Some(c)
+        } catch {
+            _ => {
+                std.sys.Stdio.eprintln("clot introspect: unable to read PostgreSQL database")
+                Option.None
+            },
+        }
     }
     let catalog: clot.migrate.Catalog = match cat {
         Option.Some(c) => c,

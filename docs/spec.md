@@ -497,7 +497,7 @@ called from the app's `main`. Usage (exit code: **0** ok, **1** blocked/drift/pr
 | `clot check [--db PATH] [--dir DIR] [--json]` | live vs replay vs model | exit 1 if drift or pending migration |
 | `clot verify [--dir DIR] [--json]` | files only | order, checksums, markers; exit 1 on violation |
 | `clot snapshot [--dir DIR]` | model + dialect | `schema.lock.json` (canonical) |
-| `clot introspect --db PATH [--out FILE]` | existing SQLite database | Blood scaffold (`scaffold_sqlite`), stdout or file |
+| `clot introspect (--db PATH | --pg URL) [--out FILE]` | existing SQLite database, or PostgreSQL (experimental, dev-only, current schema) | Blood scaffold (`scaffold_sqlite`), stdout or file |
 | `clot doctor` | env | toolchain, dialect, paths, state |
 
 `SPEC = <table>.<from>:<to>` (repeatable): explicit `Rename` → destructive step, accepted by `plan` and `generate`.

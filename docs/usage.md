@@ -209,7 +209,7 @@ Useful companion commands:
 | --- | --- |
 | **0** | ok (plan without problems, migration written/applied, verify/check green, `--help`) |
 | **1** | blocked: migration `Problem`, drift, invalid file, unauthorized destructive step, SQL failure, unreadable database |
-| **2** | usage: unknown command or option, missing value, extra argument, invalid `--rename`, `introspect` without `--db` |
+| **2** | usage: unknown command or option, missing value, extra argument, invalid `--rename`, `introspect` without `--db`/`--pg` or with both |
 
 Usage and failure error messages go to **stderr**; reports (`plan`, JSON, `check`,
 `verify`, `migrate`, `introspect`) go to **stdout**.
@@ -285,8 +285,10 @@ when a destructive step is allowed.
 
 `clot introspect --db PATH [--out FILE]` reads an existing **SQLite** database and writes a Blood
 entity scaffold (`@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)`), one per table, tables sorted by
-name and columns in ordinal order. It is called from the application's CLI; `--db` is
-mandatory, `--out` optional (otherwise stdout).
+name and columns in ordinal order. `clot introspect --pg URL [--out FILE]` reads an existing
+**PostgreSQL** database (current schema only, experimental/dev-only) and renders the same scaffold.
+It is called from the application's CLI; exactly one of `--db` or `--pg` is mandatory, `--out` optional
+(otherwise stdout).
 
 ```sh
 # to stdout, redirected to a file
@@ -294,6 +296,9 @@ blood run app.main -- introspect --db legacy.db > models.blood
 
 # or directly via --out (stdout stays empty)
 blood run app.main -- introspect --db legacy.db --out models.blood
+
+# PostgreSQL (experimental, dev-only: current schema, `sql.pg` inherits unaudited crypto)
+blood run app.main -- introspect --pg "postgres://user@127.0.0.1:5432/app" --out models.blood
 ```
 
 Excerpt of expected output:
@@ -330,9 +335,16 @@ Things to review before use:
   by hand, then expose the tables in `tables()` and `main()` as in step 1.
 
 Codes: **0** if the scaffold is written, **1** if the database is unreadable or writing fails
-(stderr `clot introspect: unable to read database: <path>` or
-`clot introspect: write failed: <path>`), **2** if `--db` is missing or if an option forbidden
-to `introspect` is passed (`usage: introspect --db PATH [--out FILE]`).
+(stderr `clot introspect: unable to read database: <path>`, `clot introspect: unable to read PostgreSQL
+database` — the URL is never echoed because it may carry credentials — or
+`clot introspect: write failed: <path>`), **2** if neither `--db` nor `--pg` is given, if both are
+given (`introspect accepts only one of --db or --pg`), or if an option forbidden to `introspect` is passed
+(`usage: introspect (--db PATH | --pg URL) [--out FILE]`).
+
+PostgreSQL limitations: only the current schema is introspected, tables only (views/partitions are returned
+as tables), types are normalized to a canonical set (`BIGINT`, `TEXT`, `BOOLEAN`, …) with precision lost,
+and the scaffold still carries the `spatter.sqlite.Table` derive (PostgreSQL remains **dev-only /
+experimental**; the v1.0 production core is SQLite).
 
 ## 10. CI pipeline recap
 

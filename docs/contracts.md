@@ -265,7 +265,7 @@ Exhaustive list of `pub` symbols in `pkg/clot` and `pkg/clot.cli`, grouped by ti
 **Experimental**
 
 - **PostgreSQL dialect** (dev-only, unaudited): `dialect: "pg"` on the attributes, the `spatter.pg.Table` path,
-  and `clot.migrate.pg_enabled`, `canon_pg_type`, `live_catalog_pg`.
+  `clot.migrate.pg_enabled`, `canon_pg_type`, `live_catalog_pg`, and `clot introspect --pg URL`.
 - **clot**: `ObserverMode`, `ObserverCount`, `ObserverSnapshot`, `ObserverCtrl`, `Observer`.
 - **clot.cli**: `--json` output, `doctor`, `snapshot`, `introspect`.
 
@@ -285,10 +285,12 @@ Removed by WP-7.3 (audit): `clot.Error.NotFound`, `.Blocked`, `.Destructive`, `.
 `clot migrate [--db PATH] [--dir migrations] [--dry-run] [--allow-destructive]` ·
 `clot check [--db PATH] [--dir DIR] [--json]` · `clot verify [--json] [--dir DIR]` ·
 `clot snapshot [--dir DIR]` · `clot doctor` — exit **0** ok, **1** blocked/drift/problem, **2** usage.
+`clot introspect (--db PATH | --pg URL) [--out FILE]` — **Experimental**; `--pg` is PostgreSQL, dev-only
+(`sql.pg` inherits unaudited crypto), mutually exclusive with `--db`.
 
 `SPEC = <table>.<from>:<to>` (repeatable): declares a `RENAME COLUMN` → **destructive** step (shown as `[destructive]`
 in `plan`; `generate` writes it only with `--allow-destructive`) and removes the corresponding `Problem MissingInDb`.
-Interface: `clot.cli.run(tables: Vec<clot.Table>, argv: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }`.
+Interface: `clot.cli.run(tables: Vec<clot.Table>, argv: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots }`.
 
 ## Compatibility & versioning
 

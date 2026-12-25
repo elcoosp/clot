@@ -21,11 +21,12 @@ Exit codes: **0** ok, **1** blocked / drift / problem, **2** usage (invalid comm
 | `verify [--dir DIR] [--json]` | `clot.migrate.verify_files`; exit 1 on violation |
 | `snapshot [--dir DIR]` | writes `schema.lock.json` (global hash + per-table hash, sorted by name) |
 | `introspect --db PATH [--out FILE]` | scaffolds Blood from an existing SQLite database (stdout by default) |
+| `introspect --pg URL [--out FILE]` | scaffolds Blood from PostgreSQL (experimental, dev-only; stdout by default) |
 | `doctor` | prints version, toolchain, dialect and paths |
 
 `--help` / `-h` prints help (exit 0). Defaults: `--dir migrations`, `--db app.db`, `--gen migrations.gen.blood`.
 
-Recognized options: `--json`, `--dir DIR`, `--db PATH`, `--gen PATH`, `--out FILE`,
+Recognized options: `--json`, `--dir DIR`, `--db PATH`, `--pg URL`, `--gen PATH`, `--out FILE`,
 `--dry-run`, `--allow-destructive`, `--rename SPEC` (repeatable, `plan` and `generate` only). Any unknown option,
 missing value, usage outside a command or extra argument exits **2** with a message on stderr.
 
@@ -58,18 +59,23 @@ specification exits **2**. `generate` refuses a rename without `--allow-destruct
 
 ## Introspection (`introspect`)
 
-`clot introspect --db PATH [--out FILE]` opens the SQLite database (through `sql.sqlite.Open`), builds the
-live catalog (`clot.migrate.live_catalog`) then renders Blood source with
-`clot.migrate.scaffold_sqlite`: one `@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)` entity per
-table (tables sorted by name, columns in ordinal order). `--db` is required; without `--out`, the source
-is written to stdout. Open/read error on the database → exit **1**; invalid usage → exit **2**.
+`clot introspect (--db PATH | --pg URL) [--out FILE]` opens the database, builds the live catalog then
+renders Blood source with `clot.migrate.scaffold_sqlite`: one
+`@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)` entity per table (tables sorted by name, columns
+in ordinal order). `--db` opens SQLite through `sql.sqlite.Open` and calls `clot.migrate.live_catalog`;
+`--pg` opens PostgreSQL through `sql.pg.Pool.open_url` and calls `clot.migrate.live_catalog_pg`
+(experimental, dev-only — `sql.pg` inherits unaudited crypto; only the current schema is introspected).
+Exactly one of `--db` or `--pg` is required; without `--out`, the source is written to stdout.
+Open/read/connection error → exit **1** (the PostgreSQL URL is never echoed since it may carry
+credentials); invalid usage, missing `--pg` value, or both `--db` and `--pg` → exit **2**.
 The scaffold is a starting point to review: indexes and `CHECK` constraints are not rendered, types
 are mapped (`INTEGER` → `i64`, `TEXT` → `str`, `REAL` → `f64`, `BLOB` → `Vec<u8>`, `NUMERIC` → `str`),
 only simple literal defaults become `default_sql` (others are reported in a comment).
 
 ## Tests
 
-- `args_tests.blood`: pure parsing (`parse_args`), all invalid usage cases (exit 2).
+- `args_tests.blood`: pure parsing (`parse_args`), all invalid usage cases (exit 2), including `--pg`.
 - `format_tests.blood`: JSON escaping, text rendering, `migration_sql`, `snapshot_json`, `json_migrations`.
 - `cli_tests.blood`: end-to-end `run` under `Clock.Fixed`, `MemFs`, `Stdio.Capture` and `sql.sqlite`
   (plan, generate, verify, migrate, migrate+check, introspect, snapshot, doctor, exit 2).
+- `pg_introspect_tests.blood`: real `clot introspect --pg` integration gated by `PG_URL` (no-op without a server).

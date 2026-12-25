@@ -41,12 +41,12 @@ priv fn tables() -> Vec<clot.Table> {
     list
 }
 
-priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots } {
     run(tables().view_of(), args)
 }
 
 test "e2e: production flow on a SQLite file (generate, verify, migrate, check, data, idempotence, drift)" {
-    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         let tmp = std.r#test.TempDir.with_prefix("clot-e2e")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root: str = std.r#test.TempDir.path(tmp)

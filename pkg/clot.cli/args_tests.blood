@@ -148,9 +148,9 @@ test "parse_args: invalid or misplaced --rename -> Invalid" {
 
 test "parse_args: introspect --db and optional --out" {
     let a: Vec<str> = ["introspect", "--db", "app.db"]
-    assert parse_args(a) == Command.Introspect { db: "app.db", out: "" }
+    assert parse_args(a) == Command.Introspect { db: "app.db", pg: "", out: "" }
     let b: Vec<str> = ["introspect", "--db", "app.db", "--out", "models.blood"]
-    assert parse_args(b) == Command.Introspect { db: "app.db", out: "models.blood" }
+    assert parse_args(b) == Command.Introspect { db: "app.db", pg: "", out: "models.blood" }
     let help: Vec<str> = ["introspect", "--help"]
     assert parse_args(help) == Command.Help
 }
@@ -168,4 +168,42 @@ test "parse_args: introspect invalid usages" {
     assert parse_args(dir) is Command.Invalid { .. }
     let out_elsewhere: Vec<str> = ["check", "--db", "app.db", "--out", "x"]
     assert parse_args(out_elsewhere) is Command.Invalid { .. }
+}
+
+test "parse_args: introspect --pg and optional --out" {
+    let a: Vec<str> = ["introspect", "--pg", "postgres://app@127.0.0.1:5432/app"]
+    assert parse_args(a) == Command.Introspect { db: "", pg: "postgres://app@127.0.0.1:5432/app", out: "" }
+    let b: Vec<str> = ["introspect", "--pg", "postgres://localhost/app", "--out", "models.blood"]
+    assert parse_args(b) == Command.Introspect { db: "", pg: "postgres://localhost/app", out: "models.blood" }
+}
+
+test "parse_args: introspect --pg invalid usages" {
+    let missing_value: Vec<str> = ["introspect", "--pg"]
+    assert parse_args(missing_value) is Command.Invalid { .. }
+    let missing_after_db: Vec<str> = ["introspect", "--db", "app.db", "--pg"]
+    assert parse_args(missing_after_db) is Command.Invalid { .. }
+    let both: Vec<str> = ["introspect", "--db", "app.db", "--pg", "postgres://localhost/app"]
+    match parse_args(both) {
+        Command.Invalid { message } => assert message.contains("only one of --db or --pg"),
+        _ => assert false,
+    }
+    let empty_pg: Vec<str> = ["introspect", "--pg", ""]
+    match parse_args(empty_pg) {
+        Command.Invalid { message } => assert message.contains("requires --db PATH or --pg URL"),
+        _ => assert false,
+    }
+    let plan_pg: Vec<str> = ["plan", "--pg", "postgres://localhost/app"]
+    assert parse_args(plan_pg) is Command.Invalid { .. }
+    let migrate_pg: Vec<str> = ["migrate", "--pg", "postgres://localhost/app"]
+    assert parse_args(migrate_pg) is Command.Invalid { .. }
+    let check_pg: Vec<str> = ["check", "--pg", "postgres://localhost/app"]
+    assert parse_args(check_pg) is Command.Invalid { .. }
+    let generate_pg: Vec<str> = ["generate", "x", "--pg", "postgres://localhost/app"]
+    assert parse_args(generate_pg) is Command.Invalid { .. }
+    let verify_pg: Vec<str> = ["verify", "--pg", "postgres://localhost/app"]
+    assert parse_args(verify_pg) is Command.Invalid { .. }
+    let snapshot_pg: Vec<str> = ["snapshot", "--pg", "postgres://localhost/app"]
+    assert parse_args(snapshot_pg) is Command.Invalid { .. }
+    let doctor_pg: Vec<str> = ["doctor", "--pg", "postgres://localhost/app"]
+    assert parse_args(doctor_pg) is Command.Invalid { .. }
 }
