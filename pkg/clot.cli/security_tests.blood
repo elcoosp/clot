@@ -198,7 +198,7 @@ test "security: CLI error messages escape control characters from argv" {
 }
 
 test "security: CLI run does not emit raw control characters from argv" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         sec_seed_old_name_migration()?
         let args: Vec<str> = ["bogus\nclot: ok"]
         assert sec_run_args([sec_users_table()], args) == 2u8
@@ -237,7 +237,7 @@ test "security: CLI --json escapes hostile identifiers and control bytes" {
 }
 
 test "security: CLI path errors escape control characters from --db" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.write("/bad\n.db", std.bytes.of_str("not a sqlite database"))?
         let args: Vec<str> = ["check", "--db", "/bad\n.db", "--dir", "/migrations"]
         assert sec_run_args([sec_users_table()], args) == 1u8
@@ -248,7 +248,7 @@ test "security: CLI path errors escape control characters from --db" {
 }
 
 test "security: CLI SQL failure message never echoes SQL or values" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("INSERT INTO users(nope) VALUES ('CLI-SECRET-1');\n"))?

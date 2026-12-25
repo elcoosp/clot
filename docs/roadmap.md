@@ -74,8 +74,16 @@
   `package.lock`, `.Process`/`.Tty` capability grants for `sql.sqlite`, version strings in doctor/bench/refusals,
   docs); full verification on 0.0.23 (209 tests, refusals, fuzz 500 cases, PG 18 integration) and a fresh
   bench run documented in `docs/benchmarks.md` + README. Release **v0.9.0**.
-- Next: `clot introspect` for PostgreSQL (v1.1), prepared-statement reuse for repeated queries,
-  pinned Blood installer in CI, backoff for `tx_retry_write`.
+- **Wave 16** (25/12): WP-16.1 `clot introspect --pg URL` (experimental PG CLI path, URL never echoed, gated
+  integration test); WP-16.2 `clot.retry_write_backoff` bounded exponential backoff helper; WP-16.3 pinned
+  Blood installer + version assertion in CI.
+- **Wave 17** (25/12, hardening swarm): WP-17.1 runtime hot-path allocations; WP-17.2 file-backed WAL
+  concurrency suite; WP-17.3 property tests 150–250 trials (+2 new properties); WP-17.4 security round 2
+  (relations identifier refusals, ROW_NUMBER alias collision, hex_digit JSON escape bug, safe_text CLI
+  errors); WP-17.5 ORM differential fuzz (4 000 ops, 10 seeds, 0 divergences); WP-17.6 CI/CD hardening
+  (permissions, concurrency, frozen lock, failure artifacts). Release **v0.10.0**.
+- Next: prepared-statement reuse for repeated queries, MySQL dialect evaluation, coverage measurement,
+  release-signing/provenance for the package.
 
 ## 1. Swarm working principles
 

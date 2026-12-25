@@ -533,7 +533,7 @@ The CLI is **stateless** (no server, no cache), with deterministic JSON output (
 ## 7. Tests, properties, gates
 
 Blood conventions: sibling `*_tests.blood`; `provide { std.sys.Clock.Fixed, sql.sqlite.Memory, … }`.
-Status as of 2026-12-24 (v0.7.0): **210 tests** green — 209 in `pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`, plus 1 `bench` test in its own CI job; plus 50 golden fixtures, 10 refusal cases, differential fuzz and the `PG_URL` integration tests (2).
+Status as of 2026-12-25 (v0.10.0): **241 tests** green on `pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`, plus 1 `bench` test in its own CI job; plus 50 golden fixtures, 10 refusal cases, differential fuzz and the `PG_URL` integration tests (2).
 
 | Level | Content | Tool |
 |---|---|---|

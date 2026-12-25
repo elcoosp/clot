@@ -4,6 +4,43 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.10.0] — 2026-12-25
+
+### Added
+
+- `clot introspect --pg URL [--out FILE]` (experimental, dev-only PostgreSQL): opens a pooled PG connection,
+  introspects the current schema (`live_catalog_pg`) and scaffolds Blood entities; mutually exclusive with `--db`,
+  errors never echo the URL (may carry credentials). `sql.pg` is now a runtime dependency of `clot.cli`;
+  `clot.cli.run` requires the PG providers (`Dns`, `Net`, `Poll`, `Random`, `TlsRoots`) in addition to `Clock`,
+  `Fs`, `Stdio`. Real integration test gated by `PG_URL` (`pkg/clot.cli/pg_introspect_tests.blood`).
+- `clot.retry_write_backoff(attempts, base_ms, max_ms, body)` (experimental): bounded exponential backoff for
+  `sql.Error.Busy`/`sql.Error.Timeout` with a thunk that runs one complete write transaction per attempt
+  (capped delay, no retry on `Conflict`, `attempts == 0` fails `Usage`); clock-shape tests via `Clock.Test`.
+  `sql.tx_retry_write` is unchanged.
+- Hardening wave (WP-17):
+  - file-backed WAL concurrency suite (`pkg/clot/disk_concurrency_tests.blood`, 6 tests: PoolTasks writers,
+    read/write Busy contention, two connections, rollback visibility, concurrent CAS);
+  - property tests at production trial counts (150–250 trials: diff reflexivity, plan safety, no destructive
+    without marker, missing-table create, catalog canonical rotation invariance, convergence, pagination
+    completeness, loader budget incl. 0/1/500/501 parents, entity round-trip + observer counts);
+  - ORM-level differential fuzz (`fuzz/orm_differential.py` + `pkg/clot/orm_fuzz_probe_tests.blood`, 4 000 ops
+    over 10 seeds, 0 divergences) comparing every ORM operation to a plain sqlite3 reference model;
+  - security round 2: relations attributes (`order`, `via`, `from`, `to`) now refused at derive time when not
+    identifiers (new refusal cases), `ROW_NUMBER` alias collision-proofed, `hex_digit` JSON escaping bug fixed
+    (`\u00XX` control chars), `safe_text` escaping of argv/paths in CLI errors, adversarial tests for
+    Observer/LogQueries.
+
+### Changed
+
+- Runtime hot path: direct `spatter.Table`/`Column` construction from metadata in `clot.internal.*` (no extra
+  Vec/column clones), redundant clones removed in CAS/soft-delete helpers; generated SQL and binds unchanged
+  (goldens byte-identical).
+- CI/CD hardening: least-privilege `permissions: contents: read`, concurrency groups (cancel superseded
+  branch runs, never `main`/tags), `blood pkg fetch --frozen` + frozen lock verification (`git diff --exit-code`),
+  failure artifacts for test/pg/bench logs, and the pinned installer (`raw/v0.0.23/tools/install/install.sh
+  --version 0.0.23` + `blood --version` assertion) across all workflows.
+- 241 tests green on `main`.
+
 ## [0.9.0] — 2026-12-25
 
 ### Changed
