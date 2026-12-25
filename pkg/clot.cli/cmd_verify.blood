@@ -5,7 +5,7 @@ pub fn cmd_verify(dir: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio 
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: unable to read migrations in ${dir}")
+            errln("clot: unable to read migrations in ${safe_text(dir)}")
             return 1u8
         },
     }
@@ -43,7 +43,7 @@ pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Fs, st
         std.sys.Fs.write(path, std.bytes.of_str(content))?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot snapshot: write failed: ${path}")
+            std.sys.Stdio.eprintln("clot snapshot: write failed: ${safe_text(path)}")
             return 1u8
         }
     }

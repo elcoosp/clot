@@ -34,9 +34,29 @@ pub fn json_escape(s: str) -> str from {} {
 }
 
 priv fn hex_digit(v: u8) -> str {
-    let s: str = ""
-    if v < 10u8 { s.push_u64((48u8 + v).to_u64()) } else { s.push_u64((87u8 + v).to_u64()) }
-    s
+    let digits: str = "0123456789abcdef"
+    let i: u64 = v.to_u64()
+    digits[i..i + 1u64].clone()
+}
+
+/// Visible rendering of untrusted text (argv, paths) for error messages: C0 controls and
+/// DEL become `\xHH`, so a value cannot emit terminal escapes or forge new lines.
+pub fn safe_text(s: str) -> str from {} {
+    let out: str = std.text.with_capacity(s.len() + 8u64)
+    let n: u64 = s.len()
+    let start: u64 = 0u64
+    for i in 0u64..n {
+        let b: u8 = std.text.byte(s, i)
+        if b < 32u8 || b == 127u8 {
+            if i > start { std.text.push(mut out, s[start..i]) }
+            std.text.push(mut out, "\\x")
+            std.text.push(mut out, hex_digit(b / 16u8))
+            std.text.push(mut out, hex_digit(b % 16u8))
+            start = i + 1u64
+        }
+    }
+    if n > start { std.text.push(mut out, s[start..n]) }
+    out
 }
 
 pub fn problem_kind_name(k: clot.ProblemKind) -> str from {} {

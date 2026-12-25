@@ -6,7 +6,7 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: unable to read migrations in ${dir}")
+            errln("clot: unable to read migrations in ${safe_text(dir)}")
             return 1u8
         },
     }
@@ -20,14 +20,14 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
     let target: clot.migrate.Catalog = match replay_catalog(files.view_of()) {
         Option.Some(c) => c,
         Option.None => {
-            errln("clot: unable to replay migrations from ${dir}")
+            errln("clot: unable to replay migrations from ${safe_text(dir)}")
             return 1u8
         },
     }
     let live: clot.migrate.Catalog = match live_catalog_of(db_path) {
         Option.Some(c) => c,
         Option.None => {
-            errln("clot: unable to open database ${db_path}")
+            errln("clot: unable to open database ${safe_text(db_path)}")
             return 1u8
         },
     }

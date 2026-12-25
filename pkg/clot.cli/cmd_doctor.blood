@@ -25,7 +25,7 @@ priv fn path_exists(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
         std.sys.Fs.exists(path)?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot doctor: unreadable path: ${path}")
+            std.sys.Stdio.eprintln("clot doctor: unreadable path: ${safe_text(path)}")
             false
         }
     }

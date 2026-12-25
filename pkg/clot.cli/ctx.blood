@@ -12,7 +12,7 @@ priv fn load_files(dir: str) -> Option<Vec<clot.MigrationFile>> needs { std.sys.
         Option.Some(clot.migrate.files(dir)?)
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot: unable to read migrations in ${dir}")
+            std.sys.Stdio.eprintln("clot: unable to read migrations in ${safe_text(dir)}")
             Option.None
         }
     }
@@ -50,7 +50,7 @@ priv fn live_catalog_of(db_path: str) -> Option<clot.migrate.Catalog> needs { st
         Option.Some(cat)
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot: unable to read database: ${db_path}")
+            std.sys.Stdio.eprintln("clot: unable to read database: ${safe_text(db_path)}")
             Option.None
         }
     }
@@ -69,7 +69,7 @@ priv fn plan_against_replay(tables: [clot.Table], dir: str, renames: [clot.migra
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
-            errln("clot: unable to read migrations in ${dir}")
+            errln("clot: unable to read migrations in ${safe_text(dir)}")
             return Option.None
         },
     }
@@ -83,7 +83,7 @@ priv fn plan_against_replay(tables: [clot.Table], dir: str, renames: [clot.migra
     let target: clot.migrate.Catalog = match replay_catalog(files.view_of()) {
         Option.Some(c) => c,
         Option.None => {
-            errln("clot: unable to replay migrations from ${dir}")
+            errln("clot: unable to replay migrations from ${safe_text(dir)}")
             return Option.None
         },
     }

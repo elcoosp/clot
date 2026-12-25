@@ -48,6 +48,23 @@ priv fn rel_write_cols<D: spatter.Dialect>(mut w: spatter.SqlWriter, table: str,
     }
 }
 
+/// Row-number column alias that never collides with a real column of `C` (appends `_`).
+priv fn rel_row_alias<C: spatter.TableMeta>() -> str {
+    let cols: Vec<str> = spatter.TableMeta.column_names<C>()
+    let candidate: str = "__clot_rn"
+    let taken: bool = true
+    while taken {
+        taken = false
+        for i in 0u64..cols.len() {
+            if cols[i] == candidate {
+                taken = true
+                candidate = candidate.concat("_")
+            }
+        }
+    }
+    candidate
+}
+
 /// Per-parent limit: `ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order ASC, pk ASC)` in a
 /// derived table, filtered with `rn <= limit`. Portable across SQLite (3.25+) and PostgreSQL.
 priv fn rel_window_query<D: spatter.Dialect, C: spatter.TableMeta>(
@@ -60,6 +77,7 @@ priv fn rel_window_query<D: spatter.Dialect, C: spatter.TableMeta>(
     let tname: str = spatter.TableMeta.table_name<C>()
     let schema: Option<str> = spatter.TableMeta.schema_name<C>()
     let cols: Vec<str> = spatter.TableMeta.column_names<C>()
+    let rn: str = rel_row_alias<C>()
     let w: spatter.SqlWriter = spatter.SqlWriter.new()
     w.lit("SELECT ")
     rel_write_cols<D>(mut w, tname, cols.view_of())?
@@ -78,7 +96,7 @@ priv fn rel_window_query<D: spatter.Dialect, C: spatter.TableMeta>(
     w.lit(".")
     w.ident<D>(pk)?
     w.lit(" ASC) AS ")
-    w.ident<D>("__clot_rn")?
+    w.ident<D>(rn)?
     w.lit(" FROM ")
     rel_write_table<D>(mut w, tname, schema)?
     w.lit(" WHERE ")
@@ -95,7 +113,7 @@ priv fn rel_window_query<D: spatter.Dialect, C: spatter.TableMeta>(
     w.lit(")) AS ")
     w.ident<D>(tname)?
     w.lit(" WHERE ")
-    w.ident<D>("__clot_rn")?
+    w.ident<D>(rn)?
     w.lit(" <= ")
     w.param<D>(sql.int(limit))?
     w.lit(" ORDER BY ")

@@ -57,7 +57,7 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
             let spec: str = argv[i + 1u64].clone()
             match parse_rename_spec(spec) {
                 Option.Some(r) => renames.push(r),
-                Option.None => return invalid("invalid rename: ${spec} (expected <table>.<from>:<to>)"),
+                Option.None => return invalid("invalid rename: ${safe_text(spec)} (expected <table>.<from>:<to>)"),
             }
             i += 1u64
         } else if a == "--db" || a == "--dir" || a == "--gen" || a == "--out" || a == "--pg" {
@@ -76,10 +76,10 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
             }
             i += 1u64
         } else if a.starts_with("-") {
-            return invalid("unknown option: ${a}")
+            return invalid("unknown option: ${safe_text(a)}")
         } else {
-            if cmd != "generate" { return invalid("unexpected argument: ${a}") }
-            if !name.is_empty() { return invalid("too many arguments: ${a}") }
+            if cmd != "generate" { return invalid("unexpected argument: ${safe_text(a)}") }
+            if !name.is_empty() { return invalid("too many arguments: ${safe_text(a)}") }
             name = a
         }
         i += 1u64
@@ -100,7 +100,7 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
     if cmd == "generate" {
         if json || dry || has_db || has_pg || has_out { return invalid("usage: generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...") }
         if !has_name { return invalid("generate requires a NAME ([a-z0-9_]+)") }
-        if !clot.migrate.migration_name_valid(name) { return invalid("invalid migration name: ${name}") }
+        if !clot.migrate.migration_name_valid(name) { return invalid("invalid migration name: ${safe_text(name)}") }
         return Command.Generate {
             name: name,
             allow_destructive: allow,
@@ -146,7 +146,7 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         if !has_db && !has_pg { return invalid("introspect requires --db PATH or --pg URL") }
         return Command.Introspect { db: db, pg: pg, out: out }
     }
-    invalid("unknown command: ${cmd}")
+    invalid("unknown command: ${safe_text(cmd)}")
 }
 
 /// `--rename <table>.<from>:<to>`: identifiers `[a-z_][a-z0-9_]*`, a single `.` and a single `:`.

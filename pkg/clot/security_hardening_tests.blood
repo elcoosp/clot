@@ -1,0 +1,305 @@
+/// Adversarial tests (WP-17.4): relation identifier interpolation, window SQL,
+/// Observer/LogQueries surfaces added since the first security review.
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp174_users", strict: true)
+@clot.Entity()
+pub struct Wp174User {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "wp174_items", strict: true)
+@clot.Entity()
+pub struct Wp174Item {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub title: str,
+    pub views: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show, Copy)
+@spatter.sqlite.Table(name: "wp174_aliases", strict: true)
+@clot.Entity()
+pub struct Wp174Alias {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub author_id: i64,
+    pub __clot_rn: i64,
+}
+
+priv fn hrd_row(cols: [str], vals: [sql.Val]) -> sql.Rows {
+    let columns: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0u64..cols.len() { columns.push(cols[i].clone()) }
+    let items: Vec<sql.Record> = Vec.with_capacity<sql.Record>(1u64)
+    let v: Vec<sql.Val> = Vec.with_capacity<sql.Val>(vals.len())
+    for i in 0u64..vals.len() { v.push(vals[i].clone()) }
+    items.push(sql.Record { vals: v })
+    sql.Rows { columns, items }
+}
+
+priv fn hrd_first_sql(calls: Vec<sql.RecordedCall>) -> str {
+    for i in 0u64..calls.len() {
+        match calls[i].clone() {
+            sql.RecordedCall.Query { sql, .. } => return sql,
+            sql.RecordedCall.Exec { sql, .. } => return sql,
+            sql.RecordedCall.Returning { sql, .. } => return sql,
+            _ => {},
+        }
+    }
+    ""
+}
+
+priv fn hrd_has_int_bind(calls: Vec<sql.RecordedCall>, needle: i64) -> bool {
+    for i in 0u64..calls.len() {
+        match calls[i].clone() {
+            sql.RecordedCall.Query { params, .. }
+            | sql.RecordedCall.Exec { params, .. }
+            | sql.RecordedCall.Returning { params, .. } => {
+                for j in 0u64..params.len() {
+                    match params[j].clone() {
+                        sql.Val.Int(v) => if v == needle { return true },
+                        _ => {},
+                    }
+                }
+            },
+            _ => {},
+        }
+    }
+    false
+}
+
+test "security hardening: rel_children refuses hostile order and fk identifiers" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp174User.create_table_sql(), [])?
+        let _ = sql.exec(Wp174Item.create_table_sql(), [])?
+        let u = Wp174User.create(.{ name: "Ada" })?
+        let _ = Wp174Item.create(.{ author_id: u.id, title: "a", views: 1i64 })?
+        let bad_order: str = "views; DROP TABLE wp174_items; --"
+        let limited: Result<Vec<Wp174Item>, sql.Error> = try {
+            clot.internal.rel_children<spatter.sqlite.Sqlite, Wp174User, Wp174Item>(
+                [u.clone()], "author_id", bad_order.clone(), 1i64)?
+        }
+        assert limited is .Err(sql.Error.Usage)
+        let plain: Result<Vec<Wp174Item>, sql.Error> = try {
+            clot.internal.rel_children<spatter.sqlite.Sqlite, Wp174User, Wp174Item>(
+                [u.clone()], "author_id", bad_order.clone(), 0i64)?
+        }
+        assert plain is .Err(sql.Error.Usage)
+        let bad_fk: Result<Vec<Wp174Item>, sql.Error> = try {
+            clot.internal.rel_children<spatter.sqlite.Sqlite, Wp174User, Wp174Item>(
+                [u.clone()], "author_id\" OR 1=1 --", "id", 0i64)?
+        }
+        assert bad_fk is .Err(sql.Error.Usage)
+        assert Wp174Item.query().all()?.len() == 1u64
+    }
+}
+
+test "security hardening: rel_many_to_many refuses hostile via, from and to" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp174User.create_table_sql(), [])?
+        let _ = sql.exec(Wp174Item.create_table_sql(), [])?
+        let u = Wp174User.create(.{ name: "Ada" })?
+        let payload: str = "wp174_links; DROP TABLE wp174_items; --"
+        let bad_via: Result<Vec<Vec<Wp174Item>>, sql.Error> = try {
+            clot.internal.rel_many_to_many<spatter.sqlite.Sqlite, Wp174User, Wp174Item>(
+                [u.clone()], payload.clone(), "author_id", "id")?
+        }
+        assert bad_via is .Err(sql.Error.Usage)
+        let bad_from: Result<Vec<Vec<Wp174Item>>, sql.Error> = try {
+            clot.internal.rel_many_to_many<spatter.sqlite.Sqlite, Wp174User, Wp174Item>(
+                [u.clone()], "wp174_links", payload.clone(), "id")?
+        }
+        assert bad_from is .Err(sql.Error.Usage)
+        let bad_to: Result<Vec<Vec<Wp174Item>>, sql.Error> = try {
+            clot.internal.rel_many_to_many<spatter.sqlite.Sqlite, Wp174User, Wp174Item>(
+                [u.clone()], "wp174_links", "author_id", payload.clone())?
+        }
+        assert bad_to is .Err(sql.Error.Usage)
+    }
+}
+
+test "security hardening: window query quotes identifiers and binds the limit" {
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(hrd_row(
+            ["id", "author_id", "title", "views"],
+            [sql.int(7i64), sql.int(1i64), sql.text("a"), sql.int(3i64)],
+        ))
+        let parents: Vec<Wp174User> = [Wp174User { id: 1i64, name: "Ada" }]
+        let rows = clot.internal.rel_children<spatter.sqlite.Sqlite, Wp174User, Wp174Item>(
+            parents.view_of(), "author_id", "views", 2i64)?
+        assert rows.len() == 1u64
+        let calls: Vec<sql.RecordedCall> = sql.RecorderCtrl.calls()
+        let q: str = hrd_first_sql(calls)
+        assert q.starts_with("SELECT \"wp174_items\".\"id\", \"wp174_items\".\"author_id\", \"wp174_items\".\"title\", \"wp174_items\".\"views\" FROM (SELECT ")
+        assert q.contains("ROW_NUMBER() OVER (PARTITION BY \"wp174_items\".\"author_id\" ORDER BY \"wp174_items\".\"views\" ASC, \"wp174_items\".\"id\" ASC) AS \"__clot_rn\"")
+        assert q.contains(" WHERE \"__clot_rn\" <= ? ORDER BY ")
+        assert hrd_has_int_bind(calls, 2i64)
+        assert hrd_has_int_bind(calls, 1i64)
+    }
+}
+
+test "security hardening: window row-number alias avoids a real __clot_rn column" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp174User.create_table_sql(), [])?
+        let _ = sql.exec(Wp174Alias.create_table_sql(), [])?
+        let u = Wp174User.create(.{ name: "Ada" })?
+        let _ = Wp174Alias.create(.{ author_id: u.id, __clot_rn: 0i64 })?
+        let _ = Wp174Alias.create(.{ author_id: u.id, __clot_rn: 0i64 })?
+        let rows = clot.internal.rel_children<spatter.sqlite.Sqlite, Wp174User, Wp174Alias>(
+            [u.clone()], "author_id", "id", 1i64)?
+        assert rows.len() == 1u64
+    }
+}
+
+@derive(Eq, Show)
+priv enum HrdLogVal {
+    Str(str),
+    Uint(u64),
+    Other,
+}
+
+@derive(Eq, Show)
+priv struct HrdLogField {
+    priv key: str,
+    priv value: HrdLogVal,
+}
+
+@derive(Eq, Show)
+priv struct HrdLogEntry {
+    priv level: std.log.Level,
+    priv target: str,
+    priv msg: str,
+    priv fields: Vec<HrdLogField>,
+}
+
+priv struct HrdLogState {
+    priv entries: Vec<HrdLogEntry>,
+}
+
+priv service HrdLogCtrl {
+    fn drain() -> Vec<HrdLogEntry>
+}
+
+priv layer HrdLogBuf: std.Log, HrdLogCtrl {
+    let state: std.sync.Mutex<HrdLogState> = std.sync.Mutex.new<HrdLogState>(HrdLogState {
+        entries: Vec.new<HrdLogEntry>(),
+    })
+
+    fn enabled(_level: std.log.Level, _target: str) -> bool { true }
+
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        let out: Vec<HrdLogField> = Vec.with_capacity<HrdLogField>(fields.len())
+        for i in 0u64..fields.len() {
+            let item: HrdLogField = match fields[i] {
+                .Str(k, v) => HrdLogField { key: k.to_owned(), value: HrdLogVal.Str(v.to_owned()) },
+                .Uint(k, v) => HrdLogField { key: k.to_owned(), value: HrdLogVal.Uint(v) },
+                _ => HrdLogField { key: "other", value: HrdLogVal.Other },
+            }
+            out.push(move item)
+        }
+        let entry: HrdLogEntry = HrdLogEntry {
+            level,
+            target: target.clone(),
+            msg: msg.clone(),
+            fields: move out,
+        }
+        state.with(|mut st: HrdLogState| -> () { st.entries.push(entry.clone()) })
+    }
+
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        Option.None
+    }
+
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+
+    fn drain() -> Vec<HrdLogEntry> {
+        state.with(|mut st: HrdLogState| -> Vec<HrdLogEntry> {
+            let out: Vec<HrdLogEntry> = st.entries.clone()
+            st.entries.clear()
+            out
+        })
+    }
+}
+
+priv fn hrd_log_has(entries: [HrdLogEntry], needle: str) -> bool {
+    for i in 0u64..entries.len() {
+        if entries[i].msg.contains(needle) { return true }
+        for j in 0u64..entries[i].fields.len() {
+            match entries[i].fields[j].value {
+                .Str(v) => if v.contains(needle) { return true },
+                _ => {},
+            }
+        }
+    }
+    false
+}
+
+test "security hardening: LogQueries never logs SQL text, literals or script bodies" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp174Item.create_table_sql(), [])?
+        provide { HrdLogBuf } {
+            let _ = HrdLogCtrl.drain()
+            let _ = provide { clot.LogQueries } {
+                let _ = sql.exec(
+                    "INSERT INTO \"wp174_items\" (\"author_id\", \"title\", \"views\") VALUES (?, 'LITERAL-SECRET-1', 1) /* COMMENT-SECRET-2 */",
+                    [sql.int(1i64)],
+                )?
+                let _ = sql.exec_script(
+                    "INSERT INTO \"wp174_items\" (\"author_id\", \"title\", \"views\") VALUES (2, 'SCRIPT-SECRET-3', 1);",
+                )?
+                let _ = sql.Db.run_batch(sql.TxScope.Auto, [
+                    sql.BatchOp {
+                        kind: sql.BatchKind.Query,
+                        sql: "SELECT 'BATCH-SECRET-4' FROM \"wp174_items\"",
+                        params: [],
+                    },
+                ])?
+            }
+            let logs: Vec<HrdLogEntry> = HrdLogCtrl.drain()
+            assert logs.len() == 3u64
+            assert !hrd_log_has(logs.clone(), "SECRET")
+            assert !hrd_log_has(logs.clone(), "INSERT INTO")
+            assert !hrd_log_has(logs.clone(), "SELECT")
+            assert logs[0u64].target == "clot.query"
+            assert logs[0u64].msg == "query"
+            assert hrd_log_has(logs.clone(), "wp174_items")
+            for i in 0u64..logs.len() {
+                for j in 0u64..logs[i].fields.len() {
+                    let k: str = logs[i].fields[j].key.clone()
+                    assert k == "kind" || k == "table" || k == "param_count"
+                }
+            }
+        }
+    }
+}
+
+test "security hardening: Observer metrics never retain SQL text or values" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(Wp174Item.create_table_sql(), [])?
+        let _ = provide { clot.Observer(clot.ObserverMode.Metrics) } {
+            let _ = sql.exec(
+                "INSERT INTO \"wp174_items\" (\"author_id\", \"title\", \"views\") VALUES (?, 'OBS-SECRET', 1)",
+                [sql.int(1i64)],
+            )?
+            let snap: clot.ObserverSnapshot = clot.ObserverCtrl.snapshot()
+            assert snap.total == 1u64
+            assert snap.by_table.len() == 1u64
+            assert snap.by_table[0u64].name == "wp174_items"
+            assert snap.by_table[0u64].count == 1u64
+            assert snap.by_kind[0u64].name == "exec"
+            for i in 0u64..snap.by_kind.len() {
+                assert !snap.by_kind[i].name.contains("OBS-SECRET")
+            }
+            for i in 0u64..snap.by_table.len() {
+                assert !snap.by_table[i].name.contains("OBS-SECRET")
+            }
+        }
+    }
+}
