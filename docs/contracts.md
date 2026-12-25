@@ -242,6 +242,26 @@ pub layer Observer(observer_mode: ObserverMode): sql.Db, ObserverCtrl needs { sq
   layer or failing in the backend). Counters are thread-safe and reset with `ObserverCtrl.reset()`.
 - No clock dependency and no timing; use `sql.SlowLog` for latency.
 
+## Concurrency / retry helper (`pkg/clot/retry.blood` — owner WP-16.2) — **Experimental**
+
+```blood
+@inline
+pub fn retry_write_backoff<T>(
+    attempts: u64,
+    base_ms: u64,
+    max_ms: u64,
+    body: () -> Result<T, sql.Error> from { body } fails E,
+) -> T needs { std.sys.Clock } fails { sql.Error, E }
+```
+
+- Runs the one-attempt write closure `body` up to `attempts` total attempts, sleeping
+  `min(max_ms, base_ms * 2^(k-1))` ms via `std.sys.Clock.sleep` before retry `k` (1-based) on
+  `sql.Error.Busy` / `sql.Error.Timeout`; non-retryable errors propagate immediately.
+- `attempts == 0` fails `sql.Error.Usage` without calling `body`. Every attempt must run a fresh
+  idempotent transaction (`sql.tx_write` / `sql.tx_retry_write(1u64, …)`), wrapped in
+  `try { ... }` to return `Result<T, sql.Error>`.
+- `sql.tx_retry_write` itself is unchanged (still immediate retries).
+
 ## Tiered public surface (v0.1)
 
 Exhaustive list of `pub` symbols in `pkg/clot` and `pkg/clot.cli`, grouped by tier.
@@ -266,7 +286,8 @@ Exhaustive list of `pub` symbols in `pkg/clot` and `pkg/clot.cli`, grouped by ti
 
 - **PostgreSQL dialect** (dev-only, unaudited): `dialect: "pg"` on the attributes, the `spatter.pg.Table` path,
   and `clot.migrate.pg_enabled`, `canon_pg_type`, `live_catalog_pg`.
-- **clot**: `ObserverMode`, `ObserverCount`, `ObserverSnapshot`, `ObserverCtrl`, `Observer`.
+- **clot**: `ObserverMode`, `ObserverCount`, `ObserverSnapshot`, `ObserverCtrl`, `Observer`,
+  `retry_write_backoff`.
 - **clot.cli**: `--json` output, `doctor`, `snapshot`, `introspect`.
 
 **Internal**
