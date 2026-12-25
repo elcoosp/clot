@@ -1,5 +1,10 @@
 # examples
 
+- `bloodbank-shared/`, `bloodbank-bloody/`, `bloodbank-hyper/`, `bloodbank-web/`, `bloodbank-deploy/`:
+  the Blood Bank demo — one shared clot data layer (donors, blood units, patients, transfusions)
+  exposed through two Blood web frameworks (bloodyapi on 0.0.23 and hyper-blood on a 0.0.22
+  mini-workspace), one shared BloodX single-page frontend, and Vercel deployment prototype.
+  Overview: [`bloodbank/README.md`](bloodbank/README.md).
 - `blog/`: end-to-end example — entities `User` (timestamps, version, soft delete, upsert),
   `Post` (FK `author_id`, unique slug), `Tag` and join table `PostTag`; relations `UserRels`
   (`has_many posts`) and `PostRels` (`belongs_to author`, `many_to_many tags`); generated migrations

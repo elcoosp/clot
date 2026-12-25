@@ -172,5 +172,5 @@ Release build, Blood 0.0.23, single-threaded SQLite, Mac mini (Apple M4), 100 it
 - [Usage guide](docs/usage.md) and [cookbook](docs/cookbook.md) (verified recipes)
 - [Specification](docs/spec.md), [contracts and API tiers](docs/contracts.md), [architecture](docs/architecture.md)
 - [Benchmarks](docs/benchmarks.md), [security](docs/security.md), [concurrency](docs/concurrency.md), [observability](docs/observability.md)
-- [Examples](examples/README.md): `blog`, `inventory`, `ci` · [agent skill](skills/clot/SKILL.md)
+- [Examples](examples/README.md): `blog`, `inventory`, `ci`, and the [Blood Bank demo](examples/bloodbank/README.md) (bloodyapi + hyper-blood + shared BloodX UI) · [agent skill](skills/clot/SKILL.md)
 - [Changelog](CHANGELOG.md) · [Contributing](docs/contributing.md) · [Production readiness audit](docs/production-readiness.md)

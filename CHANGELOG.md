@@ -4,6 +4,29 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.11.0] — 2026-12-25
+
+### Added
+
+- Blood Bank demo (waves 18–19):
+  - `examples/bloodbank-shared` (package `bloodbank`): `Donor`, `BloodUnit`, `Patient`, `Transfusion`
+    clot entities (soft delete, timestamps, version CAS), 4 relation derives, standard 64-pair
+    compatibility matrix, `stock_by_group`, `expiring_within`, `reserve_unit`, transactional `transfuse`,
+    histories, `tables()` + generated migration, 10 tests.
+  - `examples/bloodbank-bloody`: complete Blood Bank JSON API on bloodyapi v0.5.0 (Blood 0.0.23), backed
+    by the shared layer, serving the frontend from `WEB_DIR`, CORS, error mapping 404/409/422, 7 tests.
+  - `examples/bloodbank-hyper`: complete Blood Bank JSON API on hyper-blood v0.4.0 in a self-contained
+    Blood 0.0.22 mini-workspace (hyper-blood v0.4.0 cannot compile on 0.0.23 yet — upstream issue #139,
+    `http.HtmlBuf` moved to `pkg/html`). Vendored copies of `clot`/`bloodbank` are required because
+    0.0.22 refuses workspace members outside the checkout; 5 `hyper.testing` route tests.
+  - `examples/bloodbank-web`: shared BloodX single-page UI (Dashboard, Donors, Units, Transfuse,
+    History) bundled into one static `dist/index.html`, API base via `?api=`, mock API + headless
+    Chrome checks.
+  - `examples/bloodbank-deploy`: Vercel prototype — static frontend config, Container Runtime
+    `Dockerfile` (Ubuntu + Clang 18 + Blood 0.0.23 → Linux x86_64, SQLite in `/tmp`), tested Node
+    wrapper fallback, honest verification notes.
+  - `examples/bloodbank/README.md`: overview, API contract, local run recipe, deployment notes.
+
 ## [0.10.0] — 2026-12-25
 
 ### Added

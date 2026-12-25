@@ -1,9 +1,9 @@
-# clot status — v0.10.0 (pre-alpha, 2026-12-25)
+# clot status — v0.11.0 (pre-alpha, 2026-12-25)
 
 Base: `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` and the WP reports.
 Toolchain: Blood **0.0.23** (upgraded from 0.0.21 on 2026-12-25; doctor, bench env and refusals report 0.0.23).
-Verified on 2026-12-25 on Blood 0.0.23 (waves 16–17): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`
-→ 241 tests passed, 0 failures + 1 `bench` test (`./bench/run.sh --quick` passes); differential fuzz 500 cases seed 1 → 0 failure;
+Verified on 2026-12-25 on Blood 0.0.23 (waves 16–19): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`
+→ 261 tests passed in the workspace (241 core + 20 Blood Bank examples) + 1 `bench` test (`./bench/run.sh --quick` passes); differential fuzz 500 cases seed 1 → 0 failure;
 `sh tools/check_docs.sh` → ok (exit 0); `PG_URL` integration against `postgres:18-alpine` → 2/2 passed.
 Release bench on 0.0.23 (100 iters, Mac mini Apple M4, host load 37–55): `workload.blog_memory` 1.06 ms/iter
 (4 300 ops/s, 0.96× baseline), `workload.blog_file_wal` p50 635 µs, `migrate.plan_blog` p50 28 µs; `min` values

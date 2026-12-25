@@ -82,8 +82,16 @@
   (relations identifier refusals, ROW_NUMBER alias collision, hex_digit JSON escape bug, safe_text CLI
   errors); WP-17.5 ORM differential fuzz (4 000 ops, 10 seeds, 0 divergences); WP-17.6 CI/CD hardening
   (permissions, concurrency, frozen lock, failure artifacts). Release **v0.10.0**.
-- Next: prepared-statement reuse for repeated queries, MySQL dialect evaluation, coverage measurement,
-  release-signing/provenance for the package.
+- **Wave 18** (25/12, Blood Bank demo): WP-18.1 shared data layer (`examples/bloodbank-shared`, 10 tests);
+  WP-18.2 hyper-blood spike (v0.4.0 blocked on 0.0.23 by upstream #139, works on 0.0.22); WP-18.3
+  bloodyapi spike (works on 0.0.23, 2 route tests); WP-18.4 BloodX shared frontend shell (WASM → one
+  `index.html`, headless Chrome E2E against the mock); WP-18.5 Vercel research + prototype (static
+  frontend, Container Dockerfile, Node wrapper fallback).
+- **Wave 19** (25/12): WP-19.1 full Blood Bank API on bloodyapi (11 routes, shared layer, static
+  frontend, 7 tests, live curl checked); WP-19.2 full Blood Bank API on hyper-blood in a 0.0.22
+  mini-workspace (11 operations, 5 tests, vendored `clot`/`bloodbank`). Release **v0.11.0**.
+- Next: upstream fix for hyper-blood on 0.0.23 (#139) so the demo uses one toolchain; real Vercel
+  deployment of the Container build; prepared-statement reuse for repeated queries; coverage evaluation.
 
 ## 1. Swarm working principles
 
