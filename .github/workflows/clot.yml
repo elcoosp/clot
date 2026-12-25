@@ -5,6 +5,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   migrate-check:
     runs-on: ubuntu-latest
@@ -20,13 +27,14 @@ jobs:
           sh install.sh --version 0.0.23
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Verify Blood version
+        working-directory: .
         run: |
           expected=$(sed -n 's/^[[:space:]]*toolchain:[[:space:]]*"\([^"]*\)".*/\1/p' workspace.blood)
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
         working-directory: .
-        run: blood pkg fetch
+        run: blood pkg fetch --frozen
       - name: Generate (drift check)
         run: |
           mkdir -p /tmp/clot-migrations

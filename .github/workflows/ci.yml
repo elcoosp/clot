@@ -5,6 +5,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -22,7 +29,11 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch
+        run: blood pkg fetch --frozen
+      - name: Lockfile is unchanged
+        run: |
+          blood pkg lock --frozen
+          git diff --exit-code -- package.lock
       - name: Check
         run: blood check
       - name: Lint
@@ -44,9 +55,16 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch
+        run: blood pkg fetch --frozen
       - name: Test
-        run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory
+        run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory 2>&1 | tee test-output.log
+      - name: Upload test output on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-output
+          path: test-output.log
+          if-no-files-found: ignore
 
   pbt:
     runs-on: ubuntu-latest
@@ -64,7 +82,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch
+        run: blood pkg fetch --frozen
       - name: Property tests (pbt)
         run: blood test pkg/clot -k "P-"
       - name: Fuzz convergence
@@ -86,7 +104,7 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch
+        run: blood pkg fetch --frozen
       - name: Refusals
         run: sh tools/check_refusals.sh
 
@@ -120,9 +138,16 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch
+        run: blood pkg fetch --frozen
       - name: PostgreSQL integration
-        run: blood test pkg/clot -k "pg integration"
+        run: blood test pkg/clot -k "pg integration" 2>&1 | tee pg-test-output.log
+      - name: Upload test output on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pg-test-output
+          path: pg-test-output.log
+          if-no-files-found: ignore
 
   bench:
     runs-on: ubuntu-latest
@@ -140,9 +165,18 @@ jobs:
           test -n "$expected"
           blood --version | grep -q "blood $expected"
       - name: Fetch packages
-        run: blood pkg fetch
+        run: blood pkg fetch --frozen
       - name: Bench (quick)
-        run: ./bench/run.sh --quick
+        run: ./bench/run.sh --quick 2>&1 | tee bench-output.log
+      - name: Upload bench output on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-quick-output
+          path: |
+            bench-output.log
+            bench/results.json
+          if-no-files-found: ignore
 
   docs:
     runs-on: ubuntu-latest
