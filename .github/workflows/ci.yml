@@ -37,7 +37,7 @@ jobs:
       - name: Check
         run: blood check
       - name: Lint
-        run: blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench
+        run: blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-web examples/bloodbank-bloody bench
 
   test:
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
       - name: Fetch packages
         run: blood pkg fetch
       - name: Test
-        run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory 2>&1 | tee test-output.log
+        run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-web examples/bloodbank-bloody 2>&1 | tee test-output.log
       - name: Upload test output on failure
         if: failure()
         uses: actions/upload-artifact@v7
