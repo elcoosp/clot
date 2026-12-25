@@ -9,6 +9,7 @@ Package {
     deps: [
         Dep { name: "clot", caps: [.Clock] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }
     ]
     test_deps: [

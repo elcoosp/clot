@@ -17,7 +17,6 @@ Lock {
       hash: "blake3:59ed4c5726c5f54f4e4f3f1649b7bcbb2ef76eadbe45cdc7dfe67aacc0de2840"
       path: "pkg/pg"
       deps: ["tls", "tls.io"]
-      test_only: true
       caps: [.Clock, .Fs, .Net, .Random]
     }
     LockedDep {
@@ -27,7 +26,6 @@ Lock {
       commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
       hash: "blake3:e38b6d11e0d7f5500e24d2acd42c2920424e56ad9aec06226acffa4286958c1d"
       path: "pkg/pool"
-      test_only: true
     }
     LockedDep {
       name: "spatter"
@@ -57,7 +55,6 @@ Lock {
       hash: "blake3:9c3396d6ae5032aa44dfe56be954b821ab473029bc9c308bf1d0df88603edfe1"
       path: "pkg/sql/pg"
       deps: ["pg", "pool", "sql", "tls"]
-      test_only: true
       caps: [.Clock, .Fs, .Net, .Random]
     }
     LockedDep {
@@ -78,7 +75,6 @@ Lock {
       commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
       hash: "blake3:0fc3519b29a4a027a03da5eaa22d50248e6969b880cc2a98cc9ad513e634369e"
       path: "pkg/tls"
-      test_only: true
       caps: [.Fs]
     }
     LockedDep {
@@ -89,7 +85,6 @@ Lock {
       hash: "blake3:3fcfe5968dffca7ee721e4322cd84e04cbe50f74a805190272bb7936d453d69c"
       path: "pkg/tls/io"
       deps: ["tls"]
-      test_only: true
       caps: [.Fs, .Net]
     }
     LockedDep {
