@@ -182,7 +182,15 @@ pub fn has_marker(sql_text: str) -> bool from {} {
     let lines = sql_text.lines()
     let n = lines.len()
     for i in 0..n {
-        let t = lines[i].trim()
+        let raw = std.text.trim(lines[i])
+        let t = if raw.len() >= 3u64
+            && std.text.byte(raw, 0u64) == 239u8
+            && std.text.byte(raw, 1u64) == 187u8
+            && std.text.byte(raw, 2u64) == 191u8 {
+            raw[3u64..raw.len()].clone()
+        } else {
+            raw.clone()
+        }
         if !t.is_empty() {
             return t.starts_with("-- clot: destructive")
         }

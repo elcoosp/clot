@@ -17,3 +17,7 @@
   migration, forward-only, `MigrationMismatch`).
 - **Verify**: order, checksums, destructive markers, lock hash. Exit 0/1/2.
 - **Snapshot**: `clot snapshot` writes `schema.lock.json` (canonical, sorted, SHA-256 hash) — diffable in PRs.
+- **Parser limits (WP-20.4)**: `catalog_from_ddl` skips BOM/comments/CRLF/empty statements and never
+  traps on malformed DDL, but returns a partial or empty catalog for truncated input (no error
+  channel) and skips unknown table constraints. Hostile catalogs are rejected by `diff` as problems;
+  see `docs/security.md`.
