@@ -4,6 +4,16 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.12.3] — 2026-12-26
+
+### Changed
+
+- `examples/bloodbank-hyper` moves to **hyper-blood v0.5.0** and joins the root Blood 0.0.23 workspace:
+  the nested 0.0.22 workspace and the `vendor/` copies of `clot`/`bloodbank` are removed, so every
+  package builds on one toolchain and CI lints/tests the hyper demo like the other examples.
+- The hyper demo uses `bloodbank.transfuse_at` (one transaction) and its tests provide `std.sys.Stdio`
+  to the CORS plugin.
+
 ## [0.12.2] — 2026-12-26
 
 ### Changed (contract)

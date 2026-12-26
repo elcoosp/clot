@@ -1,49 +1,24 @@
 # Blood Bank on hyper-blood
 
-The Blood Bank JSON API on [hyper-blood](https://github.com/tunnckoCoreHQ/hyper-blood) `v0.4.0`,
+The Blood Bank JSON API on [hyper-blood](https://github.com/tunnckoCoreHQ/hyper-blood) `v0.5.0`,
 backed by the shared data layer `bloodbank` and the clot ORM. It implements the API contract of
 the shared BloodX frontend (`examples/bloodbank-web/README.md`, "API contract").
 
-## Works on Blood 0.0.22 only
-
-hyper-blood `v0.4.0` (commit `42c855e62950ea9d9e7e3f002bc53f50b1dc740f`) compiles on Blood
-**0.0.22**, not **0.0.23**. Blood 0.0.23 moved HTML to the separate `html` package
-(`http.HtmlBuf` is gone), and hyper-blood tracks that as
-[issue #139](https://github.com/tunnckoCoreHQ/hyper-blood/issues/139).
-
-This folder is therefore a **self-contained mini-workspace pinned to 0.0.22** and is not a
-member of the root clot workspace (which stays on 0.0.23 and stays green):
-
-- `workspace.blood` here sets `toolchain: "0.0.22"` and `members: [".", "vendor/..."]`.
-- The root `workspace.blood` must **not** list `examples/bloodbank-hyper` as a member.
-
-Blood refuses workspace members or `.Path` dependencies outside the checkout root (symlinks are
-refused too), so the shared packages are copied under `vendor/`:
-
-| Path | Source | Notes |
-| --- | --- | --- |
-| `vendor/bloodbank-shared` | `examples/bloodbank-shared` | library source, tests removed |
-| `vendor/clot` | `pkg/clot` | library source, tests removed, batch paths in `package.blood` point at `vendor/clot/...` |
-| `vendor/clot.test` | `pkg/clot.test` | test harness |
-
-The library sources are unmodified and compile on 0.0.22 as-is. Only the vendored test files were
-removed because `vendor/clot/disk_concurrency_tests.blood` uses closure syntax that 0.0.22
-rejects; those tests are covered in the root workspace on 0.0.23. Keep these copies in sync with
-`examples/bloodbank-shared`, `pkg/clot` and `pkg/clot.test`.
+It is a regular member of the root clot workspace (Blood **0.0.23**), like the other examples:
+hyper-blood `v0.5.0` fixed the 0.0.23 breakage (`http.HtmlBuf` moved to `pkg/html`, upstream issue
+#139), so no nested workspace, no vendored copy and one toolchain for every package.
 
 ## Build, test and serve
 
-Run every command from `examples/bloodbank-hyper` with the 0.0.22 toolchain:
+From the repository root (or from this folder, the workspace is the same):
 
 ```sh
-export PATH="$HOME/.blood/toolchains/v0.0.22:$PATH"
-# or: export BLOOD_TOOLCHAIN=0.0.22   (and keep the normal ~/.blood/bin on PATH)
-blood toolchain install 0.0.22        # once per machine (already installed here)
+export PATH="$HOME/.blood/bin:$PATH"
 
-blood pkg update                      # writes package.lock (hyper 0.4.0 + 17 deps)
-blood check                           # ok: check
-blood lint .                          # 0 findings for bloodbank_hyper
-blood test .                          # 5 route tests, all pass
+blood pkg update                      # writes package.lock (hyper 0.5.0 + deps)
+blood check examples/bloodbank-hyper  # ok: check
+blood lint examples/bloodbank-hyper   # 0 findings for bloodbank_hyper
+blood test examples/bloodbank-hyper   # 5 route tests, all pass
 
 blood build bloodbank_hyper.main --dev -o /tmp/bloodbank-hyper-bin
 DATABASE=/tmp/bloodbank-hyper.db PORT=18090 /tmp/bloodbank-hyper-bin serve
@@ -57,24 +32,14 @@ DATABASE=/tmp/bloodbank-hyper.db PORT=18090 /tmp/bloodbank-hyper-bin serve
 - Other CLI commands work offline: `routes`, `openapi`, `mcp`, `security` (prefix them with
   `DATABASE=/tmp/x.db` because `main` installs the schema before `hyper.cli.run`).
 
-From the repository root, keep verifying the 0.0.23 workspace:
-
-```sh
-export PATH="$HOME/.blood/bin:$PATH"
-blood check                           # root workspace, 0.0.23: ok
-```
-
 ## Layout
 
 ```
-workspace.blood      nested 0.0.22 workspace (this folder + vendor/)
-package.blood        hyper (git v0.4.0), bloodbank, clot, sql, sql.sqlite; clot.test test dep
-package.lock         lock for the nested workspace (0.0.22 stdlib refs)
+package.blood        hyper (git v0.5.0), bloodbank, clot, sql, sql.sqlite; clot.test test dep
 src/main.blood       main: SQLite file, schema install, CORS config, hyper.cli.run
 src/api.blood        @derive(hyper.Api) service, BloodBankLive layer, stock/transfusion helpers
 src/models.blood     DTOs, request schemas, ApiError (hyper.Failure), ContractErrors plugin
 src/api_tests.blood  hyper.testing route tests
-vendor/              unmodified library copies of bloodbank-shared, clot, clot.test
 ```
 
 ## Routes and statuses
@@ -132,7 +97,7 @@ The layer opens the SQLite file **per request** with `sql.sqlite.Open(db_path, .
 `foreign_keys = ON`, `busy_ms = 5000`); `main` also opens it once at startup to run
 `bloodbank.tables()` (`CREATE TABLE IF NOT EXISTS ...`).
 
-Reason: Blood 0.0.22's `sql.Db` is a non-`shareable` service, while hyper's API layers implement
+Reason: `sql.Db` is a non-`shareable` service, while hyper's API layers implement
 `shareable service hyper.App` and are called from parallel workers. The compiler rejects a
 shareable layer with `needs { sql.Db }` ("mark sql.Db shareable too, or drop shareable"). The
 supported escape is to provide `sql.sqlite.Open` inside each operation, so each request has its
@@ -145,18 +110,18 @@ The shared `bloodbank` functions do the work: `create_donor`, `list_donors`, `cr
 `list_patients`, `create_unit`, `list_units`, `stock_by_group`, `expiring_within`, `transfuse`,
 `compatible`. `/stock` needs the total volume per group as well as the count, so it queries
 `bloodbank.BloodUnit` (the shared entity's public query API) once; `/transfusions` lists all
-transfusions with `bloodbank.Transfusion` ordered newest first. `POST /transfusions` calls
-`bloodbank.transfuse` (transaction, compatibility matrix, unit status), then patches
-`transfused_at` when the client supplies it.
+transfusions filtered in SQL by `patient_id`/`unit_id`. `POST /transfusions` calls
+`bloodbank.transfuse_at` (one transaction: compatibility matrix, unit status check, CAS and the
+transfusion insert stamped with the supplied `transfused_at` or the server clock).
 
-## Verified on this machine (macOS arm64, Blood 0.0.22)
+## Verified on this machine (macOS arm64, Blood 0.0.23)
 
 ```sh
 $ blood pkg update
-pkg: updated lockfile (17 change(s))
+pkg: updated lockfile
 $ blood check
 ok: check
-$ blood test .
+$ blood test examples/bloodbank-hyper
 ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
 ```
 
@@ -196,15 +161,3 @@ $ curl -s http://127.0.0.1:18090/transfusions
 ```
 
 `bloodbank-hyper-bin routes` lists all 11 operations; `openapi` prints OpenAPI 3.1.
-
-## Re-enabling on Blood 0.0.23
-
-When hyper-blood ships a tag that compiles on 0.0.23 (issue #139 fixed):
-
-1. Change the `hyper` tag in `package.blood` and add the package to the root `workspace.blood`
-   members with hyper's grants (see the root grant block: `hyper`, `hyper http schedule`,
-   `hyper tls`, `hyper http tls.io`); drop the nested workspace and `vendor/`.
-2. `blood pkg update`, `blood check`, `blood test`.
-
-Until then this folder must stay outside the root workspace so `blood check` on 0.0.23 remains
-green.

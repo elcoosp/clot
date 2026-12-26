@@ -8,7 +8,7 @@ same data over two different Blood web frameworks and renders both through a sin
 ```mermaid
 flowchart LR
   WEB[examples/bloodbank-web<br/>BloodX SPA → dist/index.html] -->|?api=https://…| BLOODY[examples/bloodbank-bloody<br/>bloodyapi v0.5.0 · Blood 0.0.23]
-  WEB -->|?api=https://…| HYPER[examples/bloodbank-hyper<br/>hyper-blood v0.4.0 · Blood 0.0.22]
+  WEB -->|?api=https://…| HYPER[examples/bloodbank-hyper<br/>hyper-blood v0.5.0 · Blood 0.0.23]
   BLOODY --> SHARED[examples/bloodbank-shared<br/>package bloodbank: schema + operations]
   HYPER --> SHARED
   SHARED --> CLOT[pkg/clot + spatter + sql]
@@ -21,7 +21,7 @@ flowchart LR
 | --- | --- | --- |
 | [`examples/bloodbank-shared`](../bloodbank-shared) | 0.0.23 | Data layer: `Donor`, `BloodUnit`, `Patient`, `Transfusion` (clot entities), relations, compatibility matrix, `stock_by_group`, `expiring_within`, `reserve_unit`, `transfuse` (transaction + CAS), histories, `tables()` + generated `migrations/0001_init.sql`; 10 tests. |
 | [`examples/bloodbank-bloody`](../bloodbank-bloody) | 0.0.23 | Complete JSON API on [bloodyapi](https://github.com/onurceri/bloodyapi) v0.5.0, backed by the shared package, serving the built frontend from `WEB_DIR`; 7 tests. |
-| [`examples/bloodbank-hyper`](../bloodbank-hyper) | 0.0.22 | Complete JSON API on [hyper-blood](https://github.com/tunnckoCoreHQ/hyper-blood) v0.4.0; 5 tests. |
+| [`examples/bloodbank-hyper`](../bloodbank-hyper) | 0.0.23 | Complete JSON API on [hyper-blood](https://github.com/tunnckoCoreHQ/hyper-blood) v0.5.0; 5 tests. |
 | [`examples/bloodbank-web`](../bloodbank-web) | 0.0.23 | Shared [BloodX](https://github.com/darylcecile/bloodx) single-page UI bundled into one `dist/index.html`, API base configurable via `?api=`; 3 tests. |
 | [`examples/bloodbank-deploy`](../bloodbank-deploy) | — | Vercel deployment prototype: static frontend, Container Dockerfile (Linux x86_64 binary), Node wrapper fallback. |
 
@@ -65,10 +65,9 @@ python3 -m http.server 18000 --bind 127.0.0.1 --directory examples/bloodbank-web
 # http://127.0.0.1:18000/index.html?api=http://127.0.0.1:8083
 ```
 
-The hyper-blood backend lives in a self-contained **Blood 0.0.22** workspace
-(`examples/bloodbank-hyper/workspace.blood`) because hyper-blood v0.4.0 does not compile on
-0.0.23 yet (upstream issue #139, `http.HtmlBuf` moved to `pkg/html`). It needs vendored copies
-of `clot` and `bloodbank` under `examples/bloodbank-hyper/vendor/` — see its README. The same
+The hyper-blood backend is a regular member of the root **Blood 0.0.23** workspace since
+hyper-blood v0.5.0 fixed the 0.0.23 breakage (upstream issue #139): no nested workspace, no
+vendored copy, one toolchain for every example. The same
 frontend works against it with `?api=http://127.0.0.1:18090`.
 
 ## Vercel

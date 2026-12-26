@@ -209,11 +209,11 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
 
     fn units(status: Option<str>, blood_group: Option<str>) -> Vec<UnitDto> fails { ApiError } {
         match status {
-            .Some(s) => if !bloodbank.is_valid_status(s.clone()) { fail ApiError.Validation },
+            .Some(s) => if !bloodbank.is_valid_status(s) { fail ApiError.Validation },
             .None => {},
         }
         match blood_group {
-            .Some(g) => if !bloodbank.is_valid_blood_group(g.clone()) { fail ApiError.Validation },
+            .Some(g) => if !bloodbank.is_valid_blood_group(g) { fail ApiError.Validation },
             .None => {},
         }
         try {

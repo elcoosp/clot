@@ -103,7 +103,9 @@
   stripping in the hyper problem rewrite. Release **v0.12.1**.
 - **Wave 22** (26/12): `ProblemKind.InvalidMigration` for `verify` file problems (contract change) — the last
   wave-20 audit item. Release **v0.12.2**.
-- Next: upstream fix for hyper-blood on 0.0.23 (#139) so the demo uses one toolchain; real Vercel
+- **Wave 23** (26/12): hyper-blood v0.5.0 unblocks 0.0.23 — `examples/bloodbank-hyper` joins the root
+  workspace, nested 0.0.22 workspace and `vendor/` removed. Release **v0.12.3**.
+- Next: real Vercel
   deployment of the Container build; prepared-statement reuse for repeated queries; coverage evaluation.
 
 ## 1. Swarm working principles

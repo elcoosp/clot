@@ -225,9 +225,8 @@ Scope: `examples/bloodbank-shared/src/operations.blood` (server-side validation)
 - The bundled page needs inline scripts and `wasm-unsafe-eval`, so the meta CSP chiefly
   restricts network destinations and embedding/navigation; a static host can add response
   headers (`frame-ancestors`, HSTS) on top.
-- `examples/bloodbank-hyper/vendor/**` is pinned and not edited by WP-20.3; its `src` validates
-  the same field lengths itself and maps the new `bloodbank.Error.InvalidField` through its
-  catch-all arms.
+- `examples/bloodbank-hyper` validates the same field lengths itself and maps the new
+  `bloodbank.Error.InvalidField` through its catch-all arms.
 
 ## Accepted limitations
 

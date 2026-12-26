@@ -1,4 +1,4 @@
-/// Blood Bank API on hyper-blood (v0.4.0), pinned to Blood 0.0.22 in this folder's workspace.blood.
+/// Blood Bank API on hyper-blood (v0.5.0), a member of the root Blood 0.0.23 workspace.
 Package {
     name: "bloodbank_hyper"
     version: "0.1.0"
@@ -9,7 +9,7 @@ Package {
     deps: [
         Dep {
             name: "hyper"
-            source: .Git { url: "https://github.com/tunnckoCoreHQ/hyper-blood.git", tag: "v0.4.0", path: "pkg/hyper" }
+            source: .Git { url: "https://github.com/tunnckoCoreHQ/hyper-blood.git", tag: "v0.5.0", path: "pkg/hyper" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "bloodbank", caps: [.Clock] }

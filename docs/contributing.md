@@ -74,9 +74,8 @@ documented install entry point; `Verify Blood version` catches a mismatched inst
 a throwaway local `postgres:18-alpine` service with a fixed dev password; no repository or
 environment secret is read by any workflow, so workflow logs contain no secret material.
 
-`examples/bloodbank-hyper` is a standalone Blood **0.0.22** mini-workspace (vendored unmodified copy of
-`clot` and `bloodbank-shared`) and is intentionally not a member of the root workspace; CI does not
-build or test it.
+`examples/bloodbank-hyper` is a regular member of the root workspace on Blood 0.0.23 (hyper-blood
+v0.5.0 fixed upstream issue #139); it is linted and tested by the same commands as the other examples.
 
 ## 2. Development loop
 

@@ -51,7 +51,7 @@ test "health, CORS preflight and the shared error body" {
         prepare(db)?
         provide {
             BloodBankLive(db.clone()), BloodBank.App, ContractErrors,
-            hyper.cors.Plugin(web_cors()),
+            hyper.cors.Plugin(web_cors()), std.sys.Stdio.Capture,
         } {
             let health = hyper.testing.get("/health").send()
             health.expect_status(200)
