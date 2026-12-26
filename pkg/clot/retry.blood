@@ -1,17 +1,6 @@
 /// Bounded exponential backoff for write transaction retries.
 namespace clot
 
-/// Delay in milliseconds before retry number `retry` (1-based), capped at `max_ms`.
-priv fn backoff_delay_ms(retry: u64, base_ms: u64, max_ms: u64) -> u64 {
-    let delay: u64 = if base_ms > max_ms { max_ms } else { base_ms }
-    let step: u64 = 1u64
-    while step < retry {
-        if delay >= max_ms || delay > max_ms - delay { delay = max_ms } else { delay = delay * 2u64 }
-        step += 1u64
-    }
-    delay
-}
-
 /// Run the one-attempt write closure `body` up to `attempts` times, sleeping between retryable
 /// `sql.Error.Busy` / `sql.Error.Timeout` failures with a bounded exponential backoff: the delay
 /// before retry `k` (1-based) is `min(max_ms, base_ms * 2^(k-1))`, applied via
@@ -40,16 +29,17 @@ pub fn retry_write_backoff<T>(
 ) -> T needs { std.sys.Clock } fails { sql.Error, E } {
     if attempts == 0u64 { fail sql.Error.Usage }
     let remaining: u64 = attempts
-    let retry: u64 = 1u64
+    let delay: u64 = if base_ms > max_ms { max_ms } else { base_ms }
     loop {
         match body()? {
             Result.Ok(value) => break value,
             Result.Err(err) => {
                 remaining -= 1u64
                 if remaining == 0u64 || !sql.is_retryable(err) { fail err }
-                let delay: u64 = backoff_delay_ms(retry, base_ms, max_ms)
                 if delay > 0u64 { std.sys.Clock.sleep(std.time.millis(delay.to_i64())) }
-                retry += 1u64
+                if delay < max_ms {
+                    if delay > max_ms - delay { delay = max_ms } else { delay = delay * 2u64 }
+                }
             }
         }
     }

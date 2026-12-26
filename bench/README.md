@@ -135,6 +135,25 @@ object with one entry per loop step (same stat keys plus `baseline_p50_ns`, `bas
 `workload.blog_file_wal`. `env.os/arch/cpu` come from the variables injected by `run.sh` (Blood 0.0.23
 does not expose `uname`); without `run.sh` they are `unknown`.
 
+## Performance audit notes (WP-20.5)
+
+See [`docs/performance-audit.md`](../docs/performance-audit.md) for the full audit.
+
+- **Use `min` on loaded hosts.** On a shared machine the p50/p95 carry scheduler stalls; an
+  immediate re-run can show 2–4× p50 inflation with unchanged `min`.
+- **`observe.find_logqueries` is order-biased**: the layer series runs first in its own fresh
+  database and the baseline second in another. A ~7 µs cold-start penalty on the first series
+  can look like a 2.4× layer cost; interleaved measurements show all layers within ~0.2 µs of
+  a bare `find`. Prefer interleaving A/B on the same database for future scenarios.
+- **Relation loads need an FK index.** `create_table_sql()` emits no index, so the window
+  query (`ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order, pk)`) scans the target table.
+  For `has_many`/`has_one`, create a composite index `(fk, order, pk)` (default order:
+  `(fk, pk)`); for a `many_to_many` via table, index `from_col` and `to_col`. On a 100k-row
+  SQLite table the index cuts the generated query from ~4.6 ms to ~2.1 ms min (plan: `SCAN`
+  + temp B-tree → `SEARCH USING INDEX`).
+- `retry_write_backoff` now updates its backoff delay incrementally (same delay sequence,
+  no arithmetic loop); sleep behavior is unchanged.
+
 ## Limitations
 
 The benchmark only measures single-threaded SQLite in the Blood release binary: in-memory for the
