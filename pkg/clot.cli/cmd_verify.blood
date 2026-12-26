@@ -47,6 +47,6 @@ pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Fs, st
             return 1u8
         }
     }
-    write_out("wrote ${path}\n")
+    write_out("wrote ${safe_text(path)}\n")
     0u8
 }

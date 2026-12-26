@@ -2,7 +2,7 @@
 namespace clot.cli
 
 /// Reads migrations from the directory; a missing directory is equivalent to an empty list.
-priv fn load_files(dir: str) -> Option<Vec<clot.MigrationFile>> needs { std.sys.Fs, std.sys.Stdio } {
+priv fn load_files(dir: str) -> Option<Vec<clot.MigrationFile>> needs { std.sys.Fs } {
     try {
         let present: bool = std.sys.Fs.exists(dir)?
         if !present {
@@ -11,10 +11,9 @@ priv fn load_files(dir: str) -> Option<Vec<clot.MigrationFile>> needs { std.sys.
         }
         Option.Some(clot.migrate.files(dir)?)
     } catch {
-        _ => {
-            std.sys.Stdio.eprintln("clot: unable to read migrations in ${safe_text(dir)}")
-            Option.None
-        }
+        std.sys.IoError { .. } => Option.None,
+        clot.Error.Usage => Option.None,
+        clot.Error.Conflict { .. } => Option.None,
     }
 }
 

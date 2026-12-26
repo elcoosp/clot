@@ -1,0 +1,678 @@
+/// Adversarial CLI tests (WP-20.2): hostile argv, faulty migration files, odd paths.
+namespace clot.cli
+
+priv fn adv_users() -> clot.Table {
+    clot.Table {
+        name: "users",
+        create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+    }
+}
+
+priv fn adv_renamed() -> clot.Table {
+    clot.Table {
+        name: "users",
+        create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, new_name TEXT NOT NULL)",
+    }
+}
+
+priv fn adv_run(tables: [clot.Table], args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots } {
+    run(tables.clone(), args)
+}
+
+priv fn adv_msg(cmd: Command) -> str {
+    match cmd {
+        Command.Invalid { message } => message.clone(),
+        _ => "",
+    }
+}
+
+priv fn adv_has_raw_control(s: str, allow_lf: bool) -> bool {
+    for i in 0u64..s.len() {
+        let b: u8 = std.text.byte(s, i)
+        if b == 10u8 && allow_lf { continue }
+        if b < 32u8 || b == 127u8 { return true }
+    }
+    false
+}
+
+priv fn adv_with_scalar(prefix: str, cp: u32, suffix: str) -> str {
+    let out: str = std.text.with_capacity(prefix.len() + suffix.len() + 4u64)
+    std.text.push(mut out, prefix)
+    std.text.push_scalar(mut out, cp)
+    std.text.push(mut out, suffix)
+    out
+}
+
+priv fn adv_repeat(unit: str, n: u64) -> str {
+    let out: str = std.text.with_capacity(unit.len() * n)
+    for _ in 0u64..n {
+        std.text.push(mut out, unit)
+    }
+    out
+}
+
+test "adv: argv with control bytes, NUL and DEL is escaped in usage errors" {
+    let nul_cmd: Vec<str> = [adv_with_scalar("bad", 0u32, "cmd")]
+    assert adv_msg(parse_args(nul_cmd)).contains("bad\\x00cmd")
+    let esc_opt: Vec<str> = ["plan", adv_with_scalar("--bad", 27u32, "[31m")]
+    assert adv_msg(parse_args(esc_opt)).contains("--bad\\x1b[31m")
+    let del_opt: Vec<str> = ["plan", adv_with_scalar("--x", 127u32, "")]
+    assert adv_msg(parse_args(del_opt)).contains("--x\\x7f")
+    let nl_arg: Vec<str> = ["plan", "ex\ntra"]
+    assert adv_msg(parse_args(nl_arg)).contains("ex\\x0atra")
+    let cr_arg: Vec<str> = ["generate", "name\r"]
+    assert adv_msg(parse_args(cr_arg)).contains("name\\x0d")
+    let tab_rename: Vec<str> = ["plan", "--rename", "users.a\tb:c"]
+    assert adv_msg(parse_args(tab_rename)).contains("users.a\\x09b:c")
+    let nul_rename: Vec<str> = ["plan", "--rename", adv_with_scalar("users.a", 0u32, ":b")]
+    assert adv_msg(parse_args(nul_rename)).contains("\\x00")
+}
+
+test "adv: run with hostile argv returns 2 and emits no raw control characters" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        let cases: Vec<Vec<str>> = []
+        cases.push([adv_with_scalar("bogus", 0u32, "")])
+        cases.push([adv_with_scalar("bogus", 27u32, "cmd")])
+        cases.push(["plan", adv_with_scalar("--bad", 27u32, "")])
+        cases.push(["generate", adv_with_scalar("bad", 0u32, "name")])
+        cases.push(["plan", "--rename", adv_with_scalar("users.a", 0u32, ":b")])
+        cases.push([adv_with_scalar("verify", 10u32, ""), "--dir", "/migrations"])
+        for i in 0u64..cases.len() {
+            assert adv_run([adv_users()], cases[i].clone()) == 2u8
+            let err: str = std.sys.Stdio.Capture.stderr_text()?
+            assert err.len() > 0u64
+            assert !adv_has_raw_control(err, true)
+            assert !err.contains("panic")
+        }
+        assert !std.sys.Fs.exists("/migrations/0001_badname.sql")?
+    }
+}
+
+test "adv: flags in wrong commands, unknown commands and missing values are exit 2" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let bad: Vec<Vec<str>> = []
+        // unknown or missing commands
+        bad.push([])
+        bad.push(["Plan"])
+        bad.push(["frobnicate"])
+        bad.push([""])
+        bad.push(["--json"])
+        bad.push(["-x"])
+        bad.push(["plan", "plan"])
+        bad.push(["plan", "extra"])
+        // flags in wrong commands
+        bad.push(["plan", "--db", "x.db"])
+        bad.push(["plan", "--gen", "g"])
+        bad.push(["plan", "--out", "o"])
+        bad.push(["plan", "--pg", "postgres://x"])
+        bad.push(["plan", "--dry-run"])
+        bad.push(["plan", "--allow-destructive"])
+        bad.push(["generate", "x", "--json"])
+        bad.push(["generate", "x", "--db", "x.db"])
+        bad.push(["generate", "x", "--out", "o"])
+        bad.push(["generate", "x", "--pg", "postgres://x"])
+        bad.push(["generate", "x", "--dry-run"])
+        bad.push(["generate", "x", "y"])
+        bad.push(["migrate", "--json"])
+        bad.push(["migrate", "--pg", "postgres://x"])
+        bad.push(["migrate", "--gen", "g"])
+        bad.push(["migrate", "--out", "o"])
+        bad.push(["migrate", "--rename", "users.a:b"])
+        bad.push(["check", "--gen", "g"])
+        bad.push(["check", "--out", "o"])
+        bad.push(["check", "--pg", "postgres://x"])
+        bad.push(["check", "--dry-run"])
+        bad.push(["check", "--allow-destructive"])
+        bad.push(["check", "--rename", "users.a:b"])
+        bad.push(["verify", "--db", "x.db"])
+        bad.push(["verify", "--gen", "g"])
+        bad.push(["verify", "--out", "o"])
+        bad.push(["verify", "--pg", "postgres://x"])
+        bad.push(["verify", "--dry-run"])
+        bad.push(["verify", "--allow-destructive"])
+        bad.push(["verify", "--rename", "users.a:b"])
+        bad.push(["snapshot", "--json"])
+        bad.push(["snapshot", "--db", "x.db"])
+        bad.push(["snapshot", "--gen", "g"])
+        bad.push(["snapshot", "--out", "o"])
+        bad.push(["snapshot", "--pg", "postgres://x"])
+        bad.push(["snapshot", "--dry-run"])
+        bad.push(["snapshot", "--allow-destructive"])
+        bad.push(["snapshot", "--rename", "users.a:b"])
+        bad.push(["doctor", "--json"])
+        bad.push(["doctor", "--dir", "d"])
+        bad.push(["doctor", "--db", "x.db"])
+        bad.push(["doctor", "--gen", "g"])
+        bad.push(["doctor", "--out", "o"])
+        bad.push(["doctor", "--pg", "postgres://x"])
+        bad.push(["doctor", "--dry-run"])
+        bad.push(["doctor", "--allow-destructive"])
+        bad.push(["doctor", "--rename", "users.a:b"])
+        bad.push(["introspect", "--json", "--db", "x.db"])
+        bad.push(["introspect", "--dir", "d", "--db", "x.db"])
+        bad.push(["introspect", "--gen", "g", "--db", "x.db"])
+        bad.push(["introspect", "--allow-destructive", "--db", "x.db"])
+        bad.push(["introspect", "--dry-run", "--db", "x.db"])
+        bad.push(["introspect", "--rename", "users.a:b", "--db", "x.db"])
+        bad.push(["introspect", "extra", "--db", "x.db"])
+        bad.push(["introspect"])
+        bad.push(["introspect", "--db", "x.db", "--pg", "postgres://x"])
+        bad.push(["introspect", "--db", ""])
+        bad.push(["introspect", "--pg", ""])
+        // missing flag values
+        bad.push(["plan", "--dir"])
+        bad.push(["plan", "--rename"])
+        bad.push(["generate", "x", "--gen"])
+        bad.push(["migrate", "--db"])
+        bad.push(["migrate", "--dir"])
+        bad.push(["check", "--db"])
+        bad.push(["verify", "--dir"])
+        bad.push(["snapshot", "--dir"])
+        bad.push(["introspect", "--db"])
+        bad.push(["introspect", "--pg"])
+        bad.push(["introspect", "--db", "x.db", "--out"])
+        for i in 0u64..bad.len() {
+            assert adv_run([adv_users()], bad[i].clone()) == 2u8
+            let err: str = std.sys.Stdio.Capture.stderr_text()?
+            assert err.contains("clot: ")
+            assert err.contains("try: clot --help")
+            assert !adv_has_raw_control(err, true)
+        }
+        assert !std.sys.Fs.exists("/x.db")?
+        assert !std.sys.Fs.exists("/g")?
+        assert !std.sys.Fs.exists("/o")?
+    }
+}
+
+test "adv: repeated flags keep the last value and repeated booleans stay boolean" {
+    let a: Vec<str> = ["plan", "--dir", "/a", "--dir", "/b", "--json", "--json"]
+    assert parse_args(a) == Command.Plan { json: true, dir: "/b", renames: [] }
+    let b: Vec<str> = [
+        "generate", "x", "--dir", "/a", "--dir", "/b", "--gen", "/g1", "--gen", "/g2",
+        "--allow-destructive", "--allow-destructive",
+        "--rename", "users.a:b", "--rename", "users.b:c",
+    ]
+    assert parse_args(b) == Command.Generate {
+        name: "x",
+        allow_destructive: true,
+        dir: "/b",
+        gen_path: "/g2",
+        renames: [
+            RenameSpec { table: "users", from: "a", to: "b" },
+            RenameSpec { table: "users", from: "b", to: "c" },
+        ],
+    }
+    let c: Vec<str> = ["migrate", "--db", "/a", "--db", "/b", "--dir", "/x", "--dir", "/y", "--dry-run", "--dry-run"]
+    assert parse_args(c) == Command.Migrate {
+        db: "/b",
+        dir: "/y",
+        dry_run: true,
+        allow_destructive: false,
+    }
+    let d: Vec<str> = ["check", "--db", "/a", "--db", "/b", "--dir", "/x", "--dir", "/y", "--json", "--json"]
+    assert parse_args(d) == Command.Check { db: "/b", dir: "/y", json: true }
+    let e: Vec<str> = ["introspect", "--db", "/a", "--db", "/b", "--out", "/o1", "--out", "/o2"]
+    assert parse_args(e) == Command.Introspect { db: "/b", pg: "", out: "/o2" }
+}
+
+test "adv: --rename specs reject hostile forms and handle duplicates and long identifiers" {
+    assert parse_rename_spec("users.old_name:new_name") is .Some
+    assert parse_rename_spec("_t._a:_b") is .Some
+    assert parse_rename_spec("t.a1:b_2") is .Some
+    assert parse_rename_spec("users.café:name") is .None
+    assert parse_rename_spec("users.新:name") is .None
+    assert parse_rename_spec("users.a:😀") is .None
+    assert parse_rename_spec("Users.a:b") is .None
+    assert parse_rename_spec("users.A:b") is .None
+    assert parse_rename_spec("users.a:B") is .None
+    assert parse_rename_spec("users.a:b\n") is .None
+    assert parse_rename_spec(adv_with_scalar("users.a:b", 0u32, "")) is .None
+    assert parse_rename_spec("../users.a:b") is .None
+    assert parse_rename_spec("users./a:b") is .None
+    assert parse_rename_spec("users.a:b:c") is .None
+    assert parse_rename_spec("users.a.b:c") is .None
+    assert parse_rename_spec("") is .None
+    assert parse_rename_spec(".") is .None
+    assert parse_rename_spec(":") is .None
+
+    let long: str = adv_repeat("a", 512u64)
+    let spec: str = "users.old:${long}"
+    match parse_rename_spec(spec) {
+        Option.Some(r) => assert r.to.len() == 512u64,
+        Option.None => assert false,
+    }
+    let long_bad: str = "users.${long}:${long}A"
+    assert parse_rename_spec(long_bad) is .None
+
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, old_name TEXT NOT NULL);\n"))?
+        let bad: Vec<str> = [
+            "users.café:name", "users.a:😀", "", "users..a:b", "users.a:b:c", "../etc.a:b",
+            adv_with_scalar("users.a:b", 0u32, ""),
+        ]
+        for i in 0u64..bad.len() {
+            let args: Vec<str> = ["plan", "--dir", "/migrations", "--rename", bad[i].clone()]
+            assert adv_run([adv_renamed()], args) == 2u8
+        }
+        let dup: Vec<str> = [
+            "plan", "--dir", "/migrations", "--json",
+            "--rename", "users.old_name:new_name",
+            "--rename", "users.old_name:new_name",
+        ]
+        assert adv_run([adv_renamed()], dup) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("RENAME COLUMN")
+        assert std.text.count(out, "RENAME COLUMN") == 1u64
+        std.sys.Stdio.Capture.clear_stdout()
+        let conflict: Vec<str> = [
+            "plan", "--dir", "/migrations", "--json",
+            "--rename", "users.old_name:new_name",
+            "--rename", "users.old_name:other_name",
+        ]
+        assert adv_run([adv_renamed()], conflict) == 0u8
+        assert std.text.count(std.sys.Stdio.Capture.stdout_text()?, "RENAME COLUMN") == 1u64
+    }
+}
+
+test "adv: generate rejects hostile names, accepts unusual valid names, fails cleanly on huge names" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        let bad: Vec<str> = [
+            "", "../x", "../../etc/passwd", "/etc/passwd", "A", "add posts", "add-posts",
+            "add.post", "a\nb", adv_with_scalar("a", 0u32, "b"), "café", "😀", "DROP;TABLE",
+        ]
+        for i in 0u64..bad.len() {
+            let args: Vec<str> = ["generate", bad[i].clone(), "--dir", "/migrations", "--gen", "/gen.blood"]
+            assert adv_run([adv_users()], args) == 2u8
+        }
+        assert !std.sys.Fs.exists("/gen.blood")?
+        assert !std.sys.Fs.exists("/x.sql")?
+        assert !std.sys.Fs.exists("/etc/passwd")?
+        let ok: Vec<str> = ["123_456", "_", "0", "a_b_9"]
+        for i in 0u64..ok.len() {
+            let dir: str = "/m${i}"
+            let args: Vec<str> = ["generate", ok[i].clone(), "--dir", dir.clone(), "--gen", "/gen.blood"]
+            assert adv_run([adv_users()], args) == 0u8
+            assert std.sys.Fs.exists("${dir}/0001_${ok[i]}.sql")?
+        }
+    }
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-adv-gen")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root: str = std.r#test.TempDir.path(tmp)
+        let dir: str = std.path.join(root, "migrations")
+        let gen: str = std.path.join(root, "gen.blood")
+        let long_name: str = adv_repeat("a", 300u64)
+        let args: Vec<str> = ["generate", long_name.clone(), "--dir", dir.clone(), "--gen", gen.clone()]
+        assert adv_run([adv_users()], args) == 1u8
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("write failed")
+        assert !std.sys.Fs.exists(gen)?
+        let long_path: str = std.path.join(dir, "0001_${long_name}.sql")
+        let long_exists: bool = try {
+            std.sys.Fs.exists(long_path)?
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        assert !long_exists
+    }
+}
+
+test "adv: hostile path args fail cleanly, escape controls and leave no partial write" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/notadir", std.bytes.of_str("x"))?
+        let notadir: Vec<str> = ["verify", "--dir", "/notadir"]
+        assert adv_run([adv_users()], notadir) == 1u8
+        let e1: str = std.sys.Stdio.Capture.stderr_text()?
+        assert e1.contains("unable to read migrations")
+        assert std.text.count(e1, "unable to read migrations") == 1u64
+        assert !adv_has_raw_control(e1, true)
+
+        let bad_db: str = adv_with_scalar("/bad", 27u32, "[31m.db")
+        std.sys.Fs.write(bad_db, std.bytes.of_str("not a sqlite database"))?
+        let check_args: Vec<str> = ["check", "--db", bad_db.clone(), "--dir", "/migrations"]
+        assert adv_run([adv_users()], check_args) == 1u8
+        let e2: str = std.sys.Stdio.Capture.stderr_text()?
+        assert e2.contains("\\x1b")
+        assert !adv_has_raw_control(e2, true)
+
+        let gen_bad: str = adv_with_scalar("/no-dir/gen", 27u32, ".blood")
+        let gen_args: Vec<str> = ["generate", "init", "--dir", "/migrations", "--gen", gen_bad.clone()]
+        assert adv_run([adv_users()], gen_args) == 1u8
+        let e3: str = std.sys.Stdio.Capture.stderr_text()?
+        assert e3.contains("write failed")
+        assert e3.contains("\\x1b")
+        assert !adv_has_raw_control(e3, true)
+        assert !std.sys.Fs.exists("/migrations/0001_init.sql")?
+
+        let nl_dir: str = adv_with_scalar("/out", 10u32, "x")
+        let snap: Vec<str> = ["snapshot", "--dir", nl_dir.clone()]
+        assert adv_run([adv_users()], snap) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\\x0a")
+        assert std.text.count(out, "\n") == 1u64
+        assert !adv_has_raw_control(out, true)
+    }
+}
+
+test "adv: migration files with BOM, CRLF, mid-file marker, empty or binary content" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        // CRLF marker is accepted by verify, blocked without the flag, applied with it
+        std.sys.Fs.make_dir_all("/m1")?
+        std.sys.Fs.write("/m1/0001_drop.sql",
+            std.bytes.of_str("-- clot: destructive (x)\r\nDROP TABLE IF EXISTS old;\r\n"))?
+        let v1: Vec<str> = ["verify", "--dir", "/m1"]
+        assert adv_run([adv_users()], v1) == 0u8
+        let mig_nof: Vec<str> = ["migrate", "--db", "/m1.db", "--dir", "/m1"]
+        let mig_yes: Vec<str> = ["migrate", "--db", "/m1.db", "--dir", "/m1", "--allow-destructive"]
+        assert adv_run([adv_users()], mig_nof) == 1u8
+        assert !std.sys.Fs.exists("/m1.db")?
+        assert adv_run([adv_users()], mig_yes) == 0u8
+
+        // CRLF destructive SQL without a marker is rejected
+        std.sys.Fs.make_dir_all("/m2")?
+        std.sys.Fs.write("/m2/0001_drop.sql", std.bytes.of_str("DROP TABLE old;\r\n"))?
+        let v2: Vec<str> = ["verify", "--dir", "/m2", "--json"]
+        assert adv_run([adv_users()], v2) == 1u8
+
+        // marker in the middle of the file is not a marker, even with --allow-destructive
+        std.sys.Fs.make_dir_all("/m3")?
+        std.sys.Fs.write("/m3/0001_drop.sql",
+            std.bytes.of_str("-- generated\n-- clot: destructive (too late)\nDROP TABLE users;\n"))?
+        let v3: Vec<str> = ["verify", "--dir", "/m3"]
+        assert adv_run([adv_users()], v3) == 1u8
+        let m3a: Vec<str> = ["migrate", "--db", "/m3.db", "--dir", "/m3"]
+        let m3b: Vec<str> = ["migrate", "--db", "/m3.db", "--dir", "/m3", "--allow-destructive"]
+        assert adv_run([adv_users()], m3a) == 1u8
+        assert adv_run([adv_users()], m3b) == 1u8
+        assert !std.sys.Fs.exists("/m3.db")?
+
+        // BOM before the destructive marker: marker is not on the first line -> rejected
+        std.sys.Fs.make_dir_all("/m4")?
+        let bom_marker: str = adv_with_scalar("", 0xFEFFu32, "-- clot: destructive (bom)\nDROP TABLE users;\n")
+        std.sys.Fs.write("/m4/0001_drop.sql", std.bytes.of_str(bom_marker))?
+        let v4: Vec<str> = ["verify", "--dir", "/m4"]
+        assert adv_run([adv_users()], v4) == 1u8
+
+        // BOM before a harmless migration: verify passes; replay refuses or ignores cleanly, no panic
+        std.sys.Fs.make_dir_all("/m5")?
+        let bom_safe: str = adv_with_scalar("", 0xFEFFu32,
+            "CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n")
+        std.sys.Fs.write("/m5/0001_init.sql", std.bytes.of_str(bom_safe))?
+        let v5: Vec<str> = ["verify", "--dir", "/m5"]
+        assert adv_run([adv_users()], v5) == 0u8
+        let p5: Vec<str> = ["plan", "--dir", "/m5", "--json"]
+        let rc5: u8 = adv_run([adv_users()], p5)
+        assert rc5 == 0u8 || rc5 == 1u8
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("panic")
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("panic")
+
+        // binary content: clean refusal, exit 1, no database created
+        std.sys.Fs.make_dir_all("/m6")?
+        let raw: Vec<u8> = Vec.with_capacity<u8>(6u64)
+        raw.push(255u8)
+        raw.push(254u8)
+        raw.push(0u8)
+        raw.push(68u8)
+        raw.push(82u8)
+        raw.push(79u8)
+        std.sys.Fs.write("/m6/0001_bin.sql", raw)?
+        let v6: Vec<str> = ["verify", "--dir", "/m6"]
+        assert adv_run([adv_users()], v6) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("unable to read migrations")
+        let m6: Vec<str> = ["migrate", "--db", "/m6.db", "--dir", "/m6", "--dry-run"]
+        assert adv_run([adv_users()], m6) == 1u8
+        assert !std.sys.Fs.exists("/m6.db")?
+
+        // empty and whitespace-only migrations are rejected
+        std.sys.Fs.make_dir_all("/m7")?
+        std.sys.Fs.write("/m7/0001_empty.sql", std.bytes.of_str(""))?
+        let v7: Vec<str> = ["verify", "--dir", "/m7"]
+        assert adv_run([adv_users()], v7) == 1u8
+        std.sys.Fs.write("/m7/0001_empty.sql", std.bytes.of_str(" \n\t\r\n"))?
+        assert adv_run([adv_users()], v7) == 1u8
+        let m7: Vec<str> = ["migrate", "--db", "/m7.db", "--dir", "/m7"]
+        assert adv_run([adv_users()], m7) == 1u8
+        assert !std.sys.Fs.exists("/m7.db")?
+
+        // marker preceded by blank lines is accepted
+        std.sys.Fs.make_dir_all("/m8")?
+        std.sys.Fs.write("/m8/0001_drop.sql",
+            std.bytes.of_str("\n\n   -- clot: destructive\nDROP TABLE old;\n"))?
+        let v8: Vec<str> = ["verify", "--dir", "/m8"]
+        assert adv_run([adv_users()], v8) == 0u8
+    }
+}
+
+test "adv: migration file names: wrong shapes, duplicates, ignored entries" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let bad_names: Vec<str> = [
+            "1_init.sql", "000_init.sql", "00001_init.sql", "abcd_init.sql",
+            "0001_Init.sql", "0001_add-posts.sql", "0001_add posts.sql", "0001_.sql",
+            "0001_café.sql", "0001_init.sql.sql",
+        ]
+        for i in 0u64..bad_names.len() {
+            let dir: str = "/bad${i}"
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.Fs.write("${dir}/${bad_names[i]}", std.bytes.of_str("SELECT 1;\n"))?
+            let args: Vec<str> = ["verify", "--dir", dir.clone()]
+            assert adv_run([adv_users()], args) == 1u8
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("unable to read migrations")
+        }
+
+        // non-.sql entries and subdirectories are ignored
+        std.sys.Fs.make_dir_all("/ignored/sub")?
+        std.sys.Fs.write("/ignored/README.md", std.bytes.of_str("not sql"))?
+        std.sys.Fs.write("/ignored/0001_init.SQL", std.bytes.of_str("DROP TABLE x;"))?
+        std.sys.Fs.write("/ignored/0002_init.sql.bak", std.bytes.of_str("DROP TABLE x;"))?
+        std.sys.Fs.make_dir_all("/ignored/0003_dir.sql")?
+        std.sys.Fs.write("/ignored/0001_ok.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n"))?
+        let ig: Vec<str> = ["verify", "--dir", "/ignored"]
+        assert adv_run([adv_users()], ig) == 0u8
+
+        // duplicate versions are rejected everywhere
+        std.sys.Fs.make_dir_all("/dup")?
+        std.sys.Fs.write("/dup/0001_a.sql", std.bytes.of_str("SELECT 1;\n"))?
+        std.sys.Fs.write("/dup/0001_b.sql", std.bytes.of_str("SELECT 2;\n"))?
+        let d1: Vec<str> = ["verify", "--dir", "/dup"]
+        let d2: Vec<str> = ["plan", "--dir", "/dup", "--json"]
+        let d3: Vec<str> = ["migrate", "--db", "/dup.db", "--dir", "/dup", "--dry-run"]
+        let d4: Vec<str> = ["generate", "next", "--dir", "/dup", "--gen", "/dup.gen.blood"]
+        assert adv_run([adv_users()], d1) == 1u8
+        assert adv_run([adv_users()], d2) == 1u8
+        assert adv_run([adv_users()], d3) == 1u8
+        assert adv_run([adv_users()], d4) == 1u8
+        assert !std.sys.Fs.exists("/dup.db")?
+        assert !std.sys.Fs.exists("/dup.gen.blood")?
+        assert !std.sys.Fs.exists("/dup/0002_next.sql")?
+    }
+}
+
+test "adv: huge migration content is processed without truncation or crash" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        std.sys.Fs.make_dir_all("/big")?
+        let content: str = std.text.with_capacity(220000u64)
+        std.text.push(mut content, adv_repeat("-- pad pad pad pad pad pad pad pad pad\n", 6000u64))
+        std.text.push(mut content, "CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n")
+        std.sys.Fs.write("/big/0001_init.sql", std.bytes.of_str(content))?
+        let v: Vec<str> = ["verify", "--dir", "/big"]
+        assert adv_run([adv_users()], v) == 0u8
+        let p: Vec<str> = ["plan", "--dir", "/big", "--json"]
+        assert adv_run([adv_users()], p) == 0u8
+        let m: Vec<str> = ["migrate", "--db", "/big.db", "--dir", "/big"]
+        assert adv_run([adv_users()], m) == 0u8
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("applied migrations: 1")
+    }
+}
+
+test "adv: unicode paths, directory db, missing parent and garbage db are handled (SystemFs)" {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let tmp = std.r#test.TempDir.with_prefix("clot-adv")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root: str = std.r#test.TempDir.path(tmp)
+
+        let udir: str = std.path.join(root, "migrações 日本")
+        let gen: str = std.path.join(root, "gen.blood")
+        let g: Vec<str> = ["generate", "init", "--dir", udir.clone(), "--gen", gen.clone()]
+        assert adv_run([adv_users()], g) == 0u8
+        assert std.sys.Fs.exists(std.path.join(udir, "0001_init.sql"))?
+        let v: Vec<str> = ["verify", "--dir", udir.clone()]
+        assert adv_run([adv_users()], v) == 0u8
+        let udb: str = std.path.join(root, "base données 日本.db")
+        let m: Vec<str> = ["migrate", "--db", udb.clone(), "--dir", udir.clone()]
+        assert adv_run([adv_users()], m) == 0u8
+        let c: Vec<str> = ["check", "--db", udb.clone(), "--dir", udir.clone(), "--json"]
+        assert adv_run([adv_users()], c) == 0u8
+        let i: Vec<str> = ["introspect", "--db", udb.clone()]
+        assert adv_run([], i) == 0u8
+
+        // --db is a directory
+        let dbdir: str = std.path.join(root, "dbdir")
+        std.sys.Fs.make_dir_all(dbdir)?
+        let c2: Vec<str> = ["check", "--db", dbdir.clone(), "--dir", udir.clone()]
+        assert adv_run([adv_users()], c2) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("unable to read database")
+        let m2: Vec<str> = ["migrate", "--db", dbdir.clone(), "--dir", udir.clone()]
+        assert adv_run([adv_users()], m2) == 1u8
+        let out: str = std.path.join(root, "out.blood")
+        let i2: Vec<str> = ["introspect", "--db", dbdir.clone(), "--out", out.clone()]
+        assert adv_run([], i2) == 1u8
+        assert !std.sys.Fs.exists(out)?
+
+        // --db under a regular file (cannot be created): clean refusal, nothing created
+        let blocker: str = std.path.join(root, "blocker")
+        std.sys.Fs.write(blocker, std.bytes.of_str("x"))?
+        let missing_db: str = std.path.join(blocker, "app.db")
+        let c3: Vec<str> = ["check", "--db", missing_db.clone(), "--dir", udir.clone()]
+        assert adv_run([adv_users()], c3) == 1u8
+        let m3: Vec<str> = ["migrate", "--db", missing_db.clone(), "--dir", udir.clone()]
+        assert adv_run([adv_users()], m3) == 1u8
+        let i3: Vec<str> = ["introspect", "--db", missing_db.clone()]
+        assert adv_run([], i3) == 1u8
+
+        // garbage SQLite file: exit 1 and no --out file written
+        let garbage: str = std.path.join(root, "garbage.db")
+        std.sys.Fs.write(garbage, std.bytes.of_str(adv_repeat("A", 4096u64)))?
+        let i4: Vec<str> = ["introspect", "--db", garbage.clone(), "--out", out.clone()]
+        assert adv_run([], i4) == 1u8
+        assert !std.sys.Fs.exists(out)?
+        let c4: Vec<str> = ["check", "--db", garbage.clone(), "--dir", udir.clone()]
+        assert adv_run([adv_users()], c4) == 1u8
+        let m4: Vec<str> = ["migrate", "--db", garbage.clone(), "--dir", udir.clone()]
+        assert adv_run([adv_users()], m4) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("SQL failure")
+
+        // --out pointing at an existing directory
+        let outdir: str = std.path.join(root, "outdir")
+        std.sys.Fs.make_dir_all(outdir)?
+        let i5: Vec<str> = ["introspect", "--db", udb.clone(), "--out", outdir.clone()]
+        assert adv_run([], i5) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("write failed")
+
+        // snapshot --dir pointing at a file
+        let as_file: str = std.path.join(root, "plain.txt")
+        std.sys.Fs.write(as_file, std.bytes.of_str("x"))?
+        let s: Vec<str> = ["snapshot", "--dir", as_file.clone()]
+        assert adv_run([adv_users()], s) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("write failed")
+
+        // huge --dir: clean exit (missing folder is empty list, or I/O refusal), never a trap
+        let huge_dir: str = "${root}/${adv_repeat("d", 400u64)}"
+        let vh: Vec<str> = ["verify", "--dir", huge_dir.clone()]
+        let rch: u8 = adv_run([adv_users()], vh)
+        assert rch == 0u8 || rch == 1u8
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("panic")
+    }
+}
+
+test "adv: introspect --pg malformed URLs exit 1 and never echo credentials" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let urls: Vec<str> = [
+            "not-a-postgres-url?password=SECRET-1",
+            "SECRET-2",
+            "postgres://user:SECRET-3@127.0.0.1:1/db",
+            "postgres://user:SECRET-4@127.0.0.1:notaport/db",
+            "postgres://:SECRET-5@127.0.0.1:1/db",
+            "postgres://user:SECRET-6@[::1/db",
+            "postgres://user:SECRET-7@127.0.0.1:1/db?sslmode=wat",
+            "postgresql://user:SECRET-8@127.0.0.1:1/db",
+            "postgres://user:SECRET-9@127.0.0.1:1/db\n--inject",
+            adv_with_scalar("postgres://user:SECRET-10@127.0.0.1:1/db", 27u32, "[31m"),
+        ]
+        for i in 0u64..urls.len() {
+            let args: Vec<str> = ["introspect", "--pg", urls[i].clone()]
+            assert adv_run([], args) == 1u8
+            let err: str = std.sys.Stdio.Capture.stderr_text()?
+            let out: str = std.sys.Stdio.Capture.stdout_text()?
+            assert err.contains("unable to read PostgreSQL database")
+            assert !err.contains("SECRET")
+            assert !out.contains("SECRET")
+            assert !err.contains("postgres://")
+            assert !err.contains("postgresql://")
+            assert !adv_has_raw_control(err, true)
+        }
+        let empty: Vec<str> = ["introspect", "--pg", ""]
+        assert adv_run([], empty) == 2u8
+    }
+}
+
+test "adv: doctor on odd cwd paths reports presence and exits 0" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let absent: Vec<str> = ["doctor"]
+        assert adv_run([adv_users()], absent) == 0u8
+        let out0: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out0.contains("dir: migrations (absent)")
+        assert out0.contains("db: app.db (absent)")
+        assert out0.contains("tables: 1")
+
+        std.sys.Fs.write("migrations", std.bytes.of_str("x"))?
+        std.sys.Fs.write("app.db", std.bytes.of_str("x"))?
+        let present: Vec<str> = ["doctor"]
+        assert adv_run([adv_users()], present) == 0u8
+        let out1: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out1.contains("dir: migrations (present)")
+        assert out1.contains("db: app.db (present)")
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("panic")
+    }
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        let args: Vec<str> = ["doctor"]
+        assert adv_run([adv_users()], args) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("toolchain: 0.0.23")
+        assert out.contains("dialect: sqlite")
+        assert out.contains("tables: 1")
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("panic")
+    }
+}
+
+test "adv: --json and snapshot escape hostile identifiers with no raw control bytes" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        let hostile = clot.Table {
+            name: "t\n\"x\\",
+            create_sql: "CREATE TABLE \"t\n\"\"x\\\"(\"id\" INTEGER PRIMARY KEY)",
+        }
+        let args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
+        assert adv_run([hostile.clone()], args) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("\\n")
+        assert out.contains("\\\"")
+        assert std.text.count(out, "\n") == 1u64
+        assert !adv_has_raw_control(out, true)
+
+        let snap: Vec<str> = ["snapshot", "--dir", "/snap"]
+        assert adv_run([hostile.clone()], snap) == 0u8
+        let lock: str = std.sys.Fs.read_text("/snap/schema.lock.json")?
+        assert lock.contains("\\n")
+        assert lock.contains("\\\"")
+        assert !adv_has_raw_control(lock, true)
+        // the lock file parses as JSON with the expected escaped table name
+        assert lock.contains("\"name\": \"t\\n\\\"x\\\\\"")
+    }
+}

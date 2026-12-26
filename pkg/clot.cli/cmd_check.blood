@@ -26,10 +26,7 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
     }
     let live: clot.migrate.Catalog = match live_catalog_of(db_path) {
         Option.Some(c) => c,
-        Option.None => {
-            errln("clot: unable to open database ${safe_text(db_path)}")
-            return 1u8
-        },
+        Option.None => return 1u8,
     }
 
     let drift: clot.Plan = clot.migrate.diff(tables, model, live, [])
