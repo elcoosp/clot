@@ -28,25 +28,40 @@ priv fn oq_skip_ws(mut sc: OqScan) {
     }
 }
 
-priv fn oq_peek_word(mut sc: OqScan) -> str {
-    let save: u64 = sc.i
-    oq_skip_ws(mut sc)
-    let start: u64 = sc.i
-    while sc.i < sc.s.len() && oq_is_word_byte(std.text.byte(sc.s, sc.i)) {
-        sc.i += 1u64
+priv fn oq_word_end(s: str, start: u64) -> u64 {
+    let e: u64 = start
+    while e < s.len() && oq_is_word_byte(std.text.byte(s, e)) {
+        e += 1u64
     }
-    let w: str = std.text.ascii_upper_str(sc.s[start..sc.i].clone())
-    sc.i = save
-    w
+    e
 }
 
-priv fn oq_take_word(mut sc: OqScan) -> str {
-    oq_skip_ws(mut sc)
-    let start: u64 = sc.i
-    while sc.i < sc.s.len() && oq_is_word_byte(std.text.byte(sc.s, sc.i)) {
-        sc.i += 1u64
+priv fn oq_word_eq(s: str, start: u64, end: u64, word: str) -> bool {
+    if end - start != word.len() { return false }
+    for k in 0u64..word.len() {
+        let b: u8 = std.text.byte(s, start + k)
+        let up: u8 = if b >= 97u8 && b <= 122u8 { b - 32u8 } else { b }
+        if up != std.text.byte(word, k) { return false }
     }
-    std.text.ascii_upper_str(sc.s[start..sc.i].clone())
+    true
+}
+
+priv fn oq_take_if(mut sc: OqScan, word: str) -> bool {
+    let save: u64 = sc.i
+    oq_skip_ws(mut sc)
+    let end: u64 = oq_word_end(sc.s, sc.i)
+    if oq_word_eq(sc.s, sc.i, end, word) {
+        sc.i = end
+        true
+    } else {
+        sc.i = save
+        false
+    }
+}
+
+priv fn oq_skip_word(mut sc: OqScan) {
+    oq_skip_ws(mut sc)
+    sc.i = oq_word_end(sc.s, sc.i)
 }
 
 priv fn oq_take_ident(mut sc: OqScan) -> str {
@@ -79,31 +94,26 @@ priv fn oq_take_ident(mut sc: OqScan) -> str {
 
 priv fn oq_table_of(sql_text: str) -> str {
     let sc: OqScan = OqScan { s: sql_text.clone(), i: 0u64 }
-    let head: str = oq_take_word(mut sc)
-    if head == "INSERT" {
-        if oq_peek_word(mut sc) == "OR" {
-            let _ = oq_take_word(mut sc)
-            let _ = oq_take_word(mut sc)
+    if oq_take_if(mut sc, "INSERT") {
+        if oq_take_if(mut sc, "OR") {
+            oq_skip_word(mut sc)
         }
-        if oq_peek_word(mut sc) == "INTO" {
-            let _ = oq_take_word(mut sc)
+        if oq_take_if(mut sc, "INTO") {
         }
         return oq_take_ident(mut sc)
     }
-    if head == "UPDATE" {
-        if oq_peek_word(mut sc) == "OR" {
-            let _ = oq_take_word(mut sc)
-            let _ = oq_take_word(mut sc)
+    if oq_take_if(mut sc, "UPDATE") {
+        if oq_take_if(mut sc, "OR") {
+            oq_skip_word(mut sc)
         }
         return oq_take_ident(mut sc)
     }
-    if head == "DELETE" {
-        if oq_peek_word(mut sc) == "FROM" {
-            let _ = oq_take_word(mut sc)
+    if oq_take_if(mut sc, "DELETE") {
+        if oq_take_if(mut sc, "FROM") {
         }
         return oq_take_ident(mut sc)
     }
-    if head == "SELECT" {
+    if oq_take_if(mut sc, "SELECT") {
         while sc.i < sc.s.len() {
             let b: u8 = std.text.byte(sc.s, sc.i)
             if oq_is_space(b) {
@@ -123,8 +133,12 @@ priv fn oq_table_of(sql_text: str) -> str {
                 continue
             }
             if oq_is_word_byte(b) {
-                let w: str = oq_take_word(mut sc)
-                if w == "FROM" { return oq_take_ident(mut sc) }
+                let end: u64 = oq_word_end(sc.s, sc.i)
+                if oq_word_eq(sc.s, sc.i, end, "FROM") {
+                    sc.i = end
+                    return oq_take_ident(mut sc)
+                }
+                sc.i = end
                 continue
             }
             sc.i += 1u64
