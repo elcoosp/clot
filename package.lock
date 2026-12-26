@@ -1,6 +1,17 @@
 Lock {
   deps: [
     LockedDep {
+      name: "aorte"
+      url: "file:///Users/adm/Documents/Repos/aorte"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "ebf73171119d964696e711707cec4d320ee224b5"
+      hash: "blake3:d17942096e17df702c12d95e1f9fb2d0bf805079814439f66f7e4ba950f029c6"
+      path: "aorte"
+      deps: ["config"]
+      caps: [.Env, .Fs, .Stdio, .Tty]
+    }
+    LockedDep {
       name: "bloodx"
       url: "https://github.com/darylcecile/bloodx"
       version: "0.1.0"
@@ -30,9 +41,30 @@ Lock {
       caps: [.Clock, .Fs, .Stdio]
     }
     LockedDep {
+      name: "cache"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:9236536794a025b7a183f9d2f16bb5662d3e93d6fcd94b515cd69946c9ec7c02"
+      path: "pkg/cache"
+    }
+    LockedDep {
+      name: "config"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:f65aa90fd645f920152b89ccc61b52d20212eb37b5cf71046ce09c8668a94167"
+      path: "pkg/config"
+      deps: ["toml"]
+      caps: [.Env, .Fs]
+    }
+    LockedDep {
       name: "html"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
       commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
       hash: "blake3:1a0788288e84c9a7d8dd8123b6d4aa203e297243196f7e2fe3638c8bc9a1662e"
       path: "pkg/html"
@@ -47,6 +79,35 @@ Lock {
       path: "pkg/http"
       deps: ["html", "schedule", "tls", "tls.io"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "hyper"
+      url: "https://github.com/tunnckoCoreHQ/hyper-blood.git"
+      version: "0.5.0"
+      ref: "refs/tags/v0.5.0"
+      commit: "b2e43496deae4591d0a45cc78c06bdd4549f7fe6"
+      hash: "blake3:231640f29d870a2ae8cdf129d5ad43013fabd7ea33b19e2313831062aed1c394"
+      path: "pkg/hyper"
+      deps: ["cache", "html", "http", "jsonrpc", "msgpack", "regex", "tls"]
+      caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    }
+    LockedDep {
+      name: "jsonrpc"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:fcc5c001d06cb238663ad2203126fa269886105c948fb5524c289e2b74874937"
+      path: "pkg/jsonrpc"
+    }
+    LockedDep {
+      name: "msgpack"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:f4b31160136af72db40d8c3410090f26b71fe0b654116c4ecac21ab473113d76"
+      path: "pkg/msgpack"
     }
     LockedDep {
       name: "pg"
@@ -65,6 +126,15 @@ Lock {
       commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
       hash: "blake3:e38b6d11e0d7f5500e24d2acd42c2920424e56ad9aec06226acffa4286958c1d"
       path: "pkg/pool"
+    }
+    LockedDep {
+      name: "regex"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:694abf513f0defd8bd3113ea156bf25a4aebecebce52cfe3962bcba4ca3a3578"
+      path: "pkg/regex"
     }
     LockedDep {
       name: "schedule"
@@ -120,6 +190,7 @@ Lock {
       name: "tls"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
       commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
       hash: "blake3:0fc3519b29a4a027a03da5eaa22d50248e6969b880cc2a98cc9ad513e634369e"
       path: "pkg/tls"
@@ -134,6 +205,14 @@ Lock {
       path: "pkg/tls/io"
       deps: ["tls"]
       caps: [.Fs, .Net]
+    }
+    LockedDep {
+      name: "toml"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:8544f6e7adf1b4ea304352f605ac062907ce7dd3cbe77fc09ad2acaf732c179c"
+      path: "pkg/toml"
     }
     LockedDep {
       name: "verify"

@@ -1,0 +1,121 @@
+/// aorte dogfood: the clot CLI's man page, markdown and completion candidates,
+/// read from `clot.cli.help_text()` so there is no second command table.
+namespace clot.aorte
+
+/// The subcommand names carried by the `Usage:` lines of the help text.
+fn subcommands_from(text: str) -> Vec<aorte.ArgumentDoc> {
+    let out: Vec<aorte.ArgumentDoc> = []
+    let lines = text.lines()
+    let i: u64 = 0
+    while i < lines.len() {
+        let t = lines[i].trim()
+        if t.starts_with("clot ") {
+            let rest = t[5..t.len()]
+            let stop = if rest.contains(" ") {
+                rest.find(" ") catch {
+                    NotFound { .. } => rest.len()
+                }
+            } else {
+                rest.len()
+            }
+            let name = rest[0..stop].clone()
+            if is_word(name) && !has_name(out, name) {
+                out.push(aorte.ArgumentDoc { value: name, help: "" })
+            }
+        }
+        i += 1
+    }
+    out
+}
+
+fn is_word(name: str) -> bool {
+    if name.len() == 0 {
+        return false
+    }
+    let i: u64 = 0
+    while i < name.len() {
+        let b = name.byte(i)
+        if !((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn has_name(rows: Vec<aorte.ArgumentDoc>, name: str) -> bool {
+    let i: u64 = 0
+    while i < rows.len() {
+        if rows[i].value == name {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+/// The structured model of the clot CLI, parsed from its frozen help text.
+pub fn doc() -> aorte.CommandDoc {
+    let text = clot.cli.help_text()
+    let base = aorte.parse_help(text, "clot")
+    let commands = subcommands_from(text)
+    aorte.CommandDoc {
+        name: base.name.clone(),
+        about: "Blood ORM (migrations)",
+        usage: base.usage.clone(),
+        arguments: base.arguments.clone(),
+        options: base.options.clone(),
+        commands: commands,
+    }
+}
+
+/// The aorte metadata for the clot CLI.
+pub fn ext() -> aorte.Ext {
+    aorte.Ext.new("clot")
+        .about("Blood ORM (migrations)")
+        .version("0.12.0")
+        .example("print the plan as JSON", "clot plan --json")
+        .example("generate a migration", "clot generate add_users")
+}
+
+/// The roff man page for the clot CLI.
+pub fn man_page() -> str {
+    aorte.man_from_doc(doc(), ext())
+}
+
+/// The markdown page for the clot CLI.
+pub fn markdown_page() -> str {
+    aorte.markdown_from_doc(doc(), ext())
+}
+
+/// Completion candidates for `prefix`, in the `__complete` reply format.
+pub fn complete(prefix: str) -> str {
+    aorte.complete_reply(aorte.candidates_for(doc(), prefix), aorte.DIRECTIVE_NO_FILE_COMP)
+}
+
+test "the model sees every clot subcommand" {
+    let d = doc()
+    assert d.commands.len() == 8
+}
+
+test "markdown lists the subcommands" {
+    let md = markdown_page()
+    assert md.contains("## Subcommands")
+    assert md.contains("plan")
+    assert md.contains("migrate")
+    assert md.contains("introspect")
+}
+
+test "man page has the standard sections" {
+    let man = man_page()
+    assert man.contains(".SH SYNOPSIS")
+    assert man.contains(".SH OPTIONS")
+    assert man.contains("--allow-destructive")
+}
+
+test "completion candidates filter by prefix" {
+    let reply = complete("--d")
+    assert reply.contains("--db")
+    assert reply.contains("--dir")
+    assert reply.contains(":4")
+}
