@@ -1,0 +1,432 @@
+/// Adversarial tests: bad input, injection strings, limits, CORS, the JSON guard and static files.
+namespace bloodbank_bloody
+
+priv fn sec_text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
+
+priv fn sec_json() -> str from {} { "Content-Type: application/json\r\n" }
+
+priv fn sec_repeat(ch: str, n: u64) -> str from {} {
+    let out: str = ""
+    for _ in 0u64..n {
+        out.push(ch)
+    }
+    out
+}
+
+test "bad input: malformed JSON, wrong types, missing fields, mass assignment, oversized and control characters" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                let malformed = http.call(.Post, "/donors", sec_json(), "{\"name\":")
+                assert malformed.status == 422
+                assert sec_text(malformed).contains("\"code\":\"bad_input\"")
+
+                let wrong_type = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"name\":7,\"email\":\"a@b.co\",\"blood_group\":\"O-\"}",
+                )
+                assert wrong_type.status == 422
+                assert sec_text(wrong_type).contains("\"code\":\"bad_input\"")
+
+                let missing = http.call(.Post, "/donors", sec_json(), "{\"name\":\"Ada\"}")
+                assert missing.status == 422
+                assert sec_text(missing).contains("\"code\":\"bad_input\"")
+
+                // Client-supplied id/version/deleted_at must not be honoured.
+                let mass = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"id\":99,\"version\":42,\"deleted_at\":123,\"created_at\":1,\"name\":\"Ada\",\"email\":\"ada@example.com\",\"blood_group\":\"O-\"}",
+                )
+                assert mass.status == 201
+                assert sec_text(mass).contains("\"id\":1")
+                assert sec_text(mass).contains("\"deleted_at\":null")
+                assert !sec_text(mass).contains("\"id\":99")
+                assert !sec_text(mass).contains("\"version\":42")
+                assert !sec_text(mass).contains("\"created_at\":1,")
+
+                let long_name = sec_repeat("a", 201u64)
+                let too_long = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"name\":\"${long_name}\",\"email\":\"b@example.com\",\"blood_group\":\"O-\"}",
+                )
+                assert too_long.status == 422
+                assert sec_text(too_long).contains("\"code\":\"bad_input\"")
+
+                let long_phone = sec_repeat("1", 41u64)
+                let bad_phone = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"name\":\"Bob\",\"email\":\"bob@example.com\",\"blood_group\":\"O-\",\"phone\":\"${long_phone}\"}",
+                )
+                assert bad_phone.status == 422
+
+                let blank = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"name\":\"   \",\"email\":\"blank@example.com\",\"blood_group\":\"O-\"}",
+                )
+                assert blank.status == 422
+
+                let control = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"name\":\"Ada\\nBob\",\"email\":\"ctrl@example.com\",\"blood_group\":\"O-\"}",
+                )
+                assert control.status == 422
+
+                let bad_email = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"name\":\"Ada\",\"email\":\"not-an-email\",\"blood_group\":\"O-\"}",
+                )
+                assert bad_email.status == 422
+
+                let long_hospital = sec_repeat("h", 121u64)
+                let bad_hospital = http.call(
+                    .Post,
+                    "/patients",
+                    sec_json(),
+                    "{\"name\":\"Linus\",\"blood_group\":\"AB+\",\"hospital\":\"${long_hospital}\"}",
+                )
+                assert bad_hospital.status == 422
+                assert sec_text(bad_hospital).contains("\"code\":\"bad_input\"")
+
+                let now = now_ms()
+                let day = 86_400_000i64
+                let long_code = sec_repeat("B", 61u64)
+                let bad_code = http.call(
+                    .Post,
+                    "/units",
+                    sec_json(),
+                    "{\"code\":\"${long_code}\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + day}}",
+                )
+                assert bad_code.status == 422
+                assert sec_text(bad_code).contains("\"code\":\"bad_input\"")
+
+                let made_patient = http.call(
+                    .Post,
+                    "/patients",
+                    sec_json(),
+                    "{\"name\":\"Linus\",\"blood_group\":\"O-\"}",
+                )
+                assert made_patient.status == 201
+                let made_unit = http.call(
+                    .Post,
+                    "/units",
+                    sec_json(),
+                    "{\"code\":\"BU-1\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + day}}",
+                )
+                assert made_unit.status == 201
+
+                let long_notes = sec_repeat("x", 501u64)
+                let bad_notes = http.call(
+                    .Post,
+                    "/transfusions",
+                    sec_json(),
+                    "{\"unit_id\":1,\"patient_id\":1,\"notes\":\"${long_notes}\"}",
+                )
+                assert bad_notes.status == 422
+                assert sec_text(bad_notes).contains("\"code\":\"bad_input\"")
+            }
+        }
+    }
+}
+
+test "unknown values, negative ids and query injection attempts are refused" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                let now = now_ms()
+                let day = 86_400_000i64
+                let _ = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"name\":\"Robert'); DROP TABLE donors; --\",\"email\":\"bobby@example.com\",\"blood_group\":\"O-\"}",
+                )
+                let _ = http.call(
+                    .Post,
+                    "/patients",
+                    sec_json(),
+                    "{\"name\":\"Rosalind\",\"blood_group\":\"O-\"}",
+                )
+
+                let injected_group = http.call(
+                    .Get,
+                    "/donors?blood_group=O%2B%27%20OR%201%3D1%20--",
+                    "",
+                    "",
+                )
+                assert injected_group.status == 422
+                assert sec_text(injected_group).contains("\"code\":\"invalid_blood_group\"")
+
+                let injected_status = http.call(
+                    .Get,
+                    "/units?status=available%27%20OR%201%3D1%20--",
+                    "",
+                    "",
+                )
+                assert injected_status.status == 422
+                assert sec_text(injected_status).contains("\"code\":\"invalid_status\"")
+
+                let unknown_group = http.call(.Get, "/units?blood_group=Z-", "", "")
+                assert unknown_group.status == 422
+                assert sec_text(unknown_group).contains("\"code\":\"invalid_blood_group\"")
+
+                let unknown_days_text = http.call(.Get, "/expiring?days=abc", "", "")
+                assert unknown_days_text.status == 422
+                let negative_days = http.call(.Get, "/expiring?days=-1", "", "")
+                assert negative_days.status == 422
+                let huge_days = http.call(.Get, "/expiring?days=999999999", "", "")
+                assert huge_days.status == 422
+                assert sec_text(huge_days).contains("\"code\":\"invalid_days\"")
+                let over_window = http.call(.Get, "/expiring?days=366", "", "")
+                assert over_window.status == 422
+                let max_window = http.call(.Get, "/expiring?days=365", "", "")
+                assert max_window.status == 200
+
+                let negative_donor = http.call(
+                    .Post,
+                    "/units",
+                    sec_json(),
+                    "{\"code\":\"BU-9\",\"donor_id\":-1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + day}}",
+                )
+                assert negative_donor.status == 422
+                assert sec_text(negative_donor).contains("\"code\":\"no_such_donor\"")
+
+                let _ = http.call(
+                    .Post,
+                    "/units",
+                    sec_json(),
+                    "{\"code\":\"BU-1\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + day}}",
+                )
+                let negative_unit = http.call(
+                    .Post,
+                    "/transfusions",
+                    sec_json(),
+                    "{\"unit_id\":-1,\"patient_id\":1}",
+                )
+                assert negative_unit.status == 404
+                assert sec_text(negative_unit).contains("\"code\":\"not_found\"")
+                let negative_patient = http.call(
+                    .Post,
+                    "/transfusions",
+                    sec_json(),
+                    "{\"unit_id\":1,\"patient_id\":-1}",
+                )
+                assert negative_patient.status == 404
+
+                let unknown_group_body = http.call(
+                    .Post,
+                    "/donors",
+                    sec_json(),
+                    "{\"name\":\"Zed\",\"email\":\"zed@example.com\",\"blood_group\":\"Z-\"}",
+                )
+                assert unknown_group_body.status == 422
+                assert sec_text(unknown_group_body).contains("\"code\":\"invalid_blood_group\"")
+
+                let unknown_component = http.call(
+                    .Post,
+                    "/units",
+                    sec_json(),
+                    "{\"code\":\"BU-2\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole;DROP\",\"volume_ml\":450,\"collected_at\":${now - day},\"expires_at\":${now + day}}",
+                )
+                assert unknown_component.status == 422
+                assert sec_text(unknown_component).contains("\"code\":\"invalid_component\"")
+
+                // The injected donor name is stored verbatim and the table is intact.
+                let donors = http.call(.Get, "/donors", "", "")
+                assert donors.status == 200
+                assert sec_text(donors).contains("Robert'); DROP TABLE donors; --")
+            }
+        }
+    }
+}
+
+test "guard requires JSON content type and adds nosniff" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                provide { Guard } {
+                    let body = "{\"name\":\"Ada\",\"email\":\"ada@example.com\",\"blood_group\":\"O-\"}"
+                    let plain = http.call(.Post, "/donors", "Content-Type: text/plain\r\n", body)
+                    assert plain.status == 415
+                    assert sec_text(plain).contains("\"code\":\"unsupported_media_type\"")
+                    let missing = http.call(.Post, "/donors", "", body)
+                    assert missing.status == 415
+                    let accepted = http.call(
+                        .Post,
+                        "/donors",
+                        "Content-Type: Application/JSON; charset=utf-8\r\n",
+                        body,
+                    )
+                    assert accepted.status == 201
+                    let nosniff = http.call(.Get, "/health", "", "")
+                    assert nosniff.status == 200
+                    let flagged: bool = nosniff.header("x-content-type-options") is .Some {
+                        value: v
+                    } && v == "nosniff"
+                    assert flagged
+                }
+            }
+        }
+    }
+}
+
+test "cors: explicit allow-list reflects only listed origins with Vary, wildcard emits *" {
+    provide {
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                provide { bloody.Cors("https://app.example") } {
+                    let allowed = http.call(.Get, "/health", "Origin: https://app.example\r\n", "")
+                    assert allowed.status == 200
+                    let echoed: bool = allowed.header("access-control-allow-origin") is .Some {
+                        value: v
+                    } && v == "https://app.example"
+                    assert echoed
+                    let varied: bool = allowed.header("vary") is .Some {
+                        value: v
+                    } && v.contains("Origin")
+                    assert varied
+
+                    let denied = http.call(.Get, "/health", "Origin: https://evil.example\r\n", "")
+                    assert denied.status == 200
+                    assert denied.header("access-control-allow-origin") is .None
+                    let denied_vary: bool = denied.header("vary") is .Some {
+                        value: v
+                    } && v.contains("Origin")
+                    assert denied_vary
+
+                    let preflight_denied = http.call(
+                        .Options,
+                        "/donors",
+                        "Origin: https://evil.example\r\nAccess-Control-Request-Method: POST\r\n",
+                        "",
+                    )
+                    assert preflight_denied.status == 204
+                    assert preflight_denied.header("access-control-allow-origin") is .None
+
+                    let preflight_ok = http.call(
+                        .Options,
+                        "/donors",
+                        "Origin: https://app.example\r\nAccess-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n",
+                        "",
+                    )
+                    assert preflight_ok.status == 204
+                    let ok_origin: bool = preflight_ok.header("access-control-allow-origin") is .Some {
+                        value: v
+                    } && v == "https://app.example"
+                    assert ok_origin
+                    assert preflight_ok.header("access-control-allow-methods") is .Some { .. }
+
+                    let not_found = http.call(.Get, "/nope", "Origin: https://app.example\r\n", "")
+                    assert not_found.status == 404
+                    let error_cors: bool = not_found.header("access-control-allow-origin") is .Some {
+                        value: v
+                    } && v == "https://app.example"
+                    assert error_cors
+                }
+            }
+        }
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                provide { bloody.Cors("*") } {
+                    let any = http.call(.Get, "/health", "Origin: https://evil.example\r\n", "")
+                    assert any.status == 200
+                    let wildcard: bool = any.header("access-control-allow-origin") is .Some {
+                        value: v
+                    } && v == "*"
+                    assert wildcard
+                }
+            }
+        }
+    }
+}
+
+test "static files: traversal and dotfile attempts never leave the assets folder" {
+    provide {
+        std.sys.MemFs,
+        sql.sqlite.Memory,
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        ensure_schema()?
+        std.sys.Fs.make_dir_all("/web/assets")?
+        std.sys.Fs.write("/web/index.html", std.bytes.of_str("<html><body>home</body></html>"))?
+        std.sys.Fs.write("/web/assets/app.js", std.bytes.of_str("console.log('ok')"))?
+        std.sys.Fs.write("/web/assets/.hidden.js", std.bytes.of_str("hidden"))?
+        std.sys.Fs.write("/secret.txt", std.bytes.of_str("TOP-SECRET"))?
+        provide { BloodBank } {
+            provide { bloody.App("Blood Bank", "0.1.0") } {
+                provide { StaticFiles("/web", "/web/index.html") } {
+                    let index = http.call(.Get, "/", "", "")
+                    assert index.status == 200
+                    assert sec_text(index).contains("home")
+                    let nosniff: bool = index.header("x-content-type-options") is .Some {
+                        value: v
+                    } && v == "nosniff"
+                    assert nosniff
+
+                    let asset = http.call(.Get, "/assets/app.js", "", "")
+                    assert asset.status == 200
+                    assert sec_text(asset) == "console.log('ok')"
+                    let js_type: bool = asset.header("content-type") is .Some {
+                        value: v
+                    } && v.starts_with("application/javascript")
+                    assert js_type
+
+                    let attempts = [
+                        "/assets/..%2fsecret.txt",
+                        "/assets/%2e%2e%2fsecret.txt",
+                        "/assets/..%5csecret.txt",
+                        "/assets/../secret.txt",
+                        "/assets/%2e%2e",
+                        "/assets/.hidden.js",
+                        "/assets/a%2fb.js",
+                        "/assets/%2e%2e%2f%2e%2e%2fsecret.txt",
+                    ]
+                    for target in attempts {
+                        let reply = http.call(.Get, target, "", "")
+                        assert reply.status != 200
+                        assert !sec_text(reply).contains("TOP-SECRET")
+                    }
+                }
+            }
+        }
+    }
+}

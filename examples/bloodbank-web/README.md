@@ -30,6 +30,7 @@ The upstream repository has no `LICENSE` file; confirm licensing before shipping
 | `assets/style.css` | Theme inlined into the standalone HTML. |
 | `build.py` | Builds WASM, inlines the BloodX runtime, CSS, JS and optional `config.js` into `dist/index.html`. |
 | `mock_api.py` | In-memory Python mock of the API contract with CORS and seed data. |
+| `tests/app.test.mjs` | Node checks for the SPA API-base allow-list (`node --test`). |
 | `dist/` | Build output (gitignored): `index.html` + `engine.wasm`. |
 
 ## Build
@@ -67,8 +68,22 @@ API base resolution order in `assets/app.js`:
 2. `window.BLOODBANK_API`, set by an optional `config.js` that `build.py` inlines before `app.js`,
 3. default `http://127.0.0.1:8080`.
 
-The header shows the active API base. The backend must send CORS headers
-(`Access-Control-Allow-Origin`) because the page is static.
+Only an absolute `http:` or `https:` URL without embedded credentials is accepted (query and
+hash are stripped); anything else (`javascript:`, `data:`, `file:`, invalid URLs) falls back to
+the default and shows a toast. The header shows the active API base. The backend must send CORS
+headers (`Access-Control-Allow-Origin`) because the page is static.
+
+### SPA safety
+
+- Every API-derived value is rendered with `textContent` (no `innerHTML`); the client never builds
+  HTML from API data.
+- `build.py` adds a `<meta http-equiv="Content-Security-Policy">` to the bundled page:
+  `default-src 'none'`, inline script/style and WASM evaluation (single-file bundle),
+  `connect-src http: https:`, `base-uri 'none'`, `form-action 'none'`. It refuses any inlined
+  asset containing `</script` or `</style`.
+- `mock_api.py` mirrors the real API guards: `Content-Type: application/json` on POST (`415`),
+  1 MiB body cap (`413`), strict integer parsing, field caps/email/group/component/status
+  validation, no mass assignment, `nosniff` + `no-store`, `405` for PUT/PATCH/DELETE.
 
 ## API contract
 
@@ -127,6 +142,9 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood check
 blood lint examples/bloodbank-web
 blood test examples/bloodbank-web
+node --check assets/app.js
+node --test tests/app.test.mjs
+python3 -m py_compile mock_api.py build.py
 ```
 
 `src/bloodbank/web_tests.blood` renders the shell natively with `bloodx.render`/`bloodx.fire` and

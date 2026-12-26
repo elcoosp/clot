@@ -20,8 +20,10 @@ src/patients.blood             GET/POST /patients
 src/units.blood                GET/POST /units, GET /stock, GET /expiring
 src/transfusions.blood         GET/POST /transfusions
 src/web.blood                  StaticFiles layer: `/` and `/assets/{name}` from WEB_DIR
+src/guard.blood                Guard layer: `Content-Type: application/json` on writes (415) + nosniff
 src/donors_tests.blood         health, donors, patients, CORS preflight (in-memory SQLite)
 src/api_tests.blood            units, stock, expiring, transfusions happy + refusal paths
+src/security_tests.blood       adversarial input, limits, CORS, guard and static traversal tests
 web/index.html                 placeholder served when WEB_DIR has no bundle
 ```
 
@@ -161,6 +163,15 @@ derive as `422 bad_input` before the handler runs.
 - The built `examples/bloodbank-web/dist/index.html` was loaded in headless Chrome against the
   real server (`?api=http://127.0.0.1:18083`): the dashboard rendered donor/unit counts, the stock
   table for all 8 groups and the expiring list from live API data.
+
+## Input guards and limits
+
+- `POST`/`PUT`/`PATCH` require `Content-Type: application/json` (any charset parameter) or answer `415 unsupported_media_type`; every API answer carries `X-Content-Type-Options: nosniff`.
+- The `http` server caps request bodies at 1 MiB (`413`). Field limits enforced in the shared `bloodbank` package map to `422 bad_input`: name ≤ 200 bytes, email ≤ 254 (single `@`, domain with a dot), phone ≤ 40, unit code ≤ 60, hospital ≤ 120, notes ≤ 500; values must be non-empty and free of C0/DEL control bytes.
+- Client-supplied `id` / `version` / `deleted_at` / `created_at` keys are ignored; only the declared request DTO fields reach the operations.
+- `/assets/{name}` accepts flat `[A-Za-z0-9._-]{1,128}` names only (no leading dot, no `..`, encoded slashes refused by the strict router); missing or unsafe names answer `404`.
+- `CORS_ORIGINS` defaults to `*` (uncredentialed wildcard, no `Vary`); an explicit comma allow-list reflects only listed origins with `Vary: Origin` and denies others, including preflight and error answers.
+- Full guarantees are in `docs/security.md` (Blood Bank examples section).
 
 ## Limits
 

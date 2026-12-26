@@ -20,6 +20,13 @@ ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 TITLE = "Blood Bank"
 CLOSING = re.compile(r"</(script|style)", re.IGNORECASE)
+# The page is one self-contained file: inline scripts/styles are unavoidable, but everything else
+# is locked down (no remote script/frame sources, no form navigation, API fetch over http/https).
+CSP = (
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; "
+    "style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "
+    "connect-src http: https:; base-uri 'none'; form-action 'none'"
+)
 
 
 def bloodx_runtime() -> Path:
@@ -87,6 +94,7 @@ def main() -> None:
     page = (
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        f"<meta http-equiv=\"Content-Security-Policy\" content=\"{escape(CSP, quote=True)}\">\n"
         f"<title>{escape(TITLE)}</title>\n<style>\n{css}</style>\n</head>\n<body>\n"
         "<div id=\"app\"></div>\n"
         f"<script>\n{runtime.replace('BLOOD_WASM_BASE64', encoded)}\n</script>\n"

@@ -14,11 +14,69 @@ pub enum Error {
     UnitUnavailable { unit_id: i64, status: str },
     UnitExpired { unit_id: i64, expires_at: i64 },
     Incompatible { unit_id: i64, unit_group: str, patient_group: str },
+    /// A text field is empty, too long or carries a control character.
+    InvalidField { field: str },
+}
+
+/// Longest accepted donor/patient name, in bytes.
+pub const MAX_NAME: u64 = 200u64
+/// Longest accepted donor email, in bytes.
+pub const MAX_EMAIL: u64 = 254u64
+/// Longest accepted donor phone, in bytes.
+pub const MAX_PHONE: u64 = 40u64
+/// Longest accepted blood unit code, in bytes.
+pub const MAX_CODE: u64 = 60u64
+/// Longest accepted patient hospital, in bytes.
+pub const MAX_HOSPITAL: u64 = 120u64
+/// Longest accepted transfusion notes, in bytes.
+pub const MAX_NOTES: u64 = 500u64
+
+/// Non-empty within `max` bytes, without C0 controls or DEL (no header/terminal injection).
+priv fn valid_text(value: str, max: u64) -> bool from {} {
+    if value.trim().is_empty() || value.len() > max {
+        return false
+    }
+    for i in 0u64..value.len() {
+        let b: u8 = std.text.byte(value, i)
+        if b < 32u8 || b == 127u8 {
+            return false
+        }
+    }
+    true
+}
+
+/// `valid_text` plus a single `@` between a non-empty local part and domain with a dot.
+priv fn valid_email(value: str) -> bool from {} {
+    if !valid_text(value, MAX_EMAIL) {
+        return false
+    }
+    if value.contains(" ") {
+        return false
+    }
+    let parts: Vec<str> = std.text.split(value, "@")
+    parts.len() == 2u64 && !parts[0].is_empty() && !parts[1].is_empty()
+        && parts[1].contains(".") && !parts[1].starts_with(".") && !parts[1].ends_with(".")
+}
+
+priv fn require_field(ok: bool, field: str) -> () fails { Error } {
+    if !ok {
+        fail Error.InvalidField { field: field.clone() }
+    }
+}
+
+priv fn check_optional(phone: Option<str>, max: u64, field: str) -> () fails { Error } {
+    match phone {
+        .Some(v) => require_field(valid_text(v, max), field)?,
+        .None => (),
+    }
 }
 
 /// Creates a donor. Fails `Error.InvalidBloodGroup`, `sql.Error.UniqueViolation` on a duplicate email.
 pub fn create_donor(name: str, email: str, blood_group: str, phone: Option<str>)
     -> Donor needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    require_field(valid_text(name, MAX_NAME), "name")?
+    require_field(valid_email(email), "email")?
+    check_optional(phone, MAX_PHONE, "phone")?
     if !is_valid_blood_group(blood_group) {
         fail Error.InvalidBloodGroup { blood_group: blood_group.clone() }
     }
@@ -48,6 +106,8 @@ pub fn get_donor(id: i64) -> Option<Donor> needs { sql.Db } fails { sql.Error } 
 /// Creates a patient. Fails `Error.InvalidBloodGroup`.
 pub fn create_patient(name: str, blood_group: str, hospital: Option<str>)
     -> Patient needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    require_field(valid_text(name, MAX_NAME), "name")?
+    check_optional(hospital, MAX_HOSPITAL, "hospital")?
     if !is_valid_blood_group(blood_group) {
         fail Error.InvalidBloodGroup { blood_group: blood_group.clone() }
     }
@@ -90,6 +150,7 @@ priv fn validate_unit_input(blood_group: str, component: str, volume_ml: i64,
 pub fn create_unit(code: str, donor_id: i64, blood_group: str, component: str,
                    volume_ml: i64, collected_at: i64, expires_at: i64)
     -> BloodUnit needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    require_field(valid_text(code, MAX_CODE), "code")?
     validate_unit_input(blood_group, component, volume_ml, collected_at, expires_at)?
     sql.tx() { tx =>
         create_unit_in(tx, code, donor_id, blood_group, component, volume_ml, collected_at, expires_at)?
@@ -202,6 +263,7 @@ pub fn reserve_unit(unit_id: i64)
 /// Any refusal rolls the whole transaction back (no status change, no transfusion row).
 pub fn transfuse(unit_id: i64, patient_id: i64, notes: Option<str>)
     -> Transfusion needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    check_optional(notes, MAX_NOTES, "notes")?
     sql.tx() { tx => transfuse_in(tx, unit_id, patient_id, notes.clone())? }?
 }
 

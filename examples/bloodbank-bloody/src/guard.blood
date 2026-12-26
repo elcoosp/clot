@@ -1,0 +1,33 @@
+/// Request guard: write bodies must declare JSON, and every answer carries `nosniff`.
+namespace bloodbank_bloody
+
+/// The media type of `Content-Type`, lowercased and without parameters, is `application/json`.
+priv fn json_content_type(value: str) -> bool from {} {
+    let head: str = std.text.split(value, ";")[0].trim().clone()
+    std.text.ascii_lower_str(head) == "application/json"
+}
+
+/// Wraps the app: `POST` / `PUT` / `PATCH` without `Content-Type: application/json` answer
+/// `415`, and `X-Content-Type-Options: nosniff` is added to every response.
+pub layer Guard: http.App needs { http.App } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        http.App.routes(mut b)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        let method = req.method()
+        if method == .Post || method == .Put || method == .Patch {
+            let ok: bool = match req.header("content-type") {
+                .Some(value) => json_content_type(value),
+                .None => false,
+            }
+            if !ok {
+                return bloody.problem(
+                    415,
+                    "unsupported_media_type",
+                    "send Content-Type: application/json",
+                ).with_header("X-Content-Type-Options", "nosniff")
+            }
+        }
+        http.App.handle(mut req).with_header("X-Content-Type-Options", "nosniff")
+    }
+}

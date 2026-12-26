@@ -7,8 +7,32 @@
 
   const GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
   const DEFAULT_API = 'http://127.0.0.1:8080';
+
+  // Only an absolute http(s) API base is accepted; anything else (javascript:, data:, file:,
+  // blob:, credentials in the URL) falls back to the built-in default.
+  function resolveApi(raw) {
+    const candidate = String(raw || '').trim();
+    if (!candidate) return { base: DEFAULT_API, rejected: false };
+    let url;
+    try {
+      url = new URL(candidate, location.href);
+    } catch {
+      return { base: DEFAULT_API, rejected: true };
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return { base: DEFAULT_API, rejected: true };
+    }
+    if (url.username || url.password) {
+      return { base: DEFAULT_API, rejected: true };
+    }
+    url.search = '';
+    url.hash = '';
+    return { base: url.toString().replace(/\/+$/, ''), rejected: false };
+  }
+
   const query = new URLSearchParams(location.search);
-  const API = String(query.get('api') || window.BLOODBANK_API || DEFAULT_API).replace(/\/+$/, '');
+  const resolved = resolveApi(query.get('api') || window.BLOODBANK_API || DEFAULT_API);
+  const API = resolved.base;
 
   let toastTimer = 0;
 
@@ -466,9 +490,15 @@
     forms[form.id](form);
   });
 
+  let announcedApiFallback = false;
+
   document.addEventListener('bloodx:render', () => {
     const apiEl = document.querySelector('[data-field="api-base"]');
     if (apiEl) apiEl.textContent = API;
+    if (resolved.rejected && !announcedApiFallback) {
+      announcedApiFallback = true;
+      notify(`Ignored an unsafe API base; using ${API}`, 'error');
+    }
     const section = document.querySelector('main section[data-page]');
     if (section) loadPage(section.dataset.page);
   });
