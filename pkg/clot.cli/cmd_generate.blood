@@ -66,11 +66,22 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         std.sys.Fs.write(gen_path, std.bytes.of_str(gen_src))?
     } catch {
         _ => {
-            std.sys.Stdio.eprintln("clot generate: write failed: ${safe_text(gen_path)}")
+            let removed: bool = remove_quiet(path)
+            let suffix: str = if removed { "" } else { " (partial migration file left behind)" }
+            std.sys.Stdio.eprintln("clot generate: write failed: ${safe_text(gen_path)}${suffix}")
             return 1u8
         }
     }
-    write_out("wrote ${path}\n")
-    write_out("wrote ${gen_path}\n")
+    write_out("wrote ${safe_text(path)}\n")
+    write_out("wrote ${safe_text(gen_path)}\n")
     0u8
+}
+
+priv fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.remove(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
 }
