@@ -55,8 +55,10 @@ pub fn main() -> u8
             provide { BloodBank } {
                 provide { bloody.App("Blood Bank", "0.1.0") } {
                     provide { bloody.Cors(origins) } {
-                        provide { StaticFiles(web_dir, "web/index.html") } {
-                            bloody.serve("bloodbank-bloody")
+                        provide { Guard } {
+                            provide { StaticFiles(web_dir, "web/index.html") } {
+                                bloody.serve("bloodbank-bloody")
+                            }
                         }
                     }
                 }

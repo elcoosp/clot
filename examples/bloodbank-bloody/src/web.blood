@@ -13,8 +13,21 @@ priv fn read_file(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
     }
 }
 
+/// Only a flat file name of ASCII letters, digits, `.`, `_` and `-`; no leading dot and no `..`.
 priv fn safe_asset(name: str) -> bool from {} {
-    name != "" && !name.contains("/") && !name.contains("\\") && !name.contains("..")
+    let n: u64 = name.len()
+    if n == 0u64 || n > 128u64 || name.starts_with(".") || name.contains("..") {
+        return false
+    }
+    for i in 0u64..n {
+        let b: u8 = std.text.byte(name, i)
+        let ok: bool = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8) || b == 46u8 || b == 95u8 || b == 45u8
+        if !ok {
+            return false
+        }
+    }
+    true
 }
 
 priv fn content_type(name: str) -> str from {} {
@@ -45,12 +58,12 @@ pub layer StaticFiles(dir: str, fallback: str): http.App needs { http.App, std.s
                 .Some(bytes) => {
                     return http.Response.bytes(200, move bytes).with_content_type(
                         "text/html; charset=utf-8",
-                    )
+                    ).with_header("X-Content-Type-Options", "nosniff")
                 },
                 .None => {
                     return http.Response.text(404, "frontend bundle not found").with_content_type(
                         "text/plain; charset=utf-8",
-                    )
+                    ).with_header("X-Content-Type-Options", "nosniff")
                 },
             }
         }
@@ -61,7 +74,7 @@ pub layer StaticFiles(dir: str, fallback: str): http.App needs { http.App, std.s
                         .Some(bytes) => {
                             return http.Response.bytes(200, move bytes).with_content_type(
                                 content_type(name),
-                            )
+                            ).with_header("X-Content-Type-Options", "nosniff")
                         },
                         .None => (),
                     }
@@ -69,7 +82,7 @@ pub layer StaticFiles(dir: str, fallback: str): http.App needs { http.App, std.s
             }
             return http.Response.text(404, "asset not found").with_content_type(
                 "text/plain; charset=utf-8",
-            )
+            ).with_header("X-Content-Type-Options", "nosniff")
         }
         http.App.handle(mut req)
     }

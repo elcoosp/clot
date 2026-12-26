@@ -65,6 +65,7 @@ pub fn post_units(_access: bloody.Public, input: NewUnit)
         bloodbank.Error.UnitUnavailable { .. } => fail ApiError.UnitUnavailable,
         bloodbank.Error.UnitExpired { .. } => fail ApiError.UnitExpired,
         bloodbank.Error.Incompatible { .. } => fail ApiError.Incompatible,
+        bloodbank.Error.InvalidField { .. } => fail ApiError.BadInput,
         clot.Error.Conflict { .. } => fail ApiError.Conflict,
         clot.Error.Usage => fail ApiError.Internal,
         sql.Error.NotFound => fail ApiError.NoSuchDonor,

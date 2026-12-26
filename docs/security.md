@@ -1,9 +1,12 @@
 # Security — threat model and guarantees (WP-9.4)
 
 Scope: `pkg/clot` (ORM runtime, `clot.migrate`), `pkg/clot.cli` (CLI library),
-`clot.migrate.scaffold_sqlite` scaffold. Adversarial tests live in
-`pkg/clot/security_tests.blood`, `pkg/clot/security_hardening_tests.blood` (WP-17.4) and
-`pkg/clot.cli/security_tests.blood`.
+`clot.migrate.scaffold_sqlite` scaffold, and the Blood Bank examples
+(`examples/bloodbank-shared`, `examples/bloodbank-bloody`, `examples/bloodbank-web`).
+Adversarial tests live in
+`pkg/clot/security_tests.blood`, `pkg/clot/security_hardening_tests.blood` (WP-17.4),
+`pkg/clot.cli/security_tests.blood`, `examples/bloodbank-bloody/src/security_tests.blood`
+(WP-20.3) and `examples/bloodbank-web/tests/app.test.mjs`.
 
 ## Threat model
 
@@ -126,6 +129,105 @@ Outside the threat model (assumed to be developer code, executed as-is):
   = empty list on the `plan`/`verify` side).
 - The `--db`, `--dir`, `--out`, `--gen` paths are written/read with the permissions of the user who
   runs the CLI: do not run `clot` with untrusted arguments on sensitive paths.
+
+## Blood Bank examples (WP-20.3)
+
+Scope: `examples/bloodbank-shared/src/operations.blood` (server-side validation),
+`examples/bloodbank-bloody/src/{guard,web,main}.blood` (HTTP guard, static files),
+`examples/bloodbank-web/{assets/app.js,mock_api.py,build.py}` (SPA and mock).
+
+### API input validation and injection
+
+- **Bound SQL only**: every filter and value goes through `clot`/`spatter` parameters.
+  `blood_group`, `component`, and `status` are checked against allow-lists before the query;
+  `days` is parsed as `u64` and bounded to 1..365; ids are `i64`. Test: filter values carrying
+  `' OR 1=1 --`, an unknown status/group, and a donor name `Robert'); DROP TABLE donors; --`
+  (stored verbatim, table intact, list still works).
+- **Field caps** enforced in the shared operations (`bloodbank.Error.InvalidField`, mapped to
+  `422 bad_input`): non-empty after trim, no C0 control or DEL bytes, at most 200 bytes for
+  `name`, 254 for `email` (single `@`, domain with a dot), 40 for `phone`, 60 for unit `code`,
+  120 for `hospital`, 500 for `notes`. Oversized or blank values are refused before any write.
+- **Mass assignment**: request DTOs only carry the fields the operation consumes; extra JSON
+  keys (`id`, `version`, `deleted_at`, `created_at`, ...) are ignored by the decoder and never
+  reach the insert. Test asserts the created row keeps the server-assigned id/version and
+  `deleted_at: null`.
+- **Malformed bodies**: malformed JSON, a missing required field, or a wrong JSON type is
+  answered `422 bad_input` by the bloody route derive before the handler runs. The `http`
+  server's default body cap (1 MiB, `413`) bounds request size; Blood strings are UTF-8, so the
+  byte caps above match the response limit (the API never echoes a rejected body back).
+- **Content-Type confusion**: the `Guard` layer requires `Content-Type: application/json`
+  (optional parameters such as `; charset=utf-8` allowed, case-insensitive) for `POST`, `PUT`
+  and `PATCH`; anything else (including a missing header) is `415 unsupported_media_type`.
+  `Guard` also adds `X-Content-Type-Options: nosniff` to every API answer.
+- **Error detail**: `ApiError` answers fixed RFC 9457 problem details (`title`, `status`,
+  `code`, `detail`) with no SQL text, path or secret; an unexpected `sql.Error` is logged to
+  stderr by bloody and answered `500 internal` with a generic detail. `bad_input` echoes only
+  the offending query value (bounded by the request line limit).
+- **Negative ids**: `donor_id <= 0` on `POST /units` resolves to `422 no_such_donor`; negative
+  `unit_id`/`patient_id` on `POST /transfusions` resolve to `404 not_found`.
+
+### CORS
+
+- `bloody.Cors(CORS_ORIGINS)` wraps every route, including `/docs`, `/openapi.json`, static
+  files and error answers. `CORS_ORIGINS=*` (the default) emits
+  `Access-Control-Allow-Origin: *` with no credentials and no `Vary`; an explicit comma-separated
+  allow-list reflects only a listed `Origin` and sends `Vary: Origin` (also when the origin is
+  denied, so caches do not mix). Disallowed origins receive no `Access-Control-Allow-*` header,
+  including on a `204` preflight. Tests cover allowed, denied, wildcard, preflight and 404
+  responses.
+
+### Static file serving (`StaticFiles`)
+
+- `/assets/{name}` accepts only a flat name of 1..128 ASCII bytes from `[A-Za-z0-9._-]`, with no
+  leading dot and no `..`; the router's strict `{name}` matching already refuses encoded `/`
+  (`%2f`, `%5c`). Traversal attempts (`..%2f`, `%2e%2e%2f`, `..%5c`, `../`, `.hidden.js`) answer
+  `404` and never read outside `WEB_DIR/assets`. Tests use an in-memory filesystem with a
+  `TOP-SECRET` file next to `WEB_DIR`.
+- `/` serves `WEB_DIR/index.html` (falling back to the placeholder `web/index.html`); static
+  answers carry `X-Content-Type-Options: nosniff` and a MIME type chosen by extension.
+  `WEB_DIR` is trusted operator configuration; the header-based `Content-Security-Policy` limits
+  the bundled BloodX page (see below).
+
+### SPA (`assets/app.js`, `build.py`)
+
+- **No HTML injection**: every API-derived value (table cells, selects, stats, toast, error
+  messages, the API base) is written with `textContent` or created with `document.createElement`
+  and `textContent`; there is no `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `eval` in
+  `app.js`. Values that are not JSON are shown as plain text.
+- **`?api=` / `window.BLOODBANK_API`**: parsed with `URL`; only absolute `http:`/`https:` bases
+  without embedded credentials are accepted. `javascript:`, `data:`, `file:`, `blob:`, invalid
+  URLs and `user:pass@` hosts fall back to `http://127.0.0.1:8080` and show a toast. Query and
+  hash parts are stripped, trailing slashes removed.
+- **CSP**: `build.py` writes a `<meta http-equiv="Content-Security-Policy">` into the standalone
+  page: `default-src 'none'`, inline scripts/styles allowed (the bundle is one file),
+  `'unsafe-eval' 'wasm-unsafe-eval'` for the WASM runtime, `connect-src http: https:`,
+  `img-src`/`font-src 'self' data:`, `base-uri 'none'`, `form-action 'none'`. The placeholder
+  `web/index.html` served by bloody carries a stricter meta CSP (`default-src 'none'`, inline
+  styles only). `build.py` rejects any inlined asset (`runtime.js`, CSS, `config.js`, `app.js`)
+  containing `</script` or `</style`.
+- **Mock API parity** (`mock_api.py`): requires `Content-Type: application/json` on POST
+  (`415`), caps bodies at 1 MiB (`413`) before reading, parses integers strictly (no bools or
+  floats), enforces the same field caps/email shape/group/component/status checks, ignores
+  mass-assignment fields, checks donor group match and expired units, stamps `transfused_at`
+  server-side, adds `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, and answers
+  `405` for PUT/PATCH/DELETE. It still uses `Access-Control-Allow-Origin: *` and in-memory seed
+  data.
+
+### Limits
+
+- The examples have **no authentication, authorization or rate limiting**; every endpoint is
+  public and `CORS_ORIGINS` defaults to `*` for local demos. Set an explicit allow-list for a
+  shared deployment.
+- The body cap is the `http` server default (1 MiB); no per-route `max_body` is set. A body
+  rejected with `413` is not read further.
+- `mock_api.py` is an in-memory development mock (single shared store behind a lock, no
+  persistence) and is not a hardened production server.
+- The bundled page needs inline scripts and `wasm-unsafe-eval`, so the meta CSP chiefly
+  restricts network destinations and embedding/navigation; a static host can add response
+  headers (`frame-ancestors`, HSTS) on top.
+- `examples/bloodbank-hyper/vendor/**` is pinned and not edited by WP-20.3; its `src` validates
+  the same field lengths itself and maps the new `bloodbank.Error.InvalidField` through its
+  catch-all arms.
 
 ## Accepted limitations
 

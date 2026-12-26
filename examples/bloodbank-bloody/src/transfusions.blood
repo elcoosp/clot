@@ -39,6 +39,7 @@ pub fn post_transfusions(_access: bloody.Public, input: NewTransfusion)
         bloodbank.Error.UnitUnavailable { .. } => fail ApiError.UnitUnavailable,
         bloodbank.Error.UnitExpired { .. } => fail ApiError.UnitExpired,
         bloodbank.Error.Incompatible { .. } => fail ApiError.Incompatible,
+        bloodbank.Error.InvalidField { .. } => fail ApiError.BadInput,
         clot.Error.Conflict { .. } => fail ApiError.Conflict,
         clot.Error.Usage => fail ApiError.Internal,
         sql.Error.NotFound => fail ApiError.NotFound,
