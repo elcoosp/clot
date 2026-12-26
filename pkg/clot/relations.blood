@@ -214,6 +214,15 @@ pub fn clot.internal.rel_group<M: clot.InternalPk, C: std.Clone>(
             out[i].truncate(lim)
         }
     }
+    for i in 0..n {
+        let id: i64 = clot.InternalPk.pk_value(parents[i])
+        match pos.lookup(id) {
+            .Some(first) => if first != i {
+                out[i] = out[first].clone()
+            },
+            .None => {},
+        }
+    }
     out
 }
 
@@ -368,6 +377,14 @@ pub fn clot.internal.rel_many_to_many<D: spatter.Dialect, M: clot.InternalPk, C:
                 .Some(row) => out[pi].push(row.clone()),
                 .None => {},
             }
+        }
+    }
+    for i in 0..n {
+        match pos.lookup(ids[i]) {
+            .Some(first) => if first != i {
+                out[i] = out[first].clone()
+            },
+            .None => {},
         }
     }
     out

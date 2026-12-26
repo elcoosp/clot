@@ -348,15 +348,16 @@ pub fn clot.internal.page<D: spatter.Dialect, T: spatter.TableMeta + sql.Row + c
     }
     let t: spatter.Table<D, T, spatter.NoModel, spatter.NoModel> = clot.internal.table<D, T>()
     let pk: spatter.Column<D, i64> = clot.internal.pk_col<D, T>()
+    let fetch: u64 = if limit >= 9223372036854775807u64 { 9223372036854775807u64 } else { limit + 1u64 }
     let rows: Vec<T> = match after {
         .Some(a) => spatter.select(t)
             .filter(pk.gt(a))
             .order(pk.asc())
-            .limit(limit + 1u64)
+            .limit(fetch)
             .all()?,
         .None => spatter.select(t)
             .order(pk.asc())
-            .limit(limit + 1u64)
+            .limit(fetch)
             .all()?,
     }
     let n: u64 = rows.len()
