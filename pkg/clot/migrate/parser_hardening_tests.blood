@@ -1,0 +1,407 @@
+/// Adversarial tests for the DDL parser, diff/verify hardening and canonical determinism.
+namespace clot.migrate
+
+priv fn ph_table(name: str, ddl: str) -> clot.Table {
+    clot.Table { name: name.clone(), create_sql: ddl.clone() }
+}
+
+priv fn ph_col(name: str, ty: str, not_null: bool, def: Option<str>, pk: bool, unique: bool) -> ColCat {
+    ColCat {
+        name: name.clone(),
+        sql_type: ty.clone(),
+        not_null: not_null,
+        default_expr: def.clone(),
+        pk: pk,
+        unique: unique,
+    }
+}
+
+priv fn ph_tab(name: str, cols: Vec<ColCat>, fks: Vec<FkCat>, idxs: Vec<IdxCat>) -> TableCat {
+    TableCat { name: name.clone(), columns: cols.clone(), fks: fks.clone(), indexes: idxs.clone() }
+}
+
+priv fn ph_cat(tables: Vec<TableCat>) -> Catalog {
+    Catalog { tables: tables.clone() }
+}
+
+priv fn ph_direct_one(ddl: str) -> Catalog {
+    model_catalog_direct([ph_table("t", ddl)])
+}
+
+priv fn ph_equiv(tables: [clot.Table]) -> bool needs { sql.Db } fails { sql.Error } {
+    let direct: Catalog = model_catalog_direct(tables.clone())
+    let replay: Catalog = model_catalog(tables.clone())?
+    canonical(direct) == canonical(replay)
+}
+
+priv fn ph_no_destructive_step(p: clot.Plan) -> bool {
+    for i in 0u64..p.steps.len() {
+        if !p.steps[i].destructive && is_destructive(p.steps[i].sql.clone()) { return false }
+    }
+    true
+}
+
+priv fn ph_add_count(p: clot.Plan) -> u64 {
+    let n: u64 = 0u64
+    for i in 0u64..p.steps.len() {
+        if is_add_column_step(p.steps[i].clone()) { n += 1u64 }
+    }
+    n
+}
+
+test "parser hardening: malformed and truncated DDL never traps" {
+    let inputs: Vec<str> = [
+        "",
+        "   ",
+        ";",
+        ";;;",
+        "CREATE",
+        "CREATE TABLE",
+        "CREATE TABLE t",
+        "CREATE TABLE t(",
+        "CREATE TABLE t (a INTEGER",
+        "CREATE TABLE t (a TEXT DEFAULT 'unterminated",
+        "CREATE TABLE t (a TEXT CHECK (((((",
+        "CREATE TABLE \"unterminated (a INTEGER)",
+        "CREATE TABLE t (a TEXT DEFAULT (1 + )",
+        "CREATE TABLE t (a \"unterminated TEXT)",
+        "CREATE TABLE t (a INTEGER); DROP TABLE t",
+        "CREATE TABLE t (a INTEGER) trailing garbage ( )",
+        "CREATE TABLE t (CHECK (a))",
+        "CREATE TABLE t (FOREIGN KEY () REFERENCES )",
+        "CREATE TABLE t (CONSTRAINT)",
+        "CREATE TABLE t (a INTEGER PRIMARY KEY ON CONFLICT)",
+        "CREATE TABLE t (a INTEGER REFERENCES)",
+        "CREATE TABLE t (a INTEGER DEFAULT)",
+        "CREATE TABLE t (a INTEGER DEFAULT x'",
+        "CREATE TABLE t (a INTEGER, b TEXT, PRIMARY KEY",
+        "CREATE TABLE t (a INTEGER) WITHOUT ROWID STRICT",
+        "CREATE TABLE t (a INTEGER) WITHOUT",
+        "CREATE TABLE t (;)",
+        "CREATE TABLE t (\n  \"a\" TEXT,\n  \"b\" INTEGER",
+        "CREATE TABLE [unterminated (a INTEGER)",
+        "CREATE TABLE t (a TEXT DEFAULT 'a''b', b INTEGER DEFAULT -1e-3",
+    ]
+    for i in 0u64..inputs.len() {
+        let cat: Catalog = ph_direct_one(inputs[i].clone())
+        assert cat.tables.len() <= 1u64
+        if cat.tables.len() == 1u64 {
+            for ci in 0u64..cat.tables[0u64].columns.len() {
+                assert cat.tables[0u64].columns[ci].name.len() > 0u64
+            }
+        }
+    }
+    let none: Catalog = ph_direct_one("; ;   ")
+    assert none.tables.len() == 0u64
+}
+
+test "parser hardening: BOM, leading/trailing comments, CRLF and empty statements" {
+    let bom: str = "﻿"
+    let ddls: Vec<str> = [
+        "${bom}CREATE TABLE \"bom_t\" (\"id\" INTEGER PRIMARY KEY)",
+        "-- header comment\nCREATE TABLE \"line_t\" (\"id\" INTEGER PRIMARY KEY)",
+        "/* header comment */ CREATE TABLE \"block_t\" (\"id\" INTEGER)",
+        ";;;\nCREATE TABLE \"empty_t\" (\"id\" INTEGER);",
+        "CREATE TABLE \"crlf_t\" (\r\n  \"id\" INTEGER PRIMARY KEY,\r\n  \"name\" TEXT NOT NULL\r\n) STRICT; -- tail",
+        "CREATE TABLE \"trail_t\" (\"id\" INTEGER) /* tail */ ; /* more */",
+        "${bom}\n-- header\nCREATE TABLE \"both_t\" (\"id\" INTEGER)",
+    ]
+    for i in 0u64..ddls.len() {
+        let cat: Catalog = ph_direct_one(ddls[i].clone())
+        assert cat.tables.len() == 1u64
+        assert cat.tables[0u64].columns.len() >= 1u64
+    }
+    let tables = [
+        ph_table("r", "-- hdr\nCREATE TABLE r(a INTEGER DEFAULT -1e-3); -- tail"),
+        ph_table("s", "/* c */ CREATE TABLE s(\"x y\" TEXT, \"q\"\"q\" INTEGER) STRICT"),
+    ]
+    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
+    assert ok
+}
+
+test "parser hardening: unusual identifiers and nested quotes/escapes match SQLite" {
+    let tables = [
+        ph_table("u", "CREATE TABLE u (\"a b\" INTEGER PRIMARY KEY, \"üñï\" TEXT, \"q\"\"q\" TEXT, [br] TEXT, `bt` TEXT, \"select\" TEXT)"),
+        ph_table("v", "CREATE TABLE v (\"a'b\" TEXT DEFAULT 'it''s', \"line\nbreak\" TEXT DEFAULT 'x\ny', \"back\\slash\" TEXT)"),
+    ]
+    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
+    assert ok
+    let weird_names: Vec<str> = [
+        "CREATE TABLE \"a b\" (\"x y\" INTEGER)",
+        "CREATE TABLE \"q\"\"t\" (\"a\" INTEGER)",
+        "CREATE TABLE \"\"\"weird\"\"\" (\"a\" INTEGER)",
+        "CREATE TABLE [sp ace] ([col name] INTEGER)",
+        "CREATE TABLE `bt name` (`c` INTEGER)",
+        "CREATE TABLE \"üñï\" (\"é\" INTEGER)",
+    ]
+    for i in 0u64..weird_names.len() {
+        let cat: Catalog = ph_direct_one(weird_names[i].clone())
+        assert cat.tables.len() == 1u64
+        assert cat.tables[0u64].name.len() > 0u64
+        assert cat.tables[0u64].columns.len() == 1u64
+    }
+    let qcat: Catalog = ph_direct_one("CREATE TABLE \"q\"\"t\" (\"x y\" INTEGER)")
+    assert qcat.tables[0u64].name == "q\"t"
+    assert qcat.tables[0u64].columns[0u64].name == "x y"
+    let long_id: str = ""
+    for _ in 0u64..160u64 { long_id.push("x") }
+    let ddl: str = "CREATE TABLE \"${long_id}\" (\"${long_id}\" TEXT NOT NULL)"
+    let cat: Catalog = model_catalog_direct([ph_table(long_id, ddl)])
+    assert cat.tables.len() == 1u64
+    assert cat.tables[0u64].name == long_id
+    assert cat.tables[0u64].columns[0u64].name == long_id
+}
+
+test "parser hardening: weird defaults and composite constraints match SQLite" {
+    let tables = [
+        ph_table("d", "CREATE TABLE d(\"a\" INTEGER DEFAULT -1e-3, \"b\" TEXT DEFAULT 'it''s', \"c\" BLOB DEFAULT x'00ff', \"d\" INTEGER DEFAULT (1+2), \"e\" TEXT DEFAULT ('a)'), \"f\" INTEGER DEFAULT -5, \"g\" REAL DEFAULT 1.5e+10, \"h\" TEXT DEFAULT 'a,b', \"i\" TEXT DEFAULT NULL, \"j\" TEXT DEFAULT 'NULL')"),
+        ph_table("p", "CREATE TABLE p(\"a\" TEXT NOT NULL, \"b\" INTEGER NOT NULL, PRIMARY KEY (\"a\", \"b\")) WITHOUT ROWID, STRICT"),
+        ph_table("c", "CREATE TABLE c(\"x\" TEXT, \"y\" INTEGER, FOREIGN KEY (\"x\", \"y\") REFERENCES p(\"a\", \"b\") ON DELETE CASCADE ON UPDATE SET NULL) STRICT"),
+    ]
+    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
+    assert ok
+    let cat: Catalog = ph_direct_one("CREATE TABLE d(\"a\" INTEGER DEFAULT -1e-3, \"b\" TEXT DEFAULT 'it''s', \"c\" BLOB DEFAULT x'00ff', \"d\" INTEGER DEFAULT (1+2), \"e\" TEXT DEFAULT ('a)'))")
+    let cols = cat.tables[0u64].columns
+    assert cols[0u64].default_expr == Option.Some("-1e-3")
+    assert cols[1u64].default_expr == Option.Some("'it''s'")
+    assert cols[2u64].default_expr == Option.Some("x'00ff'")
+    assert cols[3u64].default_expr == Option.Some("1+2")
+    assert cols[4u64].default_expr == Option.Some("'a)'")
+}
+
+test "parser hardening: huge DDL and deeply nested CHECK expressions" {
+    let big: str = std.text.with_capacity(8192u64)
+    std.text.push(mut big, "CREATE TABLE big (")
+    for i in 0u64..300u64 {
+        if i > 0u64 { std.text.push(mut big, ", ") }
+        std.text.push(mut big, "\"c")
+        big.push_u64(i)
+        std.text.push(mut big, "\" INTEGER")
+    }
+    std.text.push(mut big, ")")
+    let cat: Catalog = model_catalog_direct([ph_table("big", big)])
+    assert cat.tables.len() == 1u64
+    assert cat.tables[0u64].columns.len() == 300u64
+    assert cat.tables[0u64].columns[299u64].name == "c299"
+
+    let deep: str = std.text.with_capacity(4096u64)
+    std.text.push(mut deep, "CREATE TABLE deep (\"a\" INTEGER CHECK (")
+    for _ in 0u64..2000u64 { std.text.push(mut deep, "(") }
+    std.text.push(mut deep, "\"a\" > 0")
+    for _ in 0u64..2000u64 { std.text.push(mut deep, ")") }
+    std.text.push(mut deep, "))")
+    let cat2: Catalog = model_catalog_direct([ph_table("deep", deep)])
+    assert cat2.tables.len() == 1u64
+    assert cat2.tables[0u64].columns.len() == 1u64
+    assert cat2.tables[0u64].columns[0u64].name == "a"
+}
+
+test "parser hardening: duplicate table names keep canonical/hash deterministic" {
+    let x = ph_tab("dup", [ph_col("x", "INTEGER", false, Option<str>.None, false, false)], [], [])
+    let y = ph_tab("dup", [ph_col("y", "TEXT", true, Option<str>.None, false, false)], [], [])
+    let c1 = ph_cat([x.clone(), y.clone()])
+    let c2 = ph_cat([y.clone(), x.clone()])
+    assert canonical(c1) == canonical(c2)
+    assert hash(c1) == hash(c2)
+    let ddl_cat: Catalog = model_catalog_direct([
+        ph_table("t", "CREATE TABLE t(a INTEGER, a TEXT)"),
+    ])
+    assert ddl_cat.tables.len() == 1u64
+    assert ddl_cat.tables[0u64].columns.len() == 2u64
+}
+
+test "diff hardening: hostile type, default, DDL and empty index become Problems" {
+    let id = ph_col("id", "INTEGER", false, Option<str>.None, true, false)
+    let base_target = ph_cat([ph_tab("t", [id.clone()], [], [])])
+
+    let evil_type = ph_cat([ph_tab("t", [
+        id.clone(),
+        ph_col("evil", "TEXT); DROP TABLE victim; --", false, Option<str>.None, false, false),
+    ], [], [])])
+    let p1 = diff([], evil_type, base_target, [])
+    assert p1.steps.len() == 0u64
+    assert p1.problems.len() >= 1u64
+    assert ph_no_destructive_step(p1)
+
+    let evil_default = ph_cat([ph_tab("t", [
+        id.clone(),
+        ph_col("d", "TEXT", false, Option.Some("0; DROP TABLE victim; --"), false, false),
+    ], [], [])])
+    let p2 = diff([], evil_default, base_target, [])
+    assert p2.steps.len() == 0u64
+    assert p2.problems.len() >= 1u64
+    assert ph_no_destructive_step(p2)
+
+    let ddl_model = ph_cat([ph_tab("t", [id.clone()], [], [])])
+    let tables = [ph_table("t", "CREATE TABLE t(id INTEGER); DROP TABLE victim;")]
+    let p3 = diff(tables, ddl_model, ph_cat([]), [])
+    assert p3.steps.len() == 0u64
+    assert p3.problems.len() == 1u64
+    assert ph_no_destructive_step(p3)
+
+    let empty_ddl = [ph_table("t", "   ")]
+    let p4 = diff(empty_ddl, ddl_model, ph_cat([]), [])
+    assert p4.steps.len() == 0u64
+    assert p4.problems.len() == 1u64
+
+    let bad_index = ph_cat([ph_tab("t", [id.clone()], [],
+        [IdxCat { name: "ix_empty", unique: false, columns: [] }])])
+    let p5 = diff([], bad_index, base_target, [])
+    assert p5.steps.len() == 0u64
+    assert p5.problems.len() == 1u64
+}
+
+test "diff hardening: duplicate tables/columns, zero columns and huge column lists" {
+    let id = ph_col("id", "INTEGER", false, Option<str>.None, true, false)
+    let dup_table = ph_tab("t", [id.clone()], [], [])
+    let model_tables = ph_cat([dup_table.clone(), dup_table.clone()])
+    let tables = [ph_table("t", "CREATE TABLE t(id INTEGER PRIMARY KEY)")]
+    let p1 = diff(tables, model_tables, ph_cat([]), [])
+    assert p1.steps.len() == 1u64
+    assert p2_no_duplicate_create(p1)
+
+    let model_cols = ph_cat([ph_tab("t", [
+        id.clone(),
+        ph_col("dup", "TEXT", false, Option<str>.None, false, false),
+        ph_col("dup", "INTEGER", false, Option<str>.None, false, false),
+    ], [], [])])
+    let target_cols = ph_cat([ph_tab("t", [id.clone()], [], [])])
+    let p2 = diff([], model_cols, target_cols, [])
+    assert ph_add_count(p2) == 1u64
+    assert p2.problems.len() == 1u64
+    assert ph_no_destructive_step(p2)
+
+    let zero = ph_cat([ph_tab("t", [], [], [])])
+    let p3 = diff([], zero, zero, [])
+    assert p4_empty(p3)
+
+    let huge_cols: Vec<ColCat> = Vec.with_capacity<ColCat>(201u64)
+    huge_cols.push(id.clone())
+    for i in 0u64..200u64 {
+        huge_cols.push(ph_col("c${i}", "INTEGER", false, Option.Some("0"), false, false))
+    }
+    let huge = ph_cat([ph_tab("t", huge_cols, [], [])])
+    let p4 = diff([], huge, ph_cat([ph_tab("t", [id.clone()], [], [])]), [])
+    assert p4.problems.len() == 0u64
+    assert p4.steps.len() == 200u64
+    assert ph_no_destructive_step(p4)
+    let last: clot.Step = p4.steps[199u64].clone()
+    assert last.sql == "ALTER TABLE \"t\" ADD COLUMN \"c199\" INTEGER DEFAULT 0"
+}
+
+test "diff hardening: invalid rename specs never emit an unmarked destructive step" {
+    let id = ph_col("id", "INTEGER", false, Option<str>.None, true, false)
+    let model = ph_cat([ph_tab("t", [
+        id.clone(),
+        ph_col("b", "TEXT", false, Option<str>.None, false, false),
+    ], [], [])])
+    let target = ph_cat([ph_tab("t", [
+        id.clone(),
+        ph_col("a", "TEXT", false, Option<str>.None, false, false),
+    ], [], [])])
+    let wrong_table = [Rename { table: "other", from: "a", to: "b" }]
+    let p1 = diff([], model, target, wrong_table)
+    assert ph_add_count(p1) == 1u64
+    assert p1.problems.len() == 1u64
+    assert ph_no_destructive_step(p1)
+    let bad_from = [Rename { table: "t", from: "missing", to: "b" }]
+    let p2 = diff([], model, target, bad_from)
+    assert ph_add_count(p2) == 1u64
+    assert p2.problems.len() == 1u64
+    assert ph_no_destructive_step(p2)
+    let same = [Rename { table: "t", from: "a", to: "a" }]
+    let p3 = diff([], model, target, same)
+    assert ph_add_count(p3) == 1u64
+    assert ph_no_destructive_step(p3)
+    let empty_spec = [Rename { table: "t", from: "", to: "b" }]
+    let p4 = diff([], model, target, empty_spec)
+    assert ph_add_count(p4) == 1u64
+    assert ph_no_destructive_step(p4)
+    let from_still_in_model = ph_cat([ph_tab("t", [
+        id.clone(),
+        ph_col("a", "TEXT", false, Option<str>.None, false, false),
+        ph_col("b", "TEXT", false, Option<str>.None, false, false),
+    ], [], [])])
+    let p5 = diff([], from_still_in_model, target,
+        [Rename { table: "t", from: "a", to: "b" }])
+    assert ph_no_destructive_step(p5)
+    let valid = [Rename { table: "t", from: "a", to: "b" }]
+    let p6 = diff([], model, target, valid)
+    assert p6.problems.len() == 0u64
+    assert p6.steps.len() == 1u64
+    assert p6.steps[0u64].destructive
+    assert p6.steps[0u64].sql == "ALTER TABLE \"t\" RENAME COLUMN \"a\" TO \"b\""
+    assert ph_no_destructive_step(p6)
+}
+
+test "canonical/hash determinism with hostile strings and comma-ambiguous index columns" {
+    let hostile_name: str = "t\"|\\\nü' ; --"
+    let hostile_col: str = "c\"|\n\\é"
+    let t = ph_tab(hostile_name, [
+        ph_col("id", "INTEGER", false, Option<str>.None, true, false),
+        ph_col(hostile_col, "TEXT", false, Option.Some("'a,b|\\n'"), false, true),
+    ], [
+        FkCat { from: hostile_col.clone(), to_table: "p\"q", to_col: "id", on_delete: "CASCADE", on_update: "NO ACTION" },
+    ], [
+        IdxCat { name: "i", unique: false, columns: ["a,b"] },
+    ])
+    let other = ph_tab("other", [ph_col("id", "INTEGER", false, Option<str>.None, true, false)], [], [])
+    let c1 = ph_cat([t.clone(), other.clone()])
+    let c2 = ph_cat([other.clone(), t.clone()])
+    assert canonical(c1) == canonical(c2)
+    assert hash(c1) == hash(c2)
+    assert hash(c1).len() == 64u64
+
+    let split = ph_tab(hostile_name, [
+        ph_col("id", "INTEGER", false, Option<str>.None, true, false),
+        ph_col(hostile_col, "TEXT", false, Option.Some("'a,b|\\n'"), false, true),
+    ], [
+        FkCat { from: hostile_col.clone(), to_table: "p\"q", to_col: "id", on_delete: "CASCADE", on_update: "NO ACTION" },
+    ], [
+        IdxCat { name: "i", unique: false, columns: ["a", "b"] },
+    ])
+    let c3 = ph_cat([split.clone(), other.clone()])
+    assert canonical(c1) != canonical(c3)
+    assert hash(c1) != hash(c3)
+
+    let nl = ph_tab("a\nb", [ph_col("id", "INTEGER", false, Option<str>.None, true, false)], [], [])
+    let esc = ph_tab("a\\nb", [ph_col("id", "INTEGER", false, Option<str>.None, true, false)], [], [])
+    assert canonical(ph_cat([nl])) != canonical(ph_cat([esc]))
+}
+
+test "files/verify hardening: markers, BOM, comments and forged destructive flag" {
+    assert is_destructive("DELETE /* c */ FROM t;")
+    assert is_destructive("DELETE -- c\nFROM t;")
+    assert is_destructive("-- c\nDELETE   FROM t;")
+    assert is_destructive("DROP TABLE t /* unterminated")
+    assert is_destructive("RENAME TABLE a TO b")
+    assert !is_destructive("INSERT INTO t(m) VALUES ('DELETE FROM x; DROP TABLE y');")
+    assert !is_destructive("SELECT 'unterminated")
+    let bom: str = "﻿"
+    assert has_marker("${bom}-- clot: destructive (x)\nDROP TABLE t;")
+    assert !has_marker("-- c\n-- clot: destructive\nDROP TABLE t;")
+    assert has_marker("\r\n  -- clot: destructive\r\nDROP TABLE t;")
+
+    let forged = [
+        clot.MigrationFile { version: 1i64, name: "x", up: "DROP TABLE t;", destructive: true },
+    ]
+    let p1 = verify_files(forged)
+    assert p1.len() == 1u64
+    assert p1[0u64].message.contains("destructive")
+    let marked = [
+        clot.MigrationFile {
+            version: 1i64,
+            name: "cleanup",
+            up: "${bom}-- clot: destructive (purge)\nDROP TABLE t;",
+            destructive: false,
+        },
+    ]
+    assert verify_files(marked).is_empty()
+    let order = [
+        clot.MigrationFile { version: 3i64, name: "c", up: "SELECT 1;", destructive: false },
+        clot.MigrationFile { version: 3i64, name: "d", up: "SELECT 2;", destructive: false },
+        clot.MigrationFile { version: 2i64, name: "Bad-Name", up: "   ", destructive: false },
+    ]
+    let p2 = verify_files(order)
+    assert p2.len() == 4u64
+}

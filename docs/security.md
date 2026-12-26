@@ -242,3 +242,21 @@ Scope: `examples/bloodbank-shared/src/operations.blood` (server-side validation)
 - Non-ASCII identifiers or identifiers not matching `[A-Za-z_][A-Za-z0-9_]*` are not supported by
   PRAGMA introspection (clean refusal); the diff, however, quotes them correctly if they arrive via a
   `Catalog`.
+
+### Catalog and DDL parser hardening (WP-20.4)
+
+- `clot.migrate.diff` treats `Catalog` content as untrusted: an `ADD COLUMN` column whose type
+  contains quotes, semicolons, comments or destructive SQL, whose default expression contains a
+  statement separator or comment outside a quoted literal, an index with no columns, or a
+  `CREATE TABLE` DDL that is empty, not a `CREATE` statement or contains an unmarked destructive
+  keyword becomes a blocking `Problem` (no step emitted). Tests:
+  `pkg/clot/migrate/parser_hardening_tests.blood`.
+- `clot.migrate.catalog_from_ddl` skips a UTF-8 BOM, leading comments, empty statements and
+  trailing comments/CRLF; malformed, truncated or unbalanced DDL returns a partial or empty
+  catalog without trapping. Duplicate model tables/columns are reported or deduplicated so the
+  diff never emits duplicate `CREATE TABLE`/`ADD COLUMN` steps.
+- `canonical` escapes index-column commas and breaks duplicate table-name ties by table body, so
+  hostile identifiers cannot make the canonical hash depend on input order or collide between
+  `["a,b"]` and `["a", "b"]`.
+- Destructive markers tolerate a leading UTF-8 BOM; `verify_files` ignores a forged
+  `MigrationFile.destructive` flag and re-checks the file text.

@@ -40,11 +40,18 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
             Option.None => {
                 match ddl_for(tables, tname) {
                     Option.Some(ddl) => {
-                        create_steps.push(clot.Step {
-                            sql: std.text.trim(ddl),
-                            destructive: false,
-                            table: tname.clone(),
-                        })
+                        let sql: str = std.text.trim(ddl)
+                        let up: str = std.text.ascii_upper_str(sql)
+                        if sql.len() == 0u64 || !up.starts_with("CREATE") || is_destructive(sql) {
+                            problems.push(mk_problem(tname, "", clot.ProblemKind.NeedsRewrite,
+                                "CREATE TABLE DDL missing, invalid or destructive: rewrite required"))
+                        } else {
+                            create_steps.push(clot.Step {
+                                sql: sql,
+                                destructive: false,
+                                table: tname.clone(),
+                            })
+                        }
                     },
                     Option.None => {
                         problems.push(mk_problem(tname, "", clot.ProblemKind.NeedsRewrite,
@@ -60,7 +67,9 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     let has_to_model: bool = col_named(mt.columns, r.to)
                     let has_from_target: bool = col_named(tcols, r.from)
                     let has_to_target: bool = col_named(tcols, r.to)
-                    if has_to_model && has_from_target && !has_to_target && r.from != r.to {
+                    if has_to_model && has_from_target && !has_to_target
+                        && r.from != r.to && !col_named(mt.columns, r.from)
+                        && r.from.len() > 0u64 && r.to.len() > 0u64 {
                         col_steps.push(clot.Step {
                             sql: rename_sql(tname, r.from, r.to),
                             destructive: true,
@@ -90,8 +99,16 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     }
                 }
 
+                let seen_model_cols: Vec<str> = []
                 for ci in 0u64..mt.columns.len() {
                     let mc: ColCat = mt.columns[ci].clone()
+                    if seen_model_cols.contains(mc.name.clone()) {
+                        problems.push(mk_problem(tname, mc.name,
+                            clot.ProblemKind.NeedsRewrite,
+                            "duplicate column in the model: manual rewrite required"))
+                        continue
+                    }
+                    seen_model_cols.push(mc.name.clone())
                     match find_col(tcols, mc.name) {
                         Option.None => {
                             if mc.not_null && mc.default_expr is Option.None {
@@ -103,11 +120,19 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                                     clot.ProblemKind.NeedsRewrite,
                                     "PK/UNIQUE column added: manual rewrite required"))
                             } else {
-                                col_steps.push(clot.Step {
-                                    sql: add_column_sql(tname, mc),
-                                    destructive: false,
-                                    table: tname.clone(),
-                                })
+                                let sql: str = add_column_sql(tname, mc)
+                                if !safe_type(mc.sql_type) || !safe_default(mc.default_expr)
+                                    || is_destructive(sql) {
+                                    problems.push(mk_problem(tname, mc.name,
+                                        clot.ProblemKind.NeedsRewrite,
+                                        "unsafe column type or default: manual rewrite required"))
+                                } else {
+                                    col_steps.push(clot.Step {
+                                        sql: sql,
+                                        destructive: false,
+                                        table: tname.clone(),
+                                    })
+                                }
                             }
                         },
                         Option.Some(tc) => {
@@ -153,8 +178,19 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     let sig: str = idx_signature(mi)
                     if seen_idx.contains(sig.clone()) { continue }
                     seen_idx.push(sig)
+                    if mi.columns.len() == 0u64 {
+                        problems.push(mk_problem(tname, "", clot.ProblemKind.NeedsRewrite,
+                            "index without columns: manual rewrite required"))
+                        continue
+                    }
+                    let sql: str = create_index_sql(tname, mi)
+                    if is_destructive(sql) {
+                        problems.push(mk_problem(tname, "", clot.ProblemKind.NeedsRewrite,
+                            "index SQL is not safe: manual rewrite required"))
+                        continue
+                    }
                     idx_steps.push(clot.Step {
-                        sql: create_index_sql(tname, mi),
+                        sql: sql,
                         destructive: false,
                         table: tname.clone(),
                     })
@@ -242,10 +278,72 @@ priv fn idx_signature(idx: IdxCat) -> str {
     let out: str = std.text.with_capacity(32u64)
     if idx.unique { std.text.push(mut out, "u:") } else { std.text.push(mut out, "i:") }
     for i in 0u64..idx.columns.len() {
-        if i > 0u64 { std.text.push(mut out, ",") }
-        std.text.push(mut out, idx.columns[i].clone())
+        let c: str = idx.columns[i].clone()
+        let len_s: str = ""
+        len_s.push_u64(c.len())
+        std.text.push(mut out, len_s)
+        std.text.push(mut out, ":")
+        std.text.push(mut out, c)
     }
     out
+}
+
+priv fn safe_type(t: str) -> bool {
+    let n: u64 = t.len()
+    for i in 0u64..n {
+        let b: u8 = std.text.byte(t, i)
+        let ok: bool = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8) || b == 95u8 || b == 32u8 || b == 40u8
+            || b == 41u8 || b == 44u8 || b == 46u8 || b >= 128u8
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn safe_default(def: Option<str>) -> bool {
+    match def {
+        Option.None => true,
+        Option.Some(raw) => {
+            let s: str = std.text.trim(raw)
+            let n: u64 = s.len()
+            if n == 0u64 { return false }
+            let i: u64 = 0u64
+            let depth: u64 = 0u64
+            while i < n {
+                let b: u8 = std.text.byte(s, i)
+                if b == 39u8 || b == 34u8 || b == 96u8 || b == 91u8 {
+                    let close: u8 = if b == 91u8 { 93u8 } else { b }
+                    i += 1u64
+                    let closed: bool = false
+                    while i < n {
+                        if std.text.byte(s, i) == close {
+                            if close != 93u8 && i + 1u64 < n && std.text.byte(s, i + 1u64) == close {
+                                i += 2u64
+                            } else {
+                                i += 1u64
+                                closed = true
+                                break
+                            }
+                        } else {
+                            i += 1u64
+                        }
+                    }
+                    if !closed { return false }
+                    continue
+                }
+                if b == 59u8 { return false }
+                if b == 45u8 && i + 1u64 < n && std.text.byte(s, i + 1u64) == 45u8 { return false }
+                if b == 47u8 && i + 1u64 < n && std.text.byte(s, i + 1u64) == 42u8 { return false }
+                if b == 40u8 { depth += 1u64 }
+                if b == 41u8 {
+                    if depth == 0u64 { return false }
+                    depth -= 1u64
+                }
+                i += 1u64
+            }
+            depth == 0u64
+        },
+    }
 }
 
 priv fn ddl_for(tables: [clot.Table], name: str) -> Option<str> {
@@ -360,6 +458,14 @@ priv fn topo_order(cats: [TableCat]) -> Vec<str> {
     let names: Vec<str> = Vec.with_capacity<str>(cats.len())
     for i in 0u64..cats.len() { names.push(cats[i].name.clone()) }
     names.sort_by(|a: str, b: str| -> std.Ordering { std.text.cmp(a, b) })
+    let unique_names: Vec<str> = Vec.with_capacity<str>(names.len())
+    for i in 0u64..names.len() {
+        if i == 0u64 || names[i] != names[i - 1u64] {
+            unique_names.push(names[i].clone())
+        }
+    }
+    names.clear()
+    for i in 0u64..unique_names.len() { names.push(unique_names[i].clone()) }
 
     let cat_of: Vec<u64> = Vec.with_capacity<u64>(names.len())
     for i in 0u64..names.len() {
