@@ -24,12 +24,12 @@ priv fn ph_cat(tables: Vec<TableCat>) -> Catalog {
     Catalog { tables: tables.clone() }
 }
 
-priv fn ph_direct_one(ddl: str) -> Catalog {
-    model_catalog_direct([ph_table("t", ddl)])
+priv fn ph_direct_one(ddl: str) -> Catalog fails { sql.Error } {
+    model_catalog_direct([ph_table("t", ddl)])?
 }
 
 priv fn ph_equiv(tables: [clot.Table]) -> bool needs { sql.Db } fails { sql.Error } {
-    let direct: Catalog = model_catalog_direct(tables.clone())
+    let direct: Catalog = model_catalog_direct(tables.clone())?
     let replay: Catalog = model_catalog(tables.clone())?
     canonical(direct) == canonical(replay)
 }
@@ -83,15 +83,22 @@ test "parser hardening: malformed and truncated DDL never traps" {
         "CREATE TABLE t (a TEXT DEFAULT 'a''b', b INTEGER DEFAULT -1e-3",
     ]
     for i in 0u64..inputs.len() {
-        let cat: Catalog = ph_direct_one(inputs[i].clone())
-        assert cat.tables.len() <= 1u64
-        if cat.tables.len() == 1u64 {
-            for ci in 0u64..cat.tables[0u64].columns.len() {
-                assert cat.tables[0u64].columns[ci].name.len() > 0u64
+        let ok: bool = try {
+            let cat: Catalog = ph_direct_one(inputs[i].clone())?
+            assert cat.tables.len() <= 1u64
+            if cat.tables.len() == 1u64 {
+                for ci in 0u64..cat.tables[0u64].columns.len() {
+                    assert cat.tables[0u64].columns[ci].name.len() > 0u64
+                }
             }
+            true
+        } catch {
+            sql.Error.Usage => true,
+            e => fail e,
         }
+        assert ok
     }
-    let none: Catalog = ph_direct_one("; ;   ")
+    let none: Catalog = ph_direct_one("; ;   ")?
     assert none.tables.len() == 0u64
 }
 
@@ -107,7 +114,7 @@ test "parser hardening: BOM, leading/trailing comments, CRLF and empty statement
         "${bom}\n-- header\nCREATE TABLE \"both_t\" (\"id\" INTEGER)",
     ]
     for i in 0u64..ddls.len() {
-        let cat: Catalog = ph_direct_one(ddls[i].clone())
+        let cat: Catalog = ph_direct_one(ddls[i].clone())?
         assert cat.tables.len() == 1u64
         assert cat.tables[0u64].columns.len() >= 1u64
     }
@@ -135,18 +142,18 @@ test "parser hardening: unusual identifiers and nested quotes/escapes match SQLi
         "CREATE TABLE \"üñï\" (\"é\" INTEGER)",
     ]
     for i in 0u64..weird_names.len() {
-        let cat: Catalog = ph_direct_one(weird_names[i].clone())
+        let cat: Catalog = ph_direct_one(weird_names[i].clone())?
         assert cat.tables.len() == 1u64
         assert cat.tables[0u64].name.len() > 0u64
         assert cat.tables[0u64].columns.len() == 1u64
     }
-    let qcat: Catalog = ph_direct_one("CREATE TABLE \"q\"\"t\" (\"x y\" INTEGER)")
+    let qcat: Catalog = ph_direct_one("CREATE TABLE \"q\"\"t\" (\"x y\" INTEGER)")?
     assert qcat.tables[0u64].name == "q\"t"
     assert qcat.tables[0u64].columns[0u64].name == "x y"
     let long_id: str = ""
     for _ in 0u64..160u64 { long_id.push("x") }
     let ddl: str = "CREATE TABLE \"${long_id}\" (\"${long_id}\" TEXT NOT NULL)"
-    let cat: Catalog = model_catalog_direct([ph_table(long_id, ddl)])
+    let cat: Catalog = model_catalog_direct([ph_table(long_id, ddl)])?
     assert cat.tables.len() == 1u64
     assert cat.tables[0u64].name == long_id
     assert cat.tables[0u64].columns[0u64].name == long_id
@@ -160,7 +167,7 @@ test "parser hardening: weird defaults and composite constraints match SQLite" {
     ]
     let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
     assert ok
-    let cat: Catalog = ph_direct_one("CREATE TABLE d(\"a\" INTEGER DEFAULT -1e-3, \"b\" TEXT DEFAULT 'it''s', \"c\" BLOB DEFAULT x'00ff', \"d\" INTEGER DEFAULT (1+2), \"e\" TEXT DEFAULT ('a)'))")
+    let cat: Catalog = ph_direct_one("CREATE TABLE d(\"a\" INTEGER DEFAULT -1e-3, \"b\" TEXT DEFAULT 'it''s', \"c\" BLOB DEFAULT x'00ff', \"d\" INTEGER DEFAULT (1+2), \"e\" TEXT DEFAULT ('a)'))")?
     let cols = cat.tables[0u64].columns
     assert cols[0u64].default_expr == Option.Some("-1e-3")
     assert cols[1u64].default_expr == Option.Some("'it''s'")
@@ -179,7 +186,7 @@ test "parser hardening: huge DDL and deeply nested CHECK expressions" {
         std.text.push(mut big, "\" INTEGER")
     }
     std.text.push(mut big, ")")
-    let cat: Catalog = model_catalog_direct([ph_table("big", big)])
+    let cat: Catalog = model_catalog_direct([ph_table("big", big)])?
     assert cat.tables.len() == 1u64
     assert cat.tables[0u64].columns.len() == 300u64
     assert cat.tables[0u64].columns[299u64].name == "c299"
@@ -190,7 +197,7 @@ test "parser hardening: huge DDL and deeply nested CHECK expressions" {
     std.text.push(mut deep, "\"a\" > 0")
     for _ in 0u64..2000u64 { std.text.push(mut deep, ")") }
     std.text.push(mut deep, "))")
-    let cat2: Catalog = model_catalog_direct([ph_table("deep", deep)])
+    let cat2: Catalog = model_catalog_direct([ph_table("deep", deep)])?
     assert cat2.tables.len() == 1u64
     assert cat2.tables[0u64].columns.len() == 1u64
     assert cat2.tables[0u64].columns[0u64].name == "a"
@@ -205,7 +212,7 @@ test "parser hardening: duplicate table names keep canonical/hash deterministic"
     assert hash(c1) == hash(c2)
     let ddl_cat: Catalog = model_catalog_direct([
         ph_table("t", "CREATE TABLE t(a INTEGER, a TEXT)"),
-    ])
+    ])?
     assert ddl_cat.tables.len() == 1u64
     assert ddl_cat.tables[0u64].columns.len() == 2u64
 }
@@ -404,4 +411,30 @@ test "files/verify hardening: markers, BOM, comments and forged destructive flag
     ]
     let p2 = verify_files(order)
     assert p2.len() == 4u64
+}
+
+test "parser hardening: unparseable DDL fails instead of silently dropping the table" {
+    let inputs: Vec<str> = [
+        "CREATE TABLE",
+        "CREATE TABLE t(",
+        "CREATE TABLE t (a INTEGER",
+        "CREATE TABLE t (a TEXT DEFAULT 'unterminated",
+        "CREATE TABLE t (CONSTRAINT)",
+        "CREATE TABLE t (a INTEGER REFERENCES)",
+    ]
+    let failures: u64 = 0u64
+    for i in 0u64..inputs.len() {
+        let ok: bool = try {
+            let _cat: Catalog = model_catalog_direct([ph_table("bad", inputs[i].clone())])?
+            true
+        } catch {
+            sql.Error.Usage => false,
+            e => fail e,
+        }
+        if !ok { failures += 1u64 }
+    }
+    assert failures >= 1u64
+    // blank DDL declares nothing: empty catalog, not a failure
+    let empty: Catalog = model_catalog_direct([ph_table("e", "   ;  ")])?
+    assert empty.tables.len() == 0u64
 }

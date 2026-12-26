@@ -3,7 +3,7 @@
 /// The CLI is a library (`clot.cli.run(tables, argv)`), not a standalone binary: the app provides its tables.
 Package {
     name: "clot.cli"
-    version: "0.11.0"
+    version: "0.12.0"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [

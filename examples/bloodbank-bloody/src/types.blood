@@ -28,7 +28,7 @@ pub enum ApiError {
     /// The patient is soft-deleted and cannot receive blood.
     @bloody.Error(status: 422)
     PatientDeleted,
-    /// No alive donor has this id.
+    /// No donor (alive or soft-deleted) has this id.
     @bloody.Error(status: 422)
     NoSuchDonor,
     /// The unit's group cannot be given to the patient's group.

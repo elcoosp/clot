@@ -225,7 +225,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
 pub fn plan(tables: [clot.Table], dialect: sql.Dialect) -> clot.Plan needs { sql.Db } fails { sql.Error } {
     if sql.Db.dialect() != dialect { fail sql.Error.Usage }
     let target = live_catalog()?
-    let model = model_catalog_direct(tables)
+    let model = model_catalog_direct(tables)?
     diff(tables, model, target, [])
 }
 

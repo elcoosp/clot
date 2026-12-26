@@ -91,6 +91,36 @@ priv fn all_transfusions() -> Vec<bloodbank.Transfusion> needs { sql.Db } fails 
         .all()?
 }
 
+/// Transfusions filtered in SQL by patient and/or unit, newest first.
+priv fn filtered_transfusions(patient_id: Option<i64>, unit_id: Option<i64>)
+    -> Vec<bloodbank.Transfusion> needs { sql.Db } fails { sql.Error } {
+    let newest = [
+        bloodbank.Transfusion.cols().transfused_at.desc(),
+        bloodbank.Transfusion.cols().id.desc(),
+    ]
+    match patient_id {
+        .Some(pid) => match unit_id {
+            .Some(uid) => return bloodbank.Transfusion.query()
+                .filter(bloodbank.Transfusion.cols().patient_id.eq(pid)
+                    .and(bloodbank.Transfusion.cols().unit_id.eq(uid)))
+                .order_by(newest)
+                .all()?,
+            .None => return bloodbank.Transfusion.query()
+                .filter(bloodbank.Transfusion.cols().patient_id.eq(pid))
+                .order_by(newest)
+                .all()?,
+        },
+        .None => match unit_id {
+            .Some(uid) => return bloodbank.Transfusion.query()
+                .filter(bloodbank.Transfusion.cols().unit_id.eq(uid))
+                .order_by(newest)
+                .all()?,
+            .None => {},
+        },
+    }
+    all_transfusions()?
+}
+
 /// Parses the `days` query value: default 7, accepted range 1..365.
 priv fn parse_days(value: Option<str>) -> u64 fails { ApiError } {
     let .Some(raw) = value else { return 7u64 }
@@ -178,6 +208,14 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
     }
 
     fn units(status: Option<str>, blood_group: Option<str>) -> Vec<UnitDto> fails { ApiError } {
+        match status {
+            .Some(s) => if !bloodbank.is_valid_status(s.clone()) { fail ApiError.Validation },
+            .None => {},
+        }
+        match blood_group {
+            .Some(g) => if !bloodbank.is_valid_blood_group(g.clone()) { fail ApiError.Validation },
+            .None => {},
+        }
         try {
             provide { sql.sqlite.Open(db_path.clone(), .{}) } {
                 let rows = bloodbank.list_units(status, blood_group)?
@@ -249,15 +287,10 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
     fn transfusions(patient_id: Option<i64>, unit_id: Option<i64>) -> Vec<TransfusionDto> fails { ApiError } {
         try {
             provide { sql.sqlite.Open(db_path.clone(), .{}) } {
-                let rows = all_transfusions()?
+                let rows = filtered_transfusions(patient_id, unit_id)?
                 let out: Vec<TransfusionDto> = []
                 for i in 0u64..rows.len() {
-                    let t = rows[i].clone()
-                    let keep_patient = match patient_id { .Some(id) => t.patient_id == id, .None => true }
-                    let keep_unit = match unit_id { .Some(id) => t.unit_id == id, .None => true }
-                    if keep_patient && keep_unit {
-                        out.push(transfusion_view(t))
-                    }
+                    out.push(transfusion_view(rows[i].clone()))
                 }
                 out
             }

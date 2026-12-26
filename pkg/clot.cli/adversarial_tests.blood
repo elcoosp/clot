@@ -392,12 +392,15 @@ test "adv: migration files with BOM, CRLF, mid-file marker, empty or binary cont
         assert adv_run([adv_users()], m3b) == 1u8
         assert !std.sys.Fs.exists("/m3.db")?
 
-        // BOM before the destructive marker: marker is not on the first line -> rejected
+        // BOM before the destructive marker: the BOM is stripped, the marker is still recognized
         std.sys.Fs.make_dir_all("/m4")?
         let bom_marker: str = adv_with_scalar("", 0xFEFFu32, "-- clot: destructive (bom)\nDROP TABLE users;\n")
         std.sys.Fs.write("/m4/0001_drop.sql", std.bytes.of_str(bom_marker))?
         let v4: Vec<str> = ["verify", "--dir", "/m4"]
-        assert adv_run([adv_users()], v4) == 1u8
+        assert adv_run([adv_users()], v4) == 0u8
+        let m4: Vec<str> = ["migrate", "--db", "/m4.db", "--dir", "/m4"]
+        assert adv_run([adv_users()], m4) == 1u8
+        assert !std.sys.Fs.exists("/m4.db")?
 
         // BOM before a harmless migration: verify passes; replay refuses or ignores cleanly, no panic
         std.sys.Fs.make_dir_all("/m5")?

@@ -6,7 +6,7 @@ priv fn pt_table(name: str, ddl: str) -> clot.Table {
 }
 
 priv fn pt_equiv(tables: [clot.Table]) -> bool needs { sql.Db } fails { sql.Error } {
-    let direct: Catalog = model_catalog_direct(tables.clone())
+    let direct: Catalog = model_catalog_direct(tables.clone())?
     let replay: Catalog = model_catalog(tables.clone())?
     canonical(direct) == canonical(replay)
 }
@@ -247,7 +247,7 @@ test "parse_ddl: equivalence on spatter DDL and edge cases" {
     }
     assert ok
     // same result as the expected order, tables sorted, without a database
-    let cat: Catalog = model_catalog_direct(tables.clone())
+    let cat: Catalog = model_catalog_direct(tables.clone())?
     assert cat.tables.len() == 15u64
     for i in 0u64..cat.tables.len() {
         if i > 0u64 {
@@ -300,7 +300,7 @@ test "parse_ddl: WITHOUT ROWID INTEGER key PK numbers its index after the UNIQUE
         pt_equiv(tables.clone())?
     }
     assert ok
-    let cat: Catalog = model_catalog_direct(tables)
+    let cat: Catalog = model_catalog_direct(tables)?
     let text: str = canonical(cat)
     // SQLite names the PK index of a table WITHOUT ROWID with a single INTEGER key last.
     assert text.contains("idx sqlite_autoindex_wr_1|uq=1|cols=c0")
@@ -318,10 +318,10 @@ test "parse_ddl: direct is pure and does not require a database" {
     let tables: Vec<clot.Table> = [
         pt_table("t", "CREATE TABLE \"t\" (\"id\" INTEGER PRIMARY KEY, \"s\" TEXT) STRICT"),
     ]
-    let cat = model_catalog_direct(tables.clone())
+    let cat = model_catalog_direct(tables.clone())?
     assert cat.tables.len() == 1u64
     assert cat.tables[0u64].name == "t"
     assert cat.tables[0u64].columns.len() == 2u64
-    assert canonical(cat) == canonical(model_catalog_direct(tables.clone()))
-    assert hash(model_catalog_direct(tables.clone())) == hash(model_catalog_direct(tables.clone()))
+    assert canonical(cat) == canonical(model_catalog_direct(tables.clone())?)
+    assert hash(model_catalog_direct(tables.clone())?) == hash(model_catalog_direct(tables.clone())?)
 }

@@ -49,7 +49,7 @@ priv fn pdp_kind(k: clot.ProblemKind) -> str {
 }
 
 priv fn pdp_emit(mut out: str, id: str, tables: [clot.Table], live_sqls: [str]) -> bool needs { sql.Db } fails { sql.Error } {
-    let model: Catalog = model_catalog_direct(tables.clone())
+    let model: Catalog = model_catalog_direct(tables.clone())?
     for i in 0u64..live_sqls.len() {
         let _ = sql.exec(live_sqls[i].clone(), [])?
     }

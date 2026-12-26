@@ -1,17 +1,13 @@
 /// `@derive(clot.Entity)` — deriver compile-time.
 ///
 /// Emits, on struct `T` (which already derives a `spatter.<dialect>.Table`):
-/// `query`, `find`, `find_or_fail`, `exists`, `delete`, `page`, `update`,
+/// `query`, `find`, `find_or_fail`, `exists`, `destroy`, `page`, `save`, `patch_at`,
 /// `impl clot.TableDef for T`, `impl clot.InternalPk for T`.
 /// `alive`, `soft_delete`, `restore` (and their `_in` variants) live in
 /// `@derive(clot.SoftDelete)`.
 ///
-/// Known limitations of toolchain 0.0.21 (see WP-1.1 report):
-/// - `std.meta` does not expose companion types of another derive (`T.New`, `T.Patch`):
-///   `create`/`create_many`/`patch`/`patch_at`/`upsert` cannot name these types.
-/// - `outputs` only accepts `{T}`: impossible to declare dynamic names `find_by_<field>`.
-/// - the dialect of `T.table()` is not readable by the deriver: the runtime helpers
-///   target SQLite (`spatter.sqlite.Sqlite`), v1 production target.
+/// The emitted helpers are parameterized by the `dialect` attribute (`sqlite` by default,
+/// or `pg`); the runtime holds no SQLite-only assumption.
 namespace clot
 
 priv fn refuse(field: str, reason: str) -> std.meta.Refused {

@@ -866,14 +866,26 @@ priv fn ddl_fk_cmp(a: FkCat, b: FkCat) -> std.Ordering {
         .then(std.text.cmp(a.on_update, b.on_update))
 }
 
+/// A DDL holding only whitespace and semicolons declares no table (empty catalog, not a failure).
+priv fn ddl_is_blank(s: str) -> bool {
+    for i in 0u64..s.len() {
+        let b: u8 = std.text.byte(s, i)
+        if b != 32u8 && b != 9u8 && b != 10u8 && b != 13u8 && b != 59u8 { return false }
+    }
+    true
+}
+
 /// Builds the in-memory catalog by parsing the DDL (without a database), same conventions
 /// as `live_catalog`: tables sorted by name, ordinal columns, sorted fks, auto-generated indexes.
-pub fn catalog_from_ddl(tables: [clot.Table]) -> Catalog from {} {
+pub fn catalog_from_ddl(tables: [clot.Table]) -> Catalog from {} fails { sql.Error } {
     let cats: Vec<TableCat> = Vec.with_capacity<TableCat>(tables.len())
     for i in 0u64..tables.len() {
-        match ddl_parse_one(tables[i].create_sql.clone()) {
+        let ddl: str = tables[i].create_sql.clone()
+        match ddl_parse_one(ddl) {
             Option.Some(t) => cats.push(ddl_finish_table(t)),
-            Option.None => {},
+            Option.None => {
+                if !ddl_is_blank(ddl) { fail sql.Error.Usage }
+            },
         }
     }
     for i in 0u64..cats.len() {

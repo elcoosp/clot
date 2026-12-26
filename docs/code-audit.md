@@ -9,6 +9,17 @@ context. Line numbers refer to commit `1c6513f`.
 Severity: **High** = security / codegen injection or wrong data; **Medium** = correctness defect;
 **Low** = robustness, consistency, stale comment/dead code; **Info** = acceptable, documented.
 
+## Resolution (v0.12.0)
+
+Fixed in the 0.12.0 hardening release: scaffold `$` escaping (High, +test), strict `catalog_from_ddl`
+(Medium, +test), `clot generate` version-limit guard, `clot doctor` version, `sqlite_%` LIKE escape,
+`bloodbank.expiring_within` day clamp, hyper API filter validation + SQL-side transfusion filters, and
+mock API parity (expired/group checks; already fixed in wave 20).
+Still open and documented as known limits: `diff` rename does not rewrite FK/index column references,
+CLI stdout-failure exit code and duplicated error lines, `verify` file problems mapped to `NeedsRewrite`,
+`introspect_pg` env access, `ddl_take_kw` lookahead state, output `Content-Type` stripping in
+`ContractErrors`, and the transfusion timestamp second `patch` in the hyper demo.
+
 ## Findings
 
 - `pkg/clot/relations.blood:189-216` — **Medium** — `rel_group` (has_many/has_one) indexes parents by id in `pos` keeping only the first index, so a duplicated parent in `parents` (`R.load([p, p])`) gets an empty relation list for every duplicate (reproduced: `RelUserRels.load([u, u])` → `loaded[1].rels.posts.len() == 0`); fix: after grouping/truncation, copy `out[first]` to each `out[i]` whose parent id maps to an earlier index (`first != i`).

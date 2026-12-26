@@ -18,8 +18,16 @@ priv fn load_files(dir: str) -> Option<Vec<clot.MigrationFile>> needs { std.sys.
 }
 
 /// Model catalog: parses `create_sql` in memory (no database required).
-priv fn model_catalog_of(tables: [clot.Table]) -> Option<clot.migrate.Catalog> from {} {
-    Option.Some(clot.migrate.model_catalog_direct(tables))
+priv fn model_catalog_of(tables: [clot.Table]) -> Option<clot.migrate.Catalog> needs { std.sys.Stdio } {
+    try {
+        let cat: clot.migrate.Catalog = clot.migrate.model_catalog_direct(tables)?
+        Option.Some(cat)
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("clot: model catalog build failed: ${e}")
+            Option.None
+        }
+    }
 }
 
 /// Target catalog: replays each `up` in an in-memory SQLite database then introspects.

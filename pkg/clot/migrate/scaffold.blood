@@ -223,6 +223,8 @@ priv fn attr_escape(s: str) -> str from {} {
             std.text.push(mut out, "\\\\")
         } else if b == 34u8 {
             std.text.push(mut out, "\\\"")
+        } else if b == 36u8 {
+            std.text.push(mut out, "$$$$")
         } else if b == 10u8 || b == 13u8 {
             std.text.push(mut out, " ")
         } else {

@@ -72,8 +72,8 @@ pub fn model_catalog(tables: [clot.Table]) -> Catalog needs { sql.Db } fails { s
 /// Builds the model catalog without a database: parses the DDL emitted by spatter (see
 /// `parse_sqlite_ddl.blood`) instead of replaying them in SQLite then introspecting.
 /// Default path of `plan` and the CLI.
-pub fn model_catalog_direct(tables: [clot.Table]) -> Catalog from {} {
-    catalog_from_ddl(tables)
+pub fn model_catalog_direct(tables: [clot.Table]) -> Catalog from {} fails { sql.Error } {
+    catalog_from_ddl(tables)?
 }
 
 /// Introspects the current database (SQLite) into a canonical catalog.

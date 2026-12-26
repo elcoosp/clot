@@ -17,13 +17,13 @@ priv fn fx_lines(text: str) -> Vec<str> {
     out
 }
 
-priv fn fx_tables(text: str) -> Vec<clot.Table> {
+priv fn fx_tables(text: str) -> Vec<clot.Table> fails { sql.Error } {
     let stmts: Vec<str> = fx_lines(text)
     let tables: Vec<clot.Table> = Vec.with_capacity<clot.Table>(stmts.len())
     for i in 0u64..stmts.len() {
         let one: clot.migrate.Catalog = clot.migrate.catalog_from_ddl([
             clot.Table { name: "", create_sql: stmts[i].clone() },
-        ])
+        ])?
         assert one.tables.len() == 1u64
         tables.push(clot.Table { name: one.tables[0u64].name.clone(), create_sql: stmts[i].clone() })
     }
@@ -132,12 +132,12 @@ test "fixtures: migration goldens byte-for-byte (>= 40 scenarios)" {
                 ""
             }
 
-            let model_tables: Vec<clot.Table> = fx_tables(model_text)
-            let target_tables: Vec<clot.Table> = fx_tables(target_text)
+            let model_tables: Vec<clot.Table> = fx_tables(model_text)?
+            let target_tables: Vec<clot.Table> = fx_tables(target_text)?
             let model_cat: clot.migrate.Catalog = fx_attach_indexes(
-                clot.migrate.catalog_from_ddl(model_tables), model_idx_text)
+                clot.migrate.catalog_from_ddl(model_tables)?, model_idx_text)
             let target_cat: clot.migrate.Catalog = fx_attach_indexes(
-                clot.migrate.catalog_from_ddl(target_tables), target_idx_text)
+                clot.migrate.catalog_from_ddl(target_tables)?, target_idx_text)
             let plan: clot.Plan = clot.migrate.diff(
                 model_tables, model_cat, target_cat, fx_renames(renames_text))
 

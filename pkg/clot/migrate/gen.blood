@@ -3,7 +3,7 @@ namespace clot.migrate
 
 /// Renders the Blood source `namespace <module>` with `pub fn list() -> Vec<sql.Migration>`.
 /// Strings are escaped for an exact round-trip of `up` and `name` (backslash, quotes,
-/// dollars `$` -> `$$`, line/tab returns).
+/// dollars `$` -> `$$$$` in the emitted source, line/tab returns).
 pub fn render_gen(module: str, files: [clot.MigrationFile]) -> str from {} {
     let out: str = ""
     out.push("namespace ")

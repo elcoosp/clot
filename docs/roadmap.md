@@ -90,6 +90,13 @@
 - **Wave 19** (25/12): WP-19.1 full Blood Bank API on bloodyapi (11 routes, shared layer, static
   frontend, 7 tests, live curl checked); WP-19.2 full Blood Bank API on hyper-blood in a 0.0.22
   mini-workspace (11 operations, 5 tests, vendored `clot`/`bloodbank`). Release **v0.11.0**.
+- **Wave 20** (26/12, hardening swarm): WP-20.1 core adversarial tests + `page` overflow and duplicate
+  relation parents fixes; WP-20.2 CLI adversarial tests + error paths; WP-20.3 Blood Bank security hardening
+  (field validation caps, API/mock alignment, `security_tests`); WP-20.4 migration parser hardening (hostile
+  `sql_type`/`default_expr` refused as blocking); WP-20.5 zero-allocation observer scanner + backoff
+  arithmetic + `docs/performance-audit.md`; WP-20.6 static audit `docs/code-audit.md` (33 findings);
+  WP-20.7 CI actions pinned to SHAs + dependabot + `SECURITY.md`. Release **v0.12.0** (fixes applied for the
+  scaffold `$` escape, strict `catalog_from_ddl`, doctor version, version-limit guard).
 - Next: upstream fix for hyper-blood on 0.0.23 (#139) so the demo uses one toolchain; real Vercel
   deployment of the Container build; prepared-statement reuse for repeated queries; coverage evaluation.
 

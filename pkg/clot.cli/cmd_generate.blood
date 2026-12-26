@@ -30,6 +30,10 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         return 1u8
     }
     let version: i64 = clot.migrate.next_version(files.view_of())
+    if version > 9999i64 {
+        errln("clot generate: migration version limit reached (max 9999)")
+        return 1u8
+    }
     let file_name: str = clot.migrate.file_name(version, name)
     let path: str = std.path.join(dir, file_name)
     let exists: bool = try {

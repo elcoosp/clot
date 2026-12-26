@@ -1,9 +1,12 @@
 /// `clot doctor`: toolchain, paths and dialect.
 namespace clot.cli
 
+/// Version reported by `clot doctor`; keep in sync with `pkg/clot.cli/package.blood`.
+pub fn version() -> str { "0.12.0" }
+
 pub fn cmd_doctor(tables: [clot.Table], db_path: str, dir: str)
     -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    write_out("clot 0.1.0\n")
+    write_out("clot ${version()}\n")
     write_out("toolchain: 0.0.23\n")
     write_out("dialect: sqlite\n")
     write_out("dir: ${dir} (")

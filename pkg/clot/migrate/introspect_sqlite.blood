@@ -152,7 +152,7 @@ priv fn build_table(name: str) -> TableCat needs { sql.Db } fails { sql.Error } 
 
 /// Introspects all user tables in the current SQLite database.
 pub fn introspect_sqlite() -> Catalog needs { sql.Db } fails { sql.Error } {
-    let masters: Vec<MasterRow> = sql"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name".query_as<MasterRow>()?
+    let masters: Vec<MasterRow> = sql"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name".query_as<MasterRow>()?
     let tables: Vec<TableCat> = Vec.with_capacity<TableCat>(masters.len())
     for i in 0u64..masters.len() {
         tables.push(build_table(masters[i].name.clone())?)

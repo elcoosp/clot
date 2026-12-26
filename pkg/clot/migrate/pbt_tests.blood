@@ -333,7 +333,7 @@ priv fn pbt_conv_run(c: PbtConvCase) -> bool needs { sql.Db } fails { sql.Error 
     for ti in 0u64..3u64 {
         let _ = sql.exec("DROP TABLE IF EXISTS \"t${ti}\"", [])?
     }
-    let model_cat: Catalog = model_catalog_direct(c.tables.clone())
+    let model_cat: Catalog = model_catalog_direct(c.tables.clone())?
     for i in 0..c.target_sqls.len() {
         let _ = sql.exec(c.target_sqls[i], [])?
     }

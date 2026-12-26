@@ -230,7 +230,8 @@ pub fn stock_by_group() -> Vec<GroupStock> needs { sql.Db, std.sys.Clock } fails
 /// Available, non-expired units expiring within the next `days` days, soonest first.
 pub fn expiring_within(days: u64) -> Vec<BloodUnit> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let now = clot.now_ms()
-    let cutoff = now + days.to_i64() * 86_400_000i64
+    let capped: u64 = if days > 36500u64 { 36500u64 } else { days }
+    let cutoff = now + capped.to_i64() * 86_400_000i64
     BloodUnit.query()
         .filter(BloodUnit.cols().status.eq("available")
             .and(BloodUnit.cols().expires_at.gt(now))

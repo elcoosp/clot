@@ -4,6 +4,40 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.12.0] — 2026-12-26
+
+Hardening swarm (wave 20): adversarial testing, code audit, performance audit, CI/security.
+
+### Fixed
+
+- `page` with `limit == u64::MAX` no longer overflows `limit + 1` (returned an empty page instead of all rows).
+- `@derive(clot.Relations)`: duplicate parents in a load (`R.load([p, p])`) now receive the same relation
+  lists for `has_many`, `has_one` and `many_to_many` (the grouping map kept only the first parent index).
+- `clot migrate scaffold`: `$` is escaped (`$$`) in every generated string literal, so a hostile
+  table/column/default/FK name containing `${...}` can no longer break out of the scaffolded Blood source.
+- `clot.migrate.catalog_from_ddl` / `model_catalog_direct` now fail with `sql.Error.Usage` on a table whose
+  `create_sql` cannot be parsed instead of silently dropping it (blank/semicolon-only DDL still yields an
+  empty catalog); `plan`/`generate` no longer report "no changes" for a table that is never created.
+- `clot generate` refuses to produce a version above 9999 (the four-digit file name would wrap around).
+- `clot doctor` reports the real package version (`0.12.0`) instead of `0.1.0`.
+- SQLite introspection filters `sqlite_%` with an escaped underscore, so a user table named `sqliteX` is no
+  longer hidden.
+- `bloodbank.expiring_within` clamps its `days` input before the u64→i64 conversion (no negative cutoff).
+- `diff` refuses hostile `sql_type`/`default_expr` values as blocking `NeedsRewrite` instead of emitting them.
+- The Blood Bank demo APIs and mock validate every filter (`status`, `blood_group`), reject expired units and
+  enforce the donor/group rules; the hyper API filters transfusions in SQL instead of in memory.
+- Migration parser hardening (BOM, CRLF, nested comments, huge DDL, weird defaults and identifiers).
+- CLI error paths hardened (unreadable paths, hostile arguments, orphan `.sql` file removed when the
+  `--gen` write fails) with 14 adversarial CLI tests.
+
+### Added
+
+- `pkg/clot/adversarial_tests.blood` (19 tests), `pkg/clot.cli/adversarial_tests.blood` (14 tests),
+  `pkg/clot/migrate/parser_hardening_tests.blood` (16 tests), `examples/bloodbank-bloody/src/security_tests.blood`.
+- `docs/code-audit.md` (33 findings with file:line and patches) and `docs/performance-audit.md`.
+- Zero-allocation table scanner in `clot.Observer`, overflow-checked backoff arithmetic.
+- CI: actions pinned to full commit SHAs, `.github/dependabot.yml`, Blood Bank examples linted/tested.
+
 ## [0.11.0] — 2026-12-25
 
 ### Added
