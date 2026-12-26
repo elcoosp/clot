@@ -116,7 +116,7 @@ priv fn ddl_take_kw(mut sc: DdlScan, kw: str) -> bool {
     ddl_skip_ws(mut sc)
     let end: u64 = ddl_word_end(sc.s, sc.i)
     let ok: bool = ddl_kw_eq(sc.s, sc.i, end, kw)
-    sc.i = end
+    if ok { sc.i = end }
     ok
 }
 

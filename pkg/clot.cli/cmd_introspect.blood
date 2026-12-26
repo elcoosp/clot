@@ -42,8 +42,8 @@ pub fn cmd_introspect(db_path: str, pg_url: str, out_path: str)
     }
     let src: str = clot.migrate.scaffold_sqlite(catalog)
     if out_path.is_empty() {
-        write_out(src)
-        return 0u8
+        if write_out(src) { return 0u8 }
+        return 1u8
     }
     try {
         std.sys.Fs.write(out_path, std.bytes.of_str(src))?

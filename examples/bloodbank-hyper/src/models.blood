@@ -150,11 +150,29 @@ pub layer ContractErrors: hyper.App needs { hyper.App } {
         http.Response {
             status: answer.status,
             content_type: "application/json",
-            headers: answer.headers.clone(),
+            headers: strip_content_type(answer.headers.clone()),
             body: .Text(body),
         }
     }
     ..
+}
+
+/// Drops any `Content-Type` header line from a raw header block (the response field carries it).
+priv fn strip_content_type(headers: str) -> str {
+    let out: str = std.text.with_capacity(headers.len())
+    let start: u64 = 0u64
+    for i in 0u64..headers.len() {
+        if std.text.byte(headers, i) == 10u8 {
+            let line: str = headers[start..i]
+            let low: str = std.text.ascii_lower_str(std.text.trim(line.clone()))
+            if !low.starts_with("content-type:") {
+                out.push(line)
+                out.push("\n")
+            }
+            start = i + 1u64
+        }
+    }
+    out
 }
 
 priv fn required_text(value: Option<str>, max_len: u64) -> str fails { ApiError } {

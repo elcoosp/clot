@@ -358,3 +358,16 @@ test "run: introspect --db with --pg exits 2" {
         assert std.sys.Stdio.Capture.stderr_text()?.contains("missing value for --pg")
     }
 }
+
+test "run: generate on an up-to-date schema prints no changes and exits 0" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_init.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
+        let args: Vec<str> = ["generate", "noop", "--dir", "/migrations", "--gen", "/migrations.gen.blood"]
+        assert run_args([users_table()], args) == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("no changes")
+        assert !std.sys.Fs.exists("/migrations/0002_noop.sql")?
+    }
+}

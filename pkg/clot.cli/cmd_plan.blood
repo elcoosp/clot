@@ -8,10 +8,11 @@ pub fn cmd_plan(tables: [clot.Table], json: bool, dir: str, renames: [clot.migra
         Option.None => return 1u8,
     }
     let ok: bool = plan.problems.len() == 0u64
-    if json {
+    let written: bool = if json {
         write_out(json_report(ok, plan.steps, plan.problems))
     } else {
         write_out(text_plan(plan))
     }
+    if !written { return 1u8 }
     if ok { 0u8 } else { 1u8 }
 }

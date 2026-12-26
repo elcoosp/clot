@@ -10,8 +10,7 @@ pub fn run(tables: [clot.Table], argv: Vec<str>) -> u8
     let cmd: Command = parse_args(argv)
     match cmd {
         Command.Help => {
-            write_out(help_text())
-            0u8
+            if write_out(help_text()) { 0u8 } else { 1u8 }
         },
         Command.Invalid { message } => {
             errln("clot: ${message}")

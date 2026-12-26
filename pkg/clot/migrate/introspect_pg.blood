@@ -58,9 +58,9 @@ priv struct PgIndexRow {
 
 /// `true` if the `PG_URL` environment variable is defined and non-empty (gates the real PG tests).
 pub fn pg_enabled() -> bool needs { std.sys.Env } {
-    match std.os.env_bytes("PG_URL") {
+    match std.sys.Env.var("PG_URL") {
         Option.None => false,
-        Option.Some(b) => !std.bytes.Bytes.is_empty(b),
+        Option.Some(v) => v.len() > 0u64,
     }
 }
 

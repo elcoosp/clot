@@ -43,22 +43,24 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
     merge_problems(mut problems, stale.problems.view_of())
 
     let ok: bool = steps.len() == 0u64 && problems.len() == 0u64
+    let written: bool = true
     if json {
-        write_out(json_report(ok, steps, problems))
+        written = write_out(json_report(ok, steps, problems))
     } else if ok {
-        write_out("ok: database, migrations and model are in sync\n")
+        written = write_out("ok: database, migrations and model are in sync\n")
     } else {
-        write_out("drift: ")
-        write_out(if drift.steps.len() + drift.problems.len() > 0u64 { "yes" } else { "no" })
-        write_out(", pending migrations: ")
+        written = write_out("drift: ")
+        written = write_out(if drift.steps.len() + drift.problems.len() > 0u64 { "yes" } else { "no" }) && written
+        written = write_out(", pending migrations: ") && written
         let pn: u64 = pending.steps.len() + pending.problems.len()
-        write_out(if pn > 0u64 { "yes" } else { "no" })
-        write_out(", migrations to generate: ")
+        written = write_out(if pn > 0u64 { "yes" } else { "no" }) && written
+        written = write_out(", migrations to generate: ") && written
         let sn: u64 = stale.steps.len() + stale.problems.len()
-        write_out(if sn > 0u64 { "yes" } else { "no" })
-        write_out("\n")
-        write_out(text_plan(clot.Plan { steps: steps.clone(), problems: problems.clone(), notes: [] }))
+        written = write_out(if sn > 0u64 { "yes" } else { "no" }) && written
+        written = write_out("\n") && written
+        written = write_out(text_plan(clot.Plan { steps: steps.clone(), problems: problems.clone(), notes: [] })) && written
     }
+    if !written { return 1u8 }
     if ok { 0u8 } else { 1u8 }
 }
 

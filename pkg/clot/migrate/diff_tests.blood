@@ -335,3 +335,26 @@ test "diff: P1..P4 properties on a mixed scenario" {
     assert check_plan(p, ["t"]).len() == 0u64
     assert p1_no_destructive_with_problems(p)
 }
+
+test "diff: rename rewrites the target FK and index column references" {
+    let id_m = t_col("id", "INTEGER", false, Option<str>.None, true, false)
+    let id_t = t_col("id", "INTEGER", false, Option<str>.None, true, false)
+    let fk_m = FkCat { from: "code_v2", to_table: "other", to_col: "id", on_delete: "NO ACTION", on_update: "NO ACTION" }
+    let fk_t = FkCat { from: "code", to_table: "other", to_col: "id", on_delete: "NO ACTION", on_update: "NO ACTION" }
+    let idx_m = IdxCat { name: "idx_t_code", unique: false, columns: ["code_v2"] }
+    let idx_t = IdxCat { name: "idx_t_code", unique: false, columns: ["code"] }
+    let model = t_cat([t_tab("t", [
+        id_m,
+        t_col("code_v2", "TEXT", false, Option<str>.None, false, false),
+    ], [fk_m], [idx_m])])
+    let target = t_cat([t_tab("t", [
+        id_t,
+        t_col("code", "TEXT", false, Option<str>.None, false, false),
+    ], [fk_t], [idx_t])])
+    let r = Rename { table: "t", from: "code", to: "code_v2" }
+    let p = diff([], model, target, [r])
+    assert p.problems.len() == 0u64
+    assert p.steps.len() == 1u64
+    assert p.steps[0u64].sql == "ALTER TABLE \"t\" RENAME COLUMN \"code\" TO \"code_v2\""
+    assert p.steps[0u64].destructive
+}

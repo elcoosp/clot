@@ -4,6 +4,23 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.12.1] — 2026-12-26
+
+Remaining wave-20 audit items.
+
+### Fixed
+
+- `clot.migrate.diff`: a `--rename` now rewrites the column references of the target FKs and indexes, so a
+  renamed column no longer leaves stale `ForeignKeyChanged` problems or a redundant `CREATE INDEX`.
+- `clot plan`, `clot check`, `clot verify`, `clot migrate --dry-run`, `clot generate`, `clot snapshot`,
+  `clot introspect`, `clot doctor` and `--help` return exit code 1 when stdout cannot be written (was 0).
+- `clot generate` on an up-to-date schema prints `no changes` and exits 0, matching `plan`.
+- `clot.migrate.introspect_pg.pg_enabled` reads `PG_URL` through `std.sys.Env` instead of `std.os`.
+- DDL parser: a failed `ddl_take_kw` lookahead no longer consumes the following token.
+- `bloodbank.transfuse_at(unit_id, patient_id, notes, at)` stamps the transfusion inside the same
+  transaction; the hyper API uses it instead of a second `patch` after the commit, and strips any
+  `Content-Type` header line when it rebuilds a problem response.
+
 ## [0.12.0] — 2026-12-26
 
 Hardening swarm (wave 20): adversarial testing, code audit, performance audit, CI/security.

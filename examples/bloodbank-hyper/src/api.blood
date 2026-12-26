@@ -309,12 +309,8 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
         }
         try {
             provide { sql.sqlite.Open(db_path.clone(), .{}) } {
-                let made = bloodbank.transfuse(unit_id, patient_id, notes)?
-                let final = match stamp {
-                    .Some(s) => bloodbank.Transfusion.patch(made.id, .{ transfused_at: .Set(s) })?,
-                    .None => made,
-                }
-                transfusion_view(final)
+                let made = bloodbank.transfuse_at(unit_id, patient_id, notes, stamp)?
+                transfusion_view(made)
             }
         } catch {
             sql.Error.NotFound => fail ApiError.NotFound,

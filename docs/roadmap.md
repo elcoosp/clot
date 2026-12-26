@@ -97,6 +97,10 @@
   arithmetic + `docs/performance-audit.md`; WP-20.6 static audit `docs/code-audit.md` (33 findings);
   WP-20.7 CI actions pinned to SHAs + dependabot + `SECURITY.md`. Release **v0.12.0** (fixes applied for the
   scaffold `$` escape, strict `catalog_from_ddl`, doctor version, version-limit guard).
+- **Wave 21** (26/12): remaining audit items — `diff` rename rewrites FK/index references, CLI exit code on
+  stdout write failure, `generate` no-changes exit 0 (+test), `PG_URL` read through `std.sys.Env`,
+  `ddl_take_kw` lookahead fix, atomic transfusion timestamp (`bloodbank.transfuse_at`) and `Content-Type`
+  stripping in the hyper problem rewrite. Release **v0.12.1**.
 - Next: upstream fix for hyper-blood on 0.0.23 (#139) so the demo uses one toolchain; real Vercel
   deployment of the Container build; prepared-statement reuse for repeated queries; coverage evaluation.
 

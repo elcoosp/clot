@@ -21,7 +21,7 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
         return 1u8
     }
     if plan.steps.len() == 0u64 {
-        write_out("no changes\n")
+        if write_out("no changes\n") { return 0u8 }
         return 1u8
     }
     let destructive: bool = steps_destructive(plan.steps.view_of())
@@ -76,9 +76,9 @@ pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, di
             return 1u8
         }
     }
-    write_out("wrote ${safe_text(path)}\n")
-    write_out("wrote ${safe_text(gen_path)}\n")
-    0u8
+    let w1: bool = write_out("wrote ${safe_text(path)}\n")
+    let w2: bool = write_out("wrote ${safe_text(gen_path)}\n")
+    if w1 && w2 { 0u8 } else { 1u8 }
 }
 
 priv fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {

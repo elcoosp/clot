@@ -11,14 +11,16 @@ pub fn cmd_verify(dir: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio 
     }
     let problems: Vec<clot.Problem> = clot.migrate.verify_files(files.view_of())
     let ok: bool = problems.len() == 0u64
+    let written: bool = true
     if json {
         let no_steps: Vec<clot.Step> = []
-        write_out(json_report(ok, no_steps, problems))
+        written = write_out(json_report(ok, no_steps, problems))
     } else if ok {
-        write_out("ok: valid migrations\n")
+        written = write_out("ok: valid migrations\n")
     } else {
-        write_out(text_problems(problems))
+        written = write_out(text_problems(problems))
     }
+    if !written { return 1u8 }
     if ok { 0u8 } else { 1u8 }
 }
 
@@ -47,6 +49,5 @@ pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Fs, st
             return 1u8
         }
     }
-    write_out("wrote ${safe_text(path)}\n")
-    0u8
+    if write_out("wrote ${safe_text(path)}\n") { 0u8 } else { 1u8 }
 }

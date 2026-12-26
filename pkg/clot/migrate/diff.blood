@@ -61,6 +61,8 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
             },
             Option.Some(tt) => {
                 let tcols: Vec<ColCat> = tt.columns.clone()
+                let tfks: Vec<FkCat> = tt.fks.clone()
+                let tidx: Vec<IdxCat> = tt.indexes.clone()
                 for ri in 0u64..renames.len() {
                     let r: Rename = renames[ri].clone()
                     if r.table != tname { continue }
@@ -95,6 +97,31 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                         for ci in 0u64..updated.len() {
                             tcols.push(updated[ci].clone())
                         }
+                        let nfk: Vec<FkCat> = Vec.with_capacity<FkCat>(tfks.len())
+                        for fi in 0u64..tfks.len() {
+                            let f: FkCat = tfks[fi].clone()
+                            let from_new: str = if f.from == r.from { r.to.clone() } else { f.from.clone() }
+                            nfk.push(FkCat {
+                                from: from_new,
+                                to_table: f.to_table.clone(),
+                                to_col: f.to_col.clone(),
+                                on_delete: f.on_delete.clone(),
+                                on_update: f.on_update.clone(),
+                            })
+                        }
+                        tfks.clear()
+                        for fi in 0u64..nfk.len() { tfks.push(nfk[fi].clone()) }
+                        let nidx: Vec<IdxCat> = Vec.with_capacity<IdxCat>(tidx.len())
+                        for ii in 0u64..tidx.len() {
+                            let ix: IdxCat = tidx[ii].clone()
+                            let cols: Vec<str> = Vec.with_capacity<str>(ix.columns.len())
+                            for ci in 0u64..ix.columns.len() {
+                                if ix.columns[ci] == r.from { cols.push(r.to.clone()) } else { cols.push(ix.columns[ci].clone()) }
+                            }
+                            nidx.push(IdxCat { name: ix.name.clone(), unique: ix.unique, columns: cols })
+                        }
+                        tidx.clear()
+                        for ii in 0u64..nidx.len() { tidx.push(nidx[ii].clone()) }
                         notes.push("rename ${tname}.${r.from} -> ${r.to} (destructive)")
                     }
                 }
@@ -155,14 +182,14 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
 
                 for fi in 0u64..mt.fks.len() {
                     let mf: FkCat = mt.fks[fi].clone()
-                    if !fk_contains(tt.fks, mf) {
+                    if !fk_contains(tfks, mf) {
                         problems.push(mk_problem(tname, mf.from,
                             clot.ProblemKind.ForeignKeyChanged,
                             "foreign key absent from the target database"))
                     }
                 }
-                for fi in 0u64..tt.fks.len() {
-                    let tf: FkCat = tt.fks[fi].clone()
+                for fi in 0u64..tfks.len() {
+                    let tf: FkCat = tfks[fi].clone()
                     if !fk_contains(mt.fks, tf) {
                         problems.push(mk_problem(tname, tf.from,
                             clot.ProblemKind.ForeignKeyChanged,
@@ -174,7 +201,7 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                 for ii in 0u64..mt.indexes.len() {
                     let mi: IdxCat = mt.indexes[ii].clone()
                     if mi.name.starts_with("sqlite_autoindex_") { continue }
-                    if idx_present(tt.indexes, mi) { continue }
+                    if idx_present(tidx, mi) { continue }
                     let sig: str = idx_signature(mi)
                     if seen_idx.contains(sig.clone()) { continue }
                     seen_idx.push(sig)

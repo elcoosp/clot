@@ -265,10 +265,18 @@ pub fn reserve_unit(unit_id: i64)
 pub fn transfuse(unit_id: i64, patient_id: i64, notes: Option<str>)
     -> Transfusion needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
     check_optional(notes, MAX_NOTES, "notes")?
-    sql.tx() { tx => transfuse_in(tx, unit_id, patient_id, notes.clone())? }?
+    sql.tx() { tx => transfuse_in(tx, unit_id, patient_id, notes.clone(), Option.None)? }?
 }
 
-priv fn transfuse_in(tx: sql.Tx, unit_id: i64, patient_id: i64, notes: Option<str>)
+/// Same as `transfuse`, stamping the transfusion with `at` when provided (server clock otherwise).
+/// One transaction still covers the unit CAS and the transfusion insert.
+pub fn transfuse_at(unit_id: i64, patient_id: i64, notes: Option<str>, at: Option<i64>)
+    -> Transfusion needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
+    check_optional(notes, MAX_NOTES, "notes")?
+    sql.tx() { tx => transfuse_in(tx, unit_id, patient_id, notes.clone(), at)? }?
+}
+
+priv fn transfuse_in(tx: sql.Tx, unit_id: i64, patient_id: i64, notes: Option<str>, at: Option<i64>)
     -> Transfusion needs { sql.Db, std.sys.Clock } fails { sql.Error, clot.Error, Error } {
     let unit = BloodUnit.find_or_fail_in(tx, unit_id)?
     let patient = Patient.find_or_fail_in(tx, patient_id)?
@@ -276,6 +284,10 @@ priv fn transfuse_in(tx: sql.Tx, unit_id: i64, patient_id: i64, notes: Option<st
         fail Error.PatientDeleted { patient_id: patient_id }
     }
     let now = clot.now_ms()
+    let stamp: i64 = match at {
+        .Some(v) => v,
+        .None => now,
+    }
     check_releasable(unit_id, unit.status, unit.expires_at, now)?
     if !compatible(unit.blood_group, patient.blood_group) {
         fail Error.Incompatible {
@@ -288,7 +300,7 @@ priv fn transfuse_in(tx: sql.Tx, unit_id: i64, patient_id: i64, notes: Option<st
     Transfusion.create_in(tx, .{
         unit_id: unit_id,
         patient_id: patient_id,
-        transfused_at: now,
+        transfused_at: stamp,
         notes: notes.clone(),
     })?
 }

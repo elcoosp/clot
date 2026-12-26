@@ -15,10 +15,10 @@ Fixed in the 0.12.0 hardening release: scaffold `$` escaping (High, +test), stri
 (Medium, +test), `clot generate` version-limit guard, `clot doctor` version, `sqlite_%` LIKE escape,
 `bloodbank.expiring_within` day clamp, hyper API filter validation + SQL-side transfusion filters, and
 mock API parity (expired/group checks; already fixed in wave 20).
-Still open and documented as known limits: `diff` rename does not rewrite FK/index column references,
-CLI stdout-failure exit code and duplicated error lines, `verify` file problems mapped to `NeedsRewrite`,
-`introspect_pg` env access, `ddl_take_kw` lookahead state, output `Content-Type` stripping in
-`ContractErrors`, and the transfusion timestamp second `patch` in the hyper demo.
+Also fixed in 0.12.1: `diff` rename FK/index rewrite, CLI stdout-failure exit code, `generate` no-changes
+exit 0, `introspect_pg` env access, `ddl_take_kw` lookahead, `ContractErrors` `Content-Type` stripping and
+the atomic transfusion timestamp (`bloodbank.transfuse_at`). Already singular error lines (`load_files`
+no longer prints). Remaining known limit: `verify` file-level problems are still reported as `NeedsRewrite`.
 
 ## Findings
 
