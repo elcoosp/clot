@@ -365,7 +365,8 @@ pub struct clot.Plan { pub steps: Vec<clot.Step>, pub problems: Vec<clot.Problem
 pub struct clot.Step { pub sql: str, pub destructive: bool, pub table: str }
 pub struct clot.Problem { pub table: str, pub column: str, pub kind: clot.ProblemKind, pub message: str }
 pub enum clot.ProblemKind { MissingInDb, MissingInModel, TypeChanged, NullabilityChanged, DefaultChanged,
-                             UniqueChanged, ForeignKeyChanged, PrimaryKeyChanged, NeedsRewrite }
+                             UniqueChanged, ForeignKeyChanged, PrimaryKeyChanged, NeedsRewrite,
+                             InvalidMigration }
 ```
 
 `clot.Error` carries only `Conflict` (CAS `save`/`patch_at`) and `Usage` (migration files, invalid

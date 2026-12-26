@@ -70,6 +70,7 @@ pub fn problem_kind_name(k: clot.ProblemKind) -> str from {} {
         clot.ProblemKind.ForeignKeyChanged => "ForeignKeyChanged",
         clot.ProblemKind.PrimaryKeyChanged => "PrimaryKeyChanged",
         clot.ProblemKind.NeedsRewrite => "NeedsRewrite",
+        clot.ProblemKind.InvalidMigration => "InvalidMigration",
     }
 }
 

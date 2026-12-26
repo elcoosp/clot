@@ -193,7 +193,7 @@ Useful companion commands:
 - `blood run app.main -- doctor` shows version, toolchain, dialect, paths and table count:
 
   ```text
-  clot 0.12.1
+  clot 0.12.2
   toolchain: 0.0.23
   dialect: sqlite
   dir: migrations (present)

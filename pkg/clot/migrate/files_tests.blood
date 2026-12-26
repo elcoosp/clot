@@ -124,7 +124,7 @@ test "verify_files reports order, duplicate, name, empty up and unmarked destruc
     let problems = verify_files(files)
     assert problems.len() == 5u64
     for i in 0..problems.len() {
-        assert problems[i].kind == clot.ProblemKind.NeedsRewrite
+        assert problems[i].kind == clot.ProblemKind.InvalidMigration
         assert !problems[i].message.is_empty()
     }
     assert problems[0u64].table == "0002_Bad-Name.sql"

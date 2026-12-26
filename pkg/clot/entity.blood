@@ -244,6 +244,7 @@ pub enum ProblemKind {
     ForeignKeyChanged,
     PrimaryKeyChanged,
     NeedsRewrite,
+    InvalidMigration,
 }
 
 /// A blocking migration problem: no SQL is emitted as long as any remain.

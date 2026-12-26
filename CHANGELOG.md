@@ -4,6 +4,14 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.12.2] — 2026-12-26
+
+### Changed (contract)
+
+- `clot.ProblemKind` gains `InvalidMigration`: file-level `verify` problems (bad name, order, empty file,
+  unmarked destructive SQL) are now distinguishable from diff `NeedsRewrite` problems in text and `--json`.
+  `docs/contracts.md` and `docs/spec.md` updated. Additive variant; all existing matches updated.
+
 ## [0.12.1] — 2026-12-26
 
 Remaining wave-20 audit items.

@@ -101,6 +101,8 @@
   stdout write failure, `generate` no-changes exit 0 (+test), `PG_URL` read through `std.sys.Env`,
   `ddl_take_kw` lookahead fix, atomic transfusion timestamp (`bloodbank.transfuse_at`) and `Content-Type`
   stripping in the hyper problem rewrite. Release **v0.12.1**.
+- **Wave 22** (26/12): `ProblemKind.InvalidMigration` for `verify` file problems (contract change) — the last
+  wave-20 audit item. Release **v0.12.2**.
 - Next: upstream fix for hyper-blood on 0.0.23 (#139) so the demo uses one toolchain; real Vercel
   deployment of the Container build; prepared-statement reuse for repeated queries; coverage evaluation.
 

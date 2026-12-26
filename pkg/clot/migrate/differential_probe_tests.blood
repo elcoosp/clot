@@ -45,6 +45,7 @@ priv fn pdp_kind(k: clot.ProblemKind) -> str {
         clot.ProblemKind.ForeignKeyChanged => "ForeignKeyChanged",
         clot.ProblemKind.PrimaryKeyChanged => "PrimaryKeyChanged",
         clot.ProblemKind.NeedsRewrite => "NeedsRewrite",
+        clot.ProblemKind.InvalidMigration => "InvalidMigration",
     }
 }
 

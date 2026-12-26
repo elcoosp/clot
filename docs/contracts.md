@@ -123,7 +123,8 @@ pub trait InternalPk { fn pk_value(row: Self) -> i64 from {} }   // implemented 
 pub struct Step { pub sql: str, pub destructive: bool, pub table: str }
 pub struct Problem { pub table: str, pub column: str, pub kind: ProblemKind, pub message: str }
 pub enum ProblemKind { MissingInDb, MissingInModel, TypeChanged, NullabilityChanged, DefaultChanged,
-                       UniqueChanged, ForeignKeyChanged, PrimaryKeyChanged, NeedsRewrite }
+                       UniqueChanged, ForeignKeyChanged, PrimaryKeyChanged, NeedsRewrite,
+                       InvalidMigration }   // file-level `verify` problem
 pub struct Plan { pub steps: Vec<Step>, pub problems: Vec<Problem>, pub notes: Vec<str> }
 pub struct EntityAttrs { timestamps: bool = false, version: bool = false, soft_delete: bool = false,
                          conflict: str = "", renamed_from: str = "", find_by: bool = false,

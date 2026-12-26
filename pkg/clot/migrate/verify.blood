@@ -41,7 +41,7 @@ priv fn problem(table: str, message: str) -> clot.Problem from {} {
     clot.Problem {
         table: table.clone(),
         column: "",
-        kind: clot.ProblemKind.NeedsRewrite,
+        kind: clot.ProblemKind.InvalidMigration,
         message: message.clone(),
     }
 }

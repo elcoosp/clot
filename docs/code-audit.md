@@ -18,7 +18,8 @@ mock API parity (expired/group checks; already fixed in wave 20).
 Also fixed in 0.12.1: `diff` rename FK/index rewrite, CLI stdout-failure exit code, `generate` no-changes
 exit 0, `introspect_pg` env access, `ddl_take_kw` lookahead, `ContractErrors` `Content-Type` stripping and
 the atomic transfusion timestamp (`bloodbank.transfuse_at`). Already singular error lines (`load_files`
-no longer prints). Remaining known limit: `verify` file-level problems are still reported as `NeedsRewrite`.
+no longer prints). `verify` file-level problems now carry their own `ProblemKind.InvalidMigration` (0.12.2). All wave-20 audit
+findings are closed.
 
 ## Findings
 

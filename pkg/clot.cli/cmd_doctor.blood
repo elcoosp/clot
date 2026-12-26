@@ -2,7 +2,7 @@
 namespace clot.cli
 
 /// Version reported by `clot doctor`; keep in sync with `pkg/clot.cli/package.blood`.
-pub fn version() -> str { "0.12.1" }
+pub fn version() -> str { "0.12.2" }
 
 pub fn cmd_doctor(tables: [clot.Table], db_path: str, dir: str)
     -> u8 needs { std.sys.Fs, std.sys.Stdio } {

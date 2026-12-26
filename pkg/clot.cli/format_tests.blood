@@ -16,6 +16,7 @@ test "problem_kind_name returns the nine names" {
     assert problem_kind_name(clot.ProblemKind.ForeignKeyChanged) == "ForeignKeyChanged"
     assert problem_kind_name(clot.ProblemKind.PrimaryKeyChanged) == "PrimaryKeyChanged"
     assert problem_kind_name(clot.ProblemKind.NeedsRewrite) == "NeedsRewrite"
+    assert problem_kind_name(clot.ProblemKind.InvalidMigration) == "InvalidMigration"
 }
 
 test "json_report is deterministic and escapes" {
