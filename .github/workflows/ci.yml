@@ -17,7 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh
@@ -43,7 +45,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh
@@ -60,7 +64,7 @@ jobs:
         run: blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-web examples/bloodbank-bloody 2>&1 | tee test-output.log
       - name: Upload test output on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-output
           path: test-output.log
@@ -70,7 +74,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh
@@ -92,7 +98,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh
@@ -126,7 +134,9 @@ jobs:
     env:
       PG_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh
@@ -143,7 +153,7 @@ jobs:
         run: blood test pkg/clot -k "pg integration" 2>&1 | tee pg-test-output.log
       - name: Upload test output on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pg-test-output
           path: pg-test-output.log
@@ -153,7 +163,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh
@@ -170,7 +182,7 @@ jobs:
         run: ./bench/run.sh --quick 2>&1 | tee bench-output.log
       - name: Upload bench output on failure
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bench-quick-output
           path: |
@@ -182,6 +194,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Docs convergence (no stale symbols, cited paths exist)
         run: sh tools/check_docs.sh

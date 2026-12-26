@@ -42,9 +42,11 @@ CI: `.github/workflows/ci.yml` — all jobs are blocking:
 | `bench` | `./bench/run.sh --quick` (20 iterations) | 10 min |
 | `docs` | `sh tools/check_docs.sh` (stale API patterns + cited paths) | 5 min |
 
-Every job starts with `actions/checkout@v7`; the Blood install step downloads the installer from the
-pinned `v0.0.23` tag, installs with `--version 0.0.23`, and is followed by a `Verify Blood version` step
-that parses `toolchain` from `workspace.blood` and asserts `blood --version` reports it. The jobs that
+Every job starts with `actions/checkout` pinned to a full commit SHA (`v7` tag in a trailing comment),
+with `persist-credentials: false` so the workflow token is not left in `.git/config`. The Blood install
+step downloads the installer from the pinned `v0.0.23` tag, installs with `--version 0.0.23`, and is
+followed by a `Verify Blood version` step that parses `toolchain` from `workspace.blood` and asserts
+`blood --version` reports it. The jobs that
 run Blood then call `blood pkg fetch` right after installing the toolchain: on a fresh runner the package
 provenance receipts are not cached yet, and `blood pkg fetch --frozen` fails in that state
 (`missing or invalid package provenance receipt`). The `check` job then runs `blood pkg lock --frozen`
@@ -53,14 +55,28 @@ and `git diff --exit-code -- package.lock` so lockfile drift fails the build onc
 `.github/workflows/bench.yml` is informational and non-blocking (no `push`/`pull_request` trigger): it
 runs the full release bench (`./bench/run.sh`, 200 iterations) on `workflow_dispatch` and weekly
 (Monday 04:17 UTC), and uploads `bench/results.json` as the `bench-results` artifact
-(`actions/upload-artifact@v7`). All three workflows share the same Blood install snippet.
+(`actions/upload-artifact` pinned to a full commit SHA, `v7` tag in a trailing comment). All three
+workflows share the same Blood install snippet.
 
 All three workflows declare `permissions: contents: read` at the top level (least privilege) and a
 `concurrency` group keyed on workflow + ref. `ci.yml` and `clot.yml` cancel superseded runs on pull
 requests and non-`main` branches (never on `main` or tags); `bench.yml` keeps runs serialized
 (`cancel-in-progress: false`). On failure, the `test`, `pg` and `bench` jobs of `ci.yml` upload their
 step output (`test-output.log`, `pg-test-output.log`, `bench-output.log` + `bench/results.json`) as
-artifacts via `actions/upload-artifact@v7`.
+artifacts via `actions/upload-artifact` (pinned SHA). No `run:` step interpolates `${{ … }}` values
+(only `github.workflow` / `github.ref` in `concurrency`); untrusted input would be passed through `env:`.
+
+Supply chain: `.github/dependabot.yml` opens a weekly grouped PR for the `github-actions` ecosystem so
+the pinned SHAs are refreshed (the trailing `# vN` comment tells Dependabot which tag the SHA
+corresponds to). The Blood installer is the one mutable reference: it is fetched from the moving
+`v0.0.23` tag URL (not a SHA) because the toolchain pin is a contract (G10) and the tag is the
+documented install entry point; `Verify Blood version` catches a mismatched install. The `pg` job uses
+a throwaway local `postgres:18-alpine` service with a fixed dev password; no repository or
+environment secret is read by any workflow, so workflow logs contain no secret material.
+
+`examples/bloodbank-hyper` is a standalone Blood **0.0.22** mini-workspace (vendored unmodified copy of
+`clot` and `bloodbank-shared`) and is intentionally not a member of the root workspace; CI does not
+build or test it.
 
 ## 2. Development loop
 
