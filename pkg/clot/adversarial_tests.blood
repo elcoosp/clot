@@ -1,0 +1,797 @@
+/// Adversarial tests (WP-20.1): ORM public API under hostile values, extreme ids/counts,
+/// relations edge cases, observability and retry bounds.
+namespace clot
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "adv_items", strict: true)
+@clot.Entity()
+pub struct AdvItem {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub code: str,
+    pub label: str,
+    pub note: str,
+    pub score: i64,
+    pub opt: Option<str>,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "adv_ver", strict: true)
+@clot.Entity(timestamps: true, version: true, conflict: "slug")
+pub struct AdvVer {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    @spatter.sqlite.Table(unique: true)
+    pub slug: str,
+    pub body: str,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub created_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub updated_at: i64,
+    @spatter.sqlite.Table(default_sql: "0")
+    pub version: i64,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, clot.SoftDelete, Eq, Show)
+@spatter.sqlite.Table(name: "adv_soft", strict: true)
+@clot.Entity()
+@clot.SoftDelete()
+pub struct AdvSoft {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub label: str,
+    pub deleted_at: Option<i64>,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "adv_owners", strict: true)
+pub struct AdvOwner {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+    pub manager_id: Option<i64>,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "adv_children", strict: true)
+pub struct AdvChild {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub owner_id: i64,
+    pub rank: Option<i64>,
+    pub label: str,
+}
+
+@derive(spatter.sqlite.Table, clot.Entity, Eq, Show)
+@spatter.sqlite.Table(name: "adv_tags", strict: true)
+pub struct AdvTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub name: str,
+}
+
+@derive(spatter.sqlite.Table, Eq, Show, Copy)
+@spatter.sqlite.Table(name: "adv_owner_tags", strict: true)
+pub struct AdvOwnerTag {
+    @spatter.sqlite.Table(pk: true, auto_increment: true)
+    pub id: i64,
+    pub owner_id: i64,
+    pub tag_id: i64,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "AdvOwner")
+pub struct AdvOwnerRels {
+    @clot.Relations(kind: "has_many", fk: "owner_id", order: "rank")
+    pub children: Vec<AdvChild>,
+    @clot.Relations(kind: "has_one", fk: "owner_id", order: "rank")
+    pub first_child: Option<AdvChild>,
+    @clot.Relations(kind: "belongs_to", fk: "manager_id")
+    pub manager: Option<AdvOwner>,
+    @clot.Relations(kind: "many_to_many", via: "adv_owner_tags", from: "owner_id", to: "tag_id")
+    pub tags: Vec<AdvTag>,
+    pub _parent: Option<AdvOwner> = .None,
+}
+
+@derive(clot.Relations)
+@clot.Relations(parent: "AdvOwner")
+pub struct AdvOwnerTop {
+    @clot.Relations(kind: "has_many", fk: "owner_id", order: "rank", limit: 2)
+    pub children: Vec<AdvChild>,
+    pub _parent: Option<AdvOwner> = .None,
+}
+
+priv fn adv_setup_items() -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec(AdvItem.create_table_sql(), [])?
+}
+
+priv fn adv_setup_rels() -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec(AdvOwner.create_table_sql(), [])?
+    let _ = sql.exec(AdvChild.create_table_sql(), [])?
+    let _ = sql.exec(AdvTag.create_table_sql(), [])?
+    let _ = sql.exec(AdvOwnerTag.create_table_sql(), [])?
+}
+
+priv fn adv_nul_str() -> str {
+    let s: str = "a"
+    std.text.push_byte(mut s, 0u8)
+    std.text.push(mut s, "b")
+    std.text.push_byte(mut s, 0u8)
+    s
+}
+
+priv fn adv_ctrl_str() -> str {
+    let s: str = "line1\nline2\t\r"
+    std.text.push_byte(mut s, 1u8)
+    std.text.push(mut s, "x")
+    std.text.push_byte(mut s, 27u8)
+    std.text.push(mut s, "[31m")
+    std.text.push_byte(mut s, 127u8)
+    s
+}
+
+priv fn adv_sql_text(calls: Vec<sql.RecordedCall>) -> str {
+    let out: str = ""
+    for i in 0..calls.len() {
+        match calls[i].clone() {
+            sql.RecordedCall.Query { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.Exec { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.Returning { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.TxQuery { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.TxExec { sql, .. } => out = out.concat(sql).concat("\n"),
+            sql.RecordedCall.TxReturning { sql, .. } => out = out.concat(sql).concat("\n"),
+            _ => {},
+        }
+    }
+    out
+}
+
+priv fn adv_has_text_bind(calls: Vec<sql.RecordedCall>, needle: str) -> bool {
+    for i in 0..calls.len() {
+        match calls[i].clone() {
+            sql.RecordedCall.Query { params, .. }
+            | sql.RecordedCall.Exec { params, .. }
+            | sql.RecordedCall.Returning { params, .. }
+            | sql.RecordedCall.TxQuery { params, .. }
+            | sql.RecordedCall.TxExec { params, .. }
+            | sql.RecordedCall.TxReturning { params, .. } => {
+                for j in 0..params.len() {
+                    match params[j].clone() {
+                        sql.Val.Text(s) => if s == needle { return true },
+                        _ => {},
+                    }
+                }
+            },
+            _ => {},
+        }
+    }
+    false
+}
+
+priv fn adv_row(cols: [str], vals: [sql.Val]) -> sql.Rows {
+    let columns: Vec<str> = Vec.with_capacity<str>(cols.len())
+    for i in 0u64..cols.len() { columns.push(cols[i].clone()) }
+    let items: Vec<sql.Record> = Vec.with_capacity<sql.Record>(1u64)
+    let v: Vec<sql.Val> = Vec.with_capacity<sql.Val>(vals.len())
+    for i in 0u64..vals.len() { v.push(vals[i].clone()) }
+    items.push(sql.Record { vals: v })
+    sql.Rows { columns, items }
+}
+
+test "adversarial: hostile string values round-trip and never reach SQL text" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let payloads: Vec<str> = [
+            "",
+            "x'; DROP TABLE adv_items; --",
+            "\" OR 1=1 --",
+            "a\\b\"c--'; DELETE FROM adv_items;",
+            "Robert'); DROP TABLE adv_items; --",
+            "invalid_enum;'\n--",
+            "héllo 🌍 日本語 🧪",
+        ]
+        for i in 0..payloads.len() {
+            let v: str = payloads[i].clone()
+            let code: str = "code-${i}"
+            let row = AdvItem.create(.{ code: code.clone(), label: v.clone(), note: "n", score: i.to_i64() })?
+            assert row.label == v && row.note == "n"
+            assert AdvItem.query().filter(AdvItem.cols().label.eq(v.clone())).all()?.len() == 1u64
+            let p = AdvItem.patch(row.id, .{ note: .Set(v.clone()) })?
+            assert p.note == v
+            let reread = AdvItem.find_or_fail(row.id)?
+            assert reread.label == v && reread.note == v
+        }
+        // Table survived every hostile value.
+        assert AdvItem.query().all()?.len() == payloads.len()
+    }
+}
+
+test "adversarial: hostile values are bound parameters, never interpolated" {
+    let hostile: str = "x'); DROP TABLE adv_items; --"
+    provide { sql.Recorder(sql.Dialect.Sqlite) } {
+        sql.RecorderCtrl.push_rows(adv_row(
+            ["id", "code", "label", "note", "score", "opt"],
+            [sql.int(7i64), sql.text(hostile), sql.text(hostile), sql.text(hostile), sql.int(0i64), sql.Val.Null],
+        ))
+        let _ = AdvItem.create(.{ code: hostile.clone(), label: hostile.clone(), note: hostile.clone(), score: 0i64 })? 
+        sql.RecorderCtrl.push_rows(adv_row(
+            ["id", "code", "label", "note", "score", "opt"],
+            [sql.int(7i64), sql.text(hostile), sql.text(hostile), sql.text(hostile), sql.int(0i64), sql.Val.Null],
+        ))
+        let _ = AdvItem.patch(7i64, .{ label: .Set(hostile.clone()) })?
+        let calls = sql.RecorderCtrl.calls()
+        let text: str = adv_sql_text(calls)
+        assert !text.contains("DROP")
+        assert !text.contains("';")
+        assert !text.contains("--")
+        assert text.contains("INSERT INTO \"adv_items\"")
+        assert text.contains("UPDATE \"adv_items\" SET \"label\" = ?")
+        assert adv_has_text_bind(calls, hostile)
+    }
+}
+
+test "adversarial: NUL and control bytes in str fields round-trip" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let nul: str = adv_nul_str()
+        assert nul.len() == 4u64
+        let ctrl: str = adv_ctrl_str()
+        let row = AdvItem.create(.{ code: "nul", label: nul.clone(), note: ctrl.clone(), score: 1i64 })?
+        assert row.label.len() == 4u64
+        assert row.label == nul
+        assert row.note == ctrl
+        let by_nul = AdvItem.query().filter(AdvItem.cols().label.eq(nul.clone())).all()?
+        assert by_nul.len() == 1u64
+        assert by_nul[0u64].id == row.id
+        let patched = AdvItem.patch(row.id, .{ note: .Set(nul.clone()) })?
+        assert patched.note == nul
+        assert AdvItem.find_or_fail(row.id)?.note == nul
+    }
+}
+
+test "adversarial: 64 KiB and Unicode values round-trip" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let long: str = std.text.repeat("ab", 32768u64)
+        assert long.len() == 65536u64
+        let emoji: str = std.text.repeat("🌍", 10922u64)
+        let row = AdvItem.create(.{ code: long.clone(), label: long.clone(), note: emoji.clone(), score: 42i64 })? 
+        assert row.code.len() == 65536u64
+        assert row.label == long
+        assert row.note == emoji
+        let reread = AdvItem.find_or_fail(row.id)?
+        assert reread.label.len() == 65536u64 && reread.label == long
+        assert reread.note == emoji
+        let patched = AdvItem.patch(row.id, .{ label: .Set(emoji.clone()) })?
+        assert patched.label == emoji
+    }
+}
+
+test "adversarial: negative and extreme i64 ids" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let min_id: i64 = -9223372036854775808i64
+        let max_id: i64 = 9223372036854775807i64
+        let a = AdvItem.create(.{ id: .Some(min_id), code: "min", label: "min", note: "n", score: 0i64 })? 
+        let b = AdvItem.create(.{ id: .Some(max_id), code: "max", label: "max", note: "n", score: 0i64 })? 
+        assert a.id == min_id && b.id == max_id
+        assert AdvItem.find(min_id)? is .Some { value: r } && r.code == "min"
+        assert AdvItem.find(max_id)? is .Some { value: r } && r.code == "max"
+        assert AdvItem.exists(min_id)? && AdvItem.exists(max_id)?
+        assert AdvItem.find(-1i64)? is .None
+        assert AdvItem.exists(-1i64)? == false
+        assert AdvItem.destroy(-1i64)? == 0i64
+        let missing = try {
+            let _ = AdvItem.find_or_fail(-1i64)?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert missing
+        let no_patch = try {
+            let _ = AdvItem.patch(-1i64, .{ label: .Set("x") })?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert no_patch
+        assert AdvItem.patch(max_id, .{ label: .Set("max2") })?.label == "max2"
+    }
+}
+
+test "adversarial: page edge cases — beyond max, negative after, limit 0 and u64 max" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let _ = AdvItem.create(.{ code: "a", label: "a", note: "n", score: 0i64 })?
+        let _ = AdvItem.create(.{ code: "b", label: "b", note: "n", score: 1i64 })?
+        let _ = AdvItem.create(.{ code: "c", label: "c", note: "n", score: 2i64 })?
+        let zero = AdvItem.page(.None, 0u64)?
+        assert zero.items.len() == 0u64 && zero.next_after is .None
+        let zero_after = AdvItem.page(.Some(1i64), 0u64)?
+        assert zero_after.items.len() == 0u64 && zero_after.next_after is .None
+        let beyond = AdvItem.page(.Some(9223372036854775807i64), 10u64)?
+        assert beyond.items.len() == 0u64 && beyond.next_after is .None
+        let neg_after = AdvItem.page(.Some(-5i64), 2u64)?
+        assert neg_after.items.len() == 2u64
+        assert neg_after.items[0u64].code == "a" && neg_after.next_after == .Some(2i64)
+        let huge = AdvItem.page(.None, 18446744073709551615u64)?
+        assert huge.items.len() == 3u64
+        assert huge.next_after is .None
+        let huge_after = AdvItem.page(.Some(1i64), 18446744073709551615u64)?
+        assert huge_after.items.len() == 2u64
+        assert huge_after.next_after is .None
+    }
+}
+
+test "adversarial: page and query do not implicitly filter soft-deleted rows" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(AdvSoft.create_table_sql(), [])?
+        let a = AdvSoft.create(.{ label: "a" })?
+        let _b = AdvSoft.create(.{ label: "b" })?
+        assert AdvSoft.soft_delete(a.id)? == 1i64
+        let pg = AdvSoft.page(.None, 10u64)?
+        assert pg.items.len() == 2u64
+        assert AdvSoft.query().all()?.len() == 2u64
+        assert AdvSoft.query().filter(AdvSoft.alive()).all()?.len() == 1u64
+    }
+}
+
+test "adversarial: soft_delete, restore and destroy on missing or repeated rows" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(AdvSoft.create_table_sql(), [])?
+        let a = AdvSoft.create(.{ label: "a" })?
+        assert AdvSoft.soft_delete(999i64)? == 0i64
+        assert AdvSoft.restore(999i64)? == 0i64
+        assert AdvSoft.destroy(999i64)? == 0i64
+        assert AdvSoft.soft_delete(a.id)? == 1i64
+        assert AdvSoft.soft_delete(a.id)? == 0i64
+        assert AdvSoft.query().filter(AdvSoft.alive()).all()?.len() == 0u64
+        assert AdvSoft.restore(a.id)? == 1i64
+        // Contract: restore is `SET deleted_at = NULL WHERE id = ?` with no predicate,
+        // so restoring an already-alive row still reports 1 row affected.
+        assert AdvSoft.restore(a.id)? == 1i64
+        assert AdvSoft.query().filter(AdvSoft.alive()).all()?.len() == 1u64
+        assert AdvSoft.destroy(a.id)? == 1i64
+        assert AdvSoft.destroy(a.id)? == 0i64
+    }
+}
+
+test "adversarial: duplicate unique keys, upsert target and hostile conflict value" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let _ = sql.exec(AdvVer.create_table_sql(), [])?
+        let _first = AdvItem.create(.{ code: "dup", label: "one", note: "n", score: 0i64 })?
+        let dup: bool = try {
+            let _ = AdvItem.create(.{ code: "dup", label: "two", note: "n", score: 1i64 })?
+            false
+        } catch {
+            sql.Error.UniqueViolation => true
+            _ => ?
+        }
+        assert dup
+        assert AdvItem.query().all()?.len() == 1u64
+        let second = AdvItem.create(.{ code: "other", label: "x", note: "n", score: 0i64 })?
+        let patch_dup: bool = try {
+            let _ = AdvItem.patch(second.id, .{ code: .Set("dup") })?
+            false
+        } catch {
+            sql.Error.UniqueViolation => true
+            _ => ?
+        }
+        assert patch_dup
+        assert AdvItem.find_or_fail(second.id)?.code == "other"
+        let hostile: str = "x'); DROP TABLE adv_ver; --"
+        let up = AdvVer.upsert(.{ slug: hostile.clone(), body: "v1" })?
+        assert up.slug == hostile && up.version == 0i64
+        let up2 = AdvVer.upsert(.{ slug: hostile.clone(), body: "v2" })?
+        assert up2.id == up.id && up2.body == "v2"
+        assert AdvVer.query().all()?.len() == 1u64
+    }
+}
+
+test "adversarial: create_many 0/1/500 rows and duplicate atomicity" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let empty: Vec<AdvItem.ClotNew> = Vec.new<AdvItem.ClotNew>()
+        // Contract limit: spatter's values_many rejects an empty batch with Usage.
+        let zero: bool = try {
+            let _ = AdvItem.create_many(empty)?
+            false
+        } catch {
+            sql.Error.Usage => true
+            _ => ?
+        }
+        assert zero
+        assert AdvItem.query().all()?.len() == 0u64
+        let one = AdvItem.create_many([.{ code: "one", label: "l", note: "n", score: 1i64 }])?
+        assert one.len() == 1u64 && one[0u64].code == "one"
+        let rows: Vec<AdvItem.ClotNew> = Vec.with_capacity(500u64)
+        for i in 0..500u64 {
+            rows.push(.{ code: "bulk-${i}", label: "l${i}", note: "n", score: i.to_i64() })
+        }
+        let bulk = AdvItem.create_many(rows)?
+        assert bulk.len() == 500u64
+        assert AdvItem.query().all()?.len() == 501u64
+        let dup_batch: Vec<AdvItem.ClotNew> = [
+            .{ code: "fresh-1", label: "l", note: "n", score: 0i64 },
+            .{ code: "bulk-0", label: "l", note: "n", score: 0i64 },
+        ]
+        let dup: bool = try {
+            let _ = AdvItem.create_many(dup_batch)?
+            false
+        } catch {
+            sql.Error.UniqueViolation => true
+            _ => ?
+        }
+        assert dup
+        assert AdvItem.query().all()?.len() == 501u64
+        assert AdvItem.query().filter(AdvItem.cols().code.eq("fresh-1")).opt()? is .None
+    }
+}
+
+test "adversarial: CAS stale versions, missing rows and i64 max version" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let _ = sql.exec(AdvVer.create_table_sql(), [])?
+        let row = AdvVer.create(.{ slug: "s", body: "b0" })?
+        assert row.version == 0i64
+        let conflict: bool = try {
+            let _ = AdvVer.save(AdvVer { id: row.id, slug: "s", body: "b1", created_at: row.created_at, updated_at: row.updated_at, version: 5i64 })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 5i64 && actual == 0i64
+            _ => ?
+        }
+        assert conflict
+        let missing: bool = try {
+            let _ = AdvVer.patch_at(999i64, 0i64, .{ body: .Set("x") })?
+            false
+        } catch {
+            sql.Error.NotFound => true
+            _ => ?
+        }
+        assert missing
+        let ok = AdvVer.save(AdvVer { id: row.id, slug: "s", body: "b1", created_at: row.created_at, updated_at: row.updated_at, version: 0i64 })?
+        assert ok.version == 1i64 && ok.body == "b1"
+        let stale_patch: bool = try {
+            let _ = AdvVer.patch_at(row.id, 0i64, .{ body: .Set("stale") })?
+            false
+        } catch {
+            clot.Error.Conflict { expected, actual } => expected == 0i64 && actual == 1i64
+            _ => ?
+        }
+        assert stale_patch
+        assert AdvVer.find_or_fail(row.id)?.body == "b1"
+        let max_row = spatter.insert(AdvVer.table())
+            .values(.{ slug: "max", body: "b", version: .Some(9223372036854775807i64) })
+            .returning_one()?
+        assert max_row.version == 9223372036854775807i64
+        let overflow_rejected: bool = try {
+            let _ = AdvVer.save(AdvVer {
+                id: max_row.id,
+                slug: "max",
+                body: "b2",
+                created_at: max_row.created_at,
+                updated_at: max_row.updated_at,
+                version: 9223372036854775807i64,
+            })?
+            false
+        } catch {
+            // Contract limit: version is i64; at i64::MAX, `version + 1` overflows and SQLite's
+            // strict INTEGER column rejects the REAL result (Constraint), leaving the row intact.
+            sql.Error.Constraint => true
+            sql.Error.Decode => false
+            clot.Error.Conflict { .. } => false
+            _ => ?
+        }
+        assert overflow_rejected
+        let after = AdvVer.find_or_fail(max_row.id)?
+        assert after.body == "b" && after.version == 9223372036854775807i64
+    }
+}
+
+test "adversarial: relations with duplicate parents return identical relations" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_rels()?
+        let o = spatter.insert(AdvOwner.table()).values(.{ name: "Ada", manager_id: .None }).returning_one()?
+        let _c1 = spatter.insert(AdvChild.table()).values(.{ owner_id: o.id, rank: .Some(1i64), label: "c1" }).returning_one()?
+        let _c2 = spatter.insert(AdvChild.table()).values(.{ owner_id: o.id, rank: .Some(2i64), label: "c2" }).returning_one()?
+        let t = spatter.insert(AdvTag.table()).values(.{ name: "tag" }).returning_one()?
+        let _l = spatter.insert(AdvOwnerTag.table()).values(.{ owner_id: o.id, tag_id: t.id }).returning_one()?
+        let loaded = AdvOwnerRels.load([o.clone(), o.clone()])?
+        assert loaded.len() == 2u64
+        assert loaded[0u64].model.id == o.id && loaded[1u64].model.id == o.id
+        assert loaded[0u64].rels.children.len() == 2u64
+        assert loaded[1u64].rels.children.len() == 2u64
+        assert loaded[1u64].rels.first_child is .Some { value: f } && f.id == loaded[1u64].rels.children[0u64].id
+        assert loaded[1u64].rels.tags.len() == 1u64
+    }
+}
+
+test "adversarial: relations order by a nullable column and limit boundaries" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_rels()?
+        let o = spatter.insert(AdvOwner.table()).values(.{ name: "Ada", manager_id: .None }).returning_one()?
+        let c_null = spatter.insert(AdvChild.table()).values(.{ owner_id: o.id, rank: .None, label: "null" }).returning_one()?
+        let _c5 = spatter.insert(AdvChild.table()).values(.{ owner_id: o.id, rank: .Some(5i64), label: "five" }).returning_one()?
+        let _c2 = spatter.insert(AdvChild.table()).values(.{ owner_id: o.id, rank: .Some(2i64), label: "two" }).returning_one()?
+        let loaded = AdvOwnerRels.load([o.clone()])?
+        assert loaded[0u64].rels.children.len() == 3u64
+        assert loaded[0u64].rels.children[0u64].id == c_null.id
+        assert loaded[0u64].rels.children[1u64].rank == .Some(2i64)
+        assert loaded[0u64].rels.children[2u64].rank == .Some(5i64)
+        assert loaded[0u64].rels.first_child is .Some { value: f } && f.id == c_null.id
+        let top = AdvOwnerTop.load([o.clone()])?
+        assert top[0u64].rels.children.len() == 2u64
+        assert top[0u64].rels.children[0u64].id == c_null.id
+        // Runtime limit boundaries; the derive refuses a negative `limit` at compile time.
+        let all0 = clot.internal.rel_children<spatter.sqlite.Sqlite, AdvOwner, AdvChild>([o.clone()], "owner_id", "rank", 0i64)?
+        assert all0.len() == 3u64
+        let allneg = clot.internal.rel_children<spatter.sqlite.Sqlite, AdvOwner, AdvChild>([o.clone()], "owner_id", "rank", -1i64)?
+        assert allneg.len() == 3u64
+        let allbig = clot.internal.rel_children<spatter.sqlite.Sqlite, AdvOwner, AdvChild>([o.clone()], "owner_id", "rank", 9223372036854775807i64)?
+        assert allbig.len() == 3u64
+        let limited = clot.internal.rel_children<spatter.sqlite.Sqlite, AdvOwner, AdvChild>([o.clone()], "owner_id", "rank", 1i64)?
+        assert limited.len() == 1u64 && limited[0u64].id == c_null.id
+    }
+}
+
+test "adversarial: relations with missing parents and self-referencing belongs_to" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_rels()?
+        let root = spatter.insert(AdvOwner.table()).values(.{ name: "Root", manager_id: .None }).returning_one()?
+        let child = spatter.insert(AdvOwner.table()).values(.{ name: "Child", manager_id: .Some(root.id) }).returning_one()?
+        let loaded = AdvOwnerRels.load([child.clone(), root.clone()])?
+        assert loaded[0u64].rels.manager is .Some { value: m } && m.id == root.id
+        assert loaded[1u64].rels.manager is .None
+        let ghost = AdvOwner { id: 987654i64, name: "Ghost", manager_id: .Some(424242i64) }
+        let g = AdvOwnerRels.load([ghost])?
+        assert g[0u64].rels.children.len() == 0u64
+        assert g[0u64].rels.first_child is .None
+        assert g[0u64].rels.manager is .None
+        assert g[0u64].rels.tags.len() == 0u64
+        let empty: Vec<AdvOwner> = Vec.new<AdvOwner>()
+        let none = provide { sql.QueryBudget(0u64) } { AdvOwnerRels.load(empty.view_of())? }
+        assert none.len() == 0u64
+    }
+}
+
+test "adversarial: relations 501 parents chunk all four loaders (10 queries)" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_rels()?
+        let owners_new: Vec<AdvOwner.ClotNew> = Vec.with_capacity(501u64)
+        for i in 0..501u64 {
+            let oid: i64 = 1000i64 + i.to_i64()
+            let mid: i64 = 1000i64 + ((i + 1u64) % 501u64).to_i64()
+            owners_new.push(.{ id: .Some(oid), name: "o${i}", manager_id: .Some(mid) })
+        }
+        let owners = AdvOwner.create_many(owners_new)?
+        assert owners.len() == 501u64
+        let tags_new: Vec<AdvTag.ClotNew> = Vec.with_capacity(501u64)
+        let children_new: Vec<AdvChild.ClotNew> = Vec.with_capacity(501u64)
+        for i in 0..501u64 {
+            tags_new.push(.{ id: .Some(2000i64 + i.to_i64()), name: "t${i}" })
+            children_new.push(.{ id: .Some(3000i64 + i.to_i64()), owner_id: 1000i64 + i.to_i64(), rank: .Some(i.to_i64()), label: "c${i}" })
+        }
+        let _tags = AdvTag.create_many(tags_new)?
+        let _children = AdvChild.create_many(children_new)?
+        for i in 0..501u64 {
+            let _ = spatter.insert(AdvOwnerTag.table())
+                .values(.{ owner_id: 1000i64 + i.to_i64(), tag_id: 2000i64 + i.to_i64() })
+                .exec()?
+        }
+        let loaded = provide { sql.QueryBudget(10u64) } {
+            AdvOwnerRels.load(owners.view_of())?
+        }
+        assert loaded.len() == 501u64
+        assert loaded[0u64].model.id == 1000i64
+        assert loaded[0u64].rels.children.len() == 1u64 && loaded[0u64].rels.children[0u64].id == 3000i64
+        assert loaded[0u64].rels.first_child is .Some { value: f } && f.id == 3000i64
+        assert loaded[0u64].rels.manager is .Some { value: m } && m.id == 1001i64
+        assert loaded[0u64].rels.tags.len() == 1u64 && loaded[0u64].rels.tags[0u64].id == 2000i64
+        assert loaded[500u64].model.id == 1500i64
+        assert loaded[500u64].rels.children.len() == 1u64 && loaded[500u64].rels.children[0u64].id == 3500i64
+        assert loaded[500u64].rels.manager is .Some { value: m } && m.id == 1000i64
+        assert loaded[500u64].rels.tags.len() == 1u64 && loaded[500u64].rels.tags[0u64].id == 2500i64
+    }
+}
+
+@derive(Eq, Show)
+priv enum AdvLogVal {
+    Str(str),
+    Uint(u64),
+    Other,
+}
+
+@derive(Eq, Show)
+priv struct AdvLogField {
+    priv key: str,
+    priv value: AdvLogVal,
+}
+
+@derive(Eq, Show)
+priv struct AdvLogEntry {
+    priv level: std.log.Level,
+    priv target: str,
+    priv msg: str,
+    priv fields: Vec<AdvLogField>,
+}
+
+priv struct AdvLogState {
+    priv entries: Vec<AdvLogEntry>,
+}
+
+priv service AdvLogBufCtrl {
+    fn drain() -> Vec<AdvLogEntry>
+}
+
+priv layer AdvLogBuf: std.Log, AdvLogBufCtrl {
+    let state: std.sync.Mutex<AdvLogState> = std.sync.Mutex.new<AdvLogState>(AdvLogState {
+        entries: Vec.new<AdvLogEntry>(),
+    })
+
+    fn enabled(_level: std.log.Level, _target: str) -> bool { true }
+
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        let out: Vec<AdvLogField> = Vec.with_capacity<AdvLogField>(fields.len())
+        for i in 0u64..fields.len() {
+            let item: AdvLogField = match fields[i] {
+                .Str(k, v) => AdvLogField { key: k.to_owned(), value: AdvLogVal.Str(v.to_owned()) },
+                .Uint(k, v) => AdvLogField { key: k.to_owned(), value: AdvLogVal.Uint(v) },
+                _ => AdvLogField { key: "other", value: AdvLogVal.Other },
+            }
+            out.push(move item)
+        }
+        let entry: AdvLogEntry = AdvLogEntry {
+            level,
+            target: target.clone(),
+            msg: msg.clone(),
+            fields: move out,
+        }
+        state.with(|mut st: AdvLogState| -> () { st.entries.push(entry.clone()) })
+    }
+
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        Option.None
+    }
+
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+
+    fn drain() -> Vec<AdvLogEntry> {
+        state.with(|mut st: AdvLogState| -> Vec<AdvLogEntry> {
+            let out: Vec<AdvLogEntry> = st.entries.clone()
+            st.entries.clear()
+            out
+        })
+    }
+}
+
+test "adversarial: Observer counts failed ops; LogQueries omits values and hostile SQL" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let _seed = AdvItem.create(.{ code: "dup", label: "seed", note: "n", score: 0i64 })?
+        provide { AdvLogBuf } {
+            let _ = AdvLogBufCtrl.drain()
+            let failed: bool = try {
+                let _ = provide { clot.LogQueries } {
+                    let _ = AdvItem.create(.{ code: "dup", label: "SECRET-VAL", note: "n", score: 1i64 })?
+                }
+                false
+            } catch {
+                sql.Error.UniqueViolation => true
+                _ => ?
+            }
+            assert failed
+            let logs = AdvLogBufCtrl.drain()
+            assert logs.len() == 1u64
+            assert logs[0u64].target == "clot.query"
+            assert logs[0u64].msg == "query"
+            for i in 0..logs[0u64].fields.len() {
+                match logs[0u64].fields[i].value {
+                    .Str(v) => assert !v.contains("SECRET") && !v.contains("INSERT"),
+                    _ => {},
+                }
+            }
+            let blocked: bool = try {
+                let _ = provide { clot.LogQueries } {
+                    let _ = sql.exec("DELETE FROM \"adv\"\";DROP TABLE adv_items;--\" WHERE 1 = 0", [])?
+                }
+                false
+            } catch {
+                sql.Error.Syntax { .. } => true
+                sql.Error.NotFound => true
+                sql.Error.Constraint => true
+                sql.Error.Usage => true
+                _ => ?
+            }
+            assert blocked
+            let hostile_logs = AdvLogBufCtrl.drain()
+            assert hostile_logs.len() == 1u64
+            for i in 0..hostile_logs[0u64].fields.len() {
+                match hostile_logs[0u64].fields[i].value {
+                    .Str(v) => assert !v.contains("DROP") && !v.contains("DELETE") && !v.contains("TABLE"),
+                    _ => {},
+                }
+            }
+            assert AdvItem.query().all()?.len() == 1u64
+        }
+        provide { clot.Observer(clot.ObserverMode.Metrics) } {
+            let bad: bool = try {
+                let _ = sql.exec("INSERT INTO \"adv_items\" (\"id\") VALUES (?)", [sql.int(2i64)])?
+                false
+            } catch {
+                sql.Error.Constraint => true
+                _ => ?
+            }
+            assert bad
+            assert clot.ObserverCtrl.total() == 1u64
+            assert clot.ObserverCtrl.count_kind("exec") == 1u64
+            assert clot.ObserverCtrl.count_table("adv_items") == 1u64
+        }
+    }
+}
+
+test "adversarial: retry_write_backoff bounds and edge counts" {
+    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+        std.sys.Clock.Test.reset()
+        std.sys.Clock.Test.set_step(std.time.millis(0i64))
+        let t0 = std.sys.Clock.Test.reading()
+        let tries = 0u64
+        let v = clot.retry_write_backoff(3u64, 50u64, 10u64, || {
+            tries += 1u64
+            if tries == 1u64 { Result.Err(sql.Error.Busy) } else { Result.Ok(7i64) }
+        })?
+        let elapsed = std.sys.Clock.Test.reading() - t0
+        assert v == 7i64 && tries == 2u64
+        assert elapsed == 10000000u64
+        std.sys.Clock.Test.reset()
+        std.sys.Clock.Test.set_step(std.time.millis(0i64))
+        let t1 = std.sys.Clock.Test.reading()
+        let tries2 = 0u64
+        let v2 = clot.retry_write_backoff(4u64, 20u64, 0u64, || {
+            tries2 += 1u64
+            if tries2 < 3u64 { Result.Err(sql.Error.Timeout) } else { Result.Ok(9i64) }
+        })?
+        let elapsed2 = std.sys.Clock.Test.reading() - t1
+        assert v2 == 9i64 && tries2 == 3u64 && elapsed2 == 0u64
+        let tries3 = 0u64
+        let res: Result<i64, sql.Error> = try clot.retry_write_backoff(1u64, 10u64, 50u64, || {
+            tries3 += 1u64
+            let out: Result<i64, sql.Error> = Result.Err(sql.Error.Busy)
+            out
+        })
+        assert res is .Err(sql.Error.Busy)
+        assert tries3 == 1u64
+    }
+}
+
+test "adversarial: retry_write_backoff huge delay does not overflow" {
+    provide { std.sys.Clock.Fixed } {
+        let tries = 0u64
+        let v = clot.retry_write_backoff(2u64, 18446744073709551615u64, 18446744073709551615u64, || {
+            tries += 1u64
+            if tries == 1u64 { Result.Err(sql.Error.Busy) } else { Result.Ok(11i64) }
+        })?
+        assert v == 11i64 && tries == 2u64
+    }
+}
+
+test "adversarial: Option fields None/Some and patch Clear/Unchanged" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        adv_setup_items()?
+        let a = AdvItem.create(.{ code: "opt", label: "l", note: "n", score: 1i64, opt: .Some("v") })?
+        assert a.opt is .Some { value: o } && o == "v"
+        let b = AdvItem.create(.{ code: "opt2", label: "l", note: "n", score: 2i64 })?
+        assert b.opt is .None
+        let cleared = AdvItem.patch(a.id, .{ opt: .Clear })?
+        assert cleared.opt is .None
+        let set = AdvItem.patch(a.id, .{ opt: .Set("w") })?
+        assert set.opt is .Some { value: o } && o == "w"
+        let unchanged = AdvItem.patch(a.id, .{ score: .Set(5i64) })?
+        assert unchanged.opt is .Some { value: o } && o == "w" && unchanged.score == 5i64
+    }
+}
