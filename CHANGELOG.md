@@ -12,8 +12,9 @@ follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental AP
   toolchain strings in doctor/bench/refusals/CI/deploy, docs and README badges). The 0.0.24
   `blood rewrite` pass reports 0 files to change and 71 advisory notes (http.Pool `send`/`close`,
   `clear`); no source rewrite was required.
-- `pkg/clot.aorte` (aorte dogfood) points at the aorte commit upgraded to 0.0.25.
+- `pkg/clot.aorte` (aorte dogfood) depends on the public aorte repo (`elcoosp/aorte`) at its 0.0.25 commit, so a fresh checkout and CI fetch it without any local path.
 - `blood check`, `blood lint` (0 findings) and the workspace suite pass on 0.0.25 (323 tests).
+- README refreshed: Blood 0.0.25 badge/install snippet and the pre-alpha notice now names v0.13.0.
 
 ## [0.12.3] — 2026-12-26
 
