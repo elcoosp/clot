@@ -2,8 +2,8 @@
 /// The package requests only `.Clock` (wrapped in `sql.Db` by the execution functions).
 Package {
     name: "clot"
-    version: "0.14.0"
-    caps: [.Clock]
+    version: "0.15.0"
+    caps: [.Clock, .Env, .Fs]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
         Dep { name: "spatter", source: .Git { url: "https://github.com/rvcas/spatter", rev: "b8f8e0887ccedbe675e6743bdd0e703091c1d7c8" }, caps: [.Clock] }

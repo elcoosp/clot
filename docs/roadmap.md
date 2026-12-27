@@ -110,6 +110,9 @@
 - **Wave 25** (27/12): coag dogfooding — `pkg/clot.fuzz` (scaffold / diff / migration-file targets),
   CI gate + ratchet, `ledger/clot.jsonl`, README Fuzzing section; first campaign found and fixed the
   UTF-8 boundary trap in `attr_escape`. Release **v0.14.0**.
+- **Wave 26** (27/12): cicatrix adapter (`pkg/clot.cicatrix`), external-consumer caps fix
+  (`clot` and `clot.test` grant `.Clock, .Env, .Fs`), cookbook note on queries inside `sql.tx()`.
+  Release **v0.15.0**.
 - Next: real Vercel
   deployment of the Container build; prepared-statement reuse for repeated queries; coverage evaluation.
 

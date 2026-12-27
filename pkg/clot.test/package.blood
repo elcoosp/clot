@@ -1,11 +1,11 @@
 /// clot test harness: schema installation, query budget, fixtures.
 Package {
     name: "clot.test"
-    version: "0.14.0"
-    caps: [.Clock]
+    version: "0.15.0"
+    caps: [.Clock, .Env, .Fs]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
-        Dep { name: "clot", caps: [.Clock] }
+        Dep { name: "clot", caps: [.Clock, .Env, .Fs] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
     ]
     test_deps: [

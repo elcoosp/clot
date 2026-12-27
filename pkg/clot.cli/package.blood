@@ -3,11 +3,11 @@
 /// The CLI is a library (`clot.cli.run(tables, argv)`), not a standalone binary: the app provides its tables.
 Package {
     name: "clot.cli"
-    version: "0.14.0"
+    version: "0.15.0"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
-        Dep { name: "clot", caps: [.Clock] }
+        Dep { name: "clot", caps: [.Clock, .Env, .Fs] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
         Dep { name: "sql.pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }

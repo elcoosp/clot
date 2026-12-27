@@ -1,0 +1,318 @@
+/// `clot.cicatrix`: cicatrix adapter for clot migrations.
+///
+/// Inputs (written by the host): `clot.catalog` (canonical DDL of the model, sorted by table name),
+/// `clot.replay` (concatenation of the already committed migrations) and `clot.dialect`.
+/// Derived queries: `clot.migration.diff` (reads catalog + dialect), `clot.migration.files`
+/// (reads diff + replay + dialect) and `clot.migration.report` (reads files + diff).
+namespace clot.cicatrix
+
+
+pub struct PlanOutcome {
+    pub plan: str,
+    pub files: Vec<str>,
+    pub blocking: u64,
+    pub executions: u64,
+    pub hits: u64,
+    pub cutoffs: u64,
+}
+
+priv fn spec_input(name: str) -> cicatrix.core.Spec {
+    cicatrix.core.Spec {
+        name: name.clone(),
+        version: 1u32,
+        kind: .Input,
+        durability: .High,
+    }
+}
+
+/// Canonical catalog text: the `CREATE TABLE` DDL of every table, sorted by name, `;`-joined.
+pub fn catalog_text(tables: [clot.Table]) -> str from {} {
+    let sorted: Vec<clot.Table> = Vec.with_capacity<clot.Table>(tables.len())
+    for i in 0u64..tables.len() {
+        sorted.push(tables[i].clone())
+    }
+    sorted.sort_by(|a: clot.Table, b: clot.Table| -> std.Ordering { std.text.cmp(a.name, b.name) })
+    let out: str = ""
+    for i in 0u64..sorted.len() {
+        out.push(std.text.trim(sorted[i].create_sql.clone()))
+        out.push(";\n")
+    }
+    out
+}
+
+priv fn split_statements(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let piece: str = ""
+    for i in 0u64..text.len() {
+        if std.text.byte(text, i) == 59u8 {
+            let trimmed: str = std.text.trim(piece)
+            if trimmed.len() > 0u64 { out.push(trimmed) }
+            piece = ""
+        } else {
+            piece.push(text[i..i + 1u64])
+        }
+    }
+    let trimmed: str = std.text.trim(piece)
+    if trimmed.len() > 0u64 { out.push(trimmed) }
+    out
+}
+
+priv fn catalog_from_text(text: str) -> clot.migrate.Catalog fails { cicatrix.core.Error } {
+    let stmts: Vec<str> = split_statements(text)
+    let tables: Vec<clot.Table> = []
+    for i in 0u64..stmts.len() {
+        let one: clot.migrate.Catalog = try {
+            clot.migrate.catalog_from_ddl([clot.Table { name: "", create_sql: stmts[i].clone() }])?
+        } catch {
+            _ => fail cicatrix.core.Error.BadValue {
+                query: cicatrix.core.QueryId { name: "clot.catalog", version: 1u32 },
+                why: "unparseable CREATE TABLE statement",
+            },
+        }
+        if one.tables.len() == 1u64 {
+            tables.push(clot.Table { name: one.tables[0u64].name.clone(), create_sql: stmts[i].clone() })
+        }
+    }
+    try {
+        clot.migrate.model_catalog_direct(tables)?
+    } catch {
+        _ => fail cicatrix.core.Error.BadValue {
+            query: cicatrix.core.QueryId { name: "clot.catalog", version: 1u32 },
+            why: "catalog cannot be built from the DDL",
+        },
+    }
+}
+
+priv fn tables_from_text(text: str) -> Vec<clot.Table> fails { cicatrix.core.Error } {
+    let stmts: Vec<str> = split_statements(text)
+    let tables: Vec<clot.Table> = []
+    for i in 0u64..stmts.len() {
+        let one: clot.migrate.Catalog = try {
+            clot.migrate.catalog_from_ddl([clot.Table { name: "", create_sql: stmts[i].clone() }])?
+        } catch {
+            _ => fail cicatrix.core.Error.BadValue {
+                query: cicatrix.core.QueryId { name: "clot.catalog", version: 1u32 },
+                why: "unparseable CREATE TABLE statement",
+            },
+        }
+        if one.tables.len() == 1u64 {
+            tables.push(clot.Table { name: one.tables[0u64].name.clone(), create_sql: stmts[i].clone() })
+        }
+    }
+    tables
+}
+
+/// Deterministic plan rendering: a header, one line per operation sorted by (kind, table, text),
+/// then the blocking counter. Stable so cicatrix early cutoff can compare value fingerprints.
+priv fn render_plan(catalog: str, dialect: str) -> str fails { cicatrix.core.Error } {
+    let tables: Vec<clot.Table> = tables_from_text(catalog)?
+    let model: clot.migrate.Catalog = catalog_from_text(catalog)?
+    let empty: clot.migrate.Catalog = clot.migrate.Catalog { tables: [] }
+    let plan: clot.Plan = clot.migrate.diff(tables, model, empty, [])
+    let lines: Vec<str> = []
+    for i in 0u64..plan.steps.len() {
+        let kind: str = if plan.steps[i].destructive { "~" } else { "+" }
+        lines.push("${kind} ${plan.steps[i].table}|${plan.steps[i].sql}")
+    }
+    for i in 0u64..plan.problems.len() {
+        lines.push("? ${plan.problems[i].table}|${plan.problems[i].column}|${plan.problems[i].kind}|${plan.problems[i].message}")
+    }
+    lines.sort_by(|a: str, b: str| -> std.Ordering { std.text.cmp(a, b) })
+    let out: str = std.text.with_capacity(256u64)
+    out.push("clot-plan v1 ${dialect}\n")
+    for i in 0u64..lines.len() {
+        out.push(lines[i].clone())
+        out.push("\n")
+    }
+    out.push("blocking ")
+    let count: str = ""
+    count.push_u64(plan.problems.len())
+    out.push(count)
+    out.push("\n")
+    out
+}
+
+/// New migration statements: every `+` line of the plan whose SQL is not already in the replay.
+priv fn render_files(plan_text: str, replay_text: str, dialect: str) -> str {
+    let lines: Vec<str> = plan_text.lines()
+    let missing: Vec<str> = []
+    for i in 0u64..lines.len() {
+        let line: str = lines[i].clone()
+        if !line.starts_with("+ ") { continue }
+        let rest: str = line[2u64..line.len()].clone()
+        let sep: u64 = index_of(rest, "|")
+        if sep >= rest.len() { continue }
+        let sql: str = rest[sep + 1u64..rest.len()].clone()
+        let _ = dialect
+        if !replay_text.contains(sql) { missing.push(sql) }
+    }
+    let out: str = ""
+    for i in 0u64..missing.len() {
+        if i > 0u64 { out.push("\n") }
+        out.push(missing[i].clone())
+    }
+    out
+}
+
+priv fn render_report(files_text: str, plan_text: str) -> str {
+    let lines: Vec<str> = plan_text.lines()
+    for i in 0u64..lines.len() {
+        let line: str = lines[i].clone()
+        if line.starts_with("blocking ") {
+            let n: str = line[9u64..line.len()].clone()
+            let v: u64 = std.num.parse_u64(std.text.trim(n)) ?? 0u64
+            return if v > 0u64 { "blocked:${v}" } else { "ok" }
+        }
+    }
+    if files_text.len() > 0u64 { "ok" } else { "ok" }
+}
+
+priv fn index_of(s: str, needle: str) -> u64 {
+    let nl: u64 = needle.len()
+    if nl == 0u64 || s.len() < nl { return s.len() }
+    for i in 0u64..(s.len() - nl + 1u64) {
+        let hit: bool = true
+        for j in 0u64..nl {
+            if std.text.byte(s, i + j) != std.text.byte(needle, j) { hit = false }
+        }
+        if hit { return i }
+    }
+    s.len()
+}
+
+priv fn hex_fp(text: str) -> str {
+    let fp: cicatrix.core.Fingerprint = cicatrix.core.fingerprint_str(text)
+    std.enc.hex_32(fp.bytes)
+}
+
+/// Fixed input keys the host writes: `schema`, `migrations`, `dialect`.
+priv fn key_schema() -> cicatrix.core.Key { cicatrix.core.Key.from_str("schema") }
+priv fn key_migrations() -> cicatrix.core.Key { cicatrix.core.Key.from_str("migrations") }
+priv fn key_dialect() -> cicatrix.core.Key { cicatrix.core.Key.from_str("dialect") }
+
+priv fn qid(name: str) -> cicatrix.core.QueryId { cicatrix.core.QueryId { name: name.clone(), version: 1u32 } }
+
+priv fn read_input(db: cicatrix.engine.Db, name: str, key: cicatrix.core.Key) -> str fails { cicatrix.core.Error } {
+    let v: cicatrix.core.Value = cicatrix.engine.Db.get_by(db, qid(name), key)?
+    cicatrix.core.Value.as_str(v) ?? ""
+}
+
+/// `clot.migration.diff` — plan of the model catalog against an empty database.
+@derive(Copy)
+pub struct DiffQuery {}
+
+impl cicatrix.engine.Query for DiffQuery {
+    fn spec() -> cicatrix.core.Spec {
+        cicatrix.core.Spec { name: "clot.migration.diff", version: 1u32, kind: .Derived, durability: .High }
+    }
+
+    fn compute(db: cicatrix.engine.Db, key: cicatrix.core.Key) -> cicatrix.core.Value fails { cicatrix.core.Error } {
+        let _ = key
+        let catalog: str = read_input(db, "clot.catalog", key_schema())?
+        let dialect: str = read_input(db, "clot.dialect", key_dialect())?
+        cicatrix.core.Value.from_str(render_plan(catalog, dialect)?)
+    }
+}
+
+/// `clot.migration.files` — new migration SQL statements still absent from the replay.
+@derive(Copy)
+pub struct FilesQuery {}
+
+impl cicatrix.engine.Query for FilesQuery {
+    fn spec() -> cicatrix.core.Spec {
+        cicatrix.core.Spec { name: "clot.migration.files", version: 1u32, kind: .Derived, durability: .High }
+    }
+
+    fn compute(db: cicatrix.engine.Db, key: cicatrix.core.Key) -> cicatrix.core.Value fails { cicatrix.core.Error } {
+        let _ = key
+        let catalog: str = read_input(db, "clot.catalog", key_schema())?
+        let dialect: str = read_input(db, "clot.dialect", key_dialect())?
+        let replay: str = read_input(db, "clot.replay", key_migrations())?
+        let diff_key: cicatrix.core.Key = cicatrix.core.Key.from_str("${hex_fp(catalog)}|${dialect}")
+        let diff_v: cicatrix.core.Value = cicatrix.engine.Db.get_by(db, qid("clot.migration.diff"), diff_key)?
+        let plan: str = cicatrix.core.Value.as_str(diff_v) ?? ""
+        cicatrix.core.Value.from_str(render_files(plan, replay, dialect))
+    }
+}
+
+/// `clot.migration.report` — `ok` or `blocked:<n>`.
+@derive(Copy)
+pub struct ReportQuery {}
+
+impl cicatrix.engine.Query for ReportQuery {
+    fn spec() -> cicatrix.core.Spec {
+        cicatrix.core.Spec { name: "clot.migration.report", version: 1u32, kind: .Derived, durability: .High }
+    }
+
+    fn compute(db: cicatrix.engine.Db, key: cicatrix.core.Key) -> cicatrix.core.Value fails { cicatrix.core.Error } {
+        let catalog: str = read_input(db, "clot.catalog", key_schema())?
+        let dialect: str = read_input(db, "clot.dialect", key_dialect())?
+        let diff_key: cicatrix.core.Key = cicatrix.core.Key.from_str("${hex_fp(catalog)}|${dialect}")
+        let files_v: cicatrix.core.Value = cicatrix.engine.Db.get_by(db, qid("clot.migration.files"), key)?
+        let diff_v: cicatrix.core.Value = cicatrix.engine.Db.get_by(db, qid("clot.migration.diff"), diff_key)?
+        let files: str = cicatrix.core.Value.as_str(files_v) ?? ""
+        let plan: str = cicatrix.core.Value.as_str(diff_v) ?? ""
+        cicatrix.core.Value.from_str(render_report(files, plan))
+    }
+}
+
+priv fn close_rt(move rt: cicatrix.engine.Runtime) needs { std.sys.Fs } {
+    let _ = try { cicatrix.engine.Runtime.flush(mut rt)? } catch { e => { let _ = e; 0u64 } }
+    let _ = try { cicatrix.engine.Runtime.close(move rt)? } catch { e => { let _ = e; 0u64 } }
+}
+
+/// Runs the memoized migration pipeline for a project directory and returns the plan, the new
+/// migration statements and the cicatrix counters (executions, hits, cutoffs).
+pub fn plan(project_dir: str, tables: [clot.Table], replay: Vec<str>, dialect: str)
+    -> PlanOutcome needs { std.sys.Fs } fails { cicatrix.core.Error } {
+    let catalog: str = catalog_text(tables)
+    let replay_text: str = std.text.join(replay, "\n")
+    let dir: str = std.path.join(project_dir, ".clot/cicatrix")
+    let rt: cicatrix.engine.Runtime = cicatrix.engine.Runtime.new(cicatrix.engine.Options {
+        dir: dir,
+        event_capacity: 64u64,
+    })?
+    defer close_rt(move rt)
+    let cat_in: cicatrix.core.QueryId = cicatrix.engine.Runtime.input(mut rt, spec_input("clot.catalog"))?
+    let rep_in: cicatrix.core.QueryId = cicatrix.engine.Runtime.input(mut rt, spec_input("clot.replay"))?
+    let dia_in: cicatrix.core.QueryId = cicatrix.engine.Runtime.input(mut rt, spec_input("clot.dialect"))?
+    let _ = cicatrix.engine.Runtime.declare<DiffQuery>(mut rt)?
+    let _ = cicatrix.engine.Runtime.declare<FilesQuery>(mut rt)?
+    let _ = cicatrix.engine.Runtime.declare<ReportQuery>(mut rt)?
+    let _ = cicatrix.engine.Runtime.set(mut rt, cat_in, cicatrix.core.Key.from_str("schema"),
+        cicatrix.core.Value.from_str(catalog))?
+    let _ = cicatrix.engine.Runtime.set(mut rt, rep_in, cicatrix.core.Key.from_str("migrations"),
+        cicatrix.core.Value.from_str(replay_text))?
+    let _ = cicatrix.engine.Runtime.set(mut rt, dia_in, cicatrix.core.Key.from_str("dialect"),
+        cicatrix.core.Value.from_str(dialect))?
+    let snap: cicatrix.engine.Snapshot = cicatrix.engine.Runtime.snapshot(rt)?
+    defer cicatrix.engine.Snapshot.close(move snap)
+    let diff_key: cicatrix.core.Key = cicatrix.core.Key.from_str("${hex_fp(catalog)}|${dialect}")
+    let files_key: cicatrix.core.Key = cicatrix.core.Key.from_str("${hex_fp(catalog)}|${hex_fp(replay_text)}|${dialect}")
+    let plan_v: cicatrix.core.Value = cicatrix.engine.Snapshot.get<DiffQuery>(snap, diff_key)?
+    let files_v: cicatrix.core.Value = cicatrix.engine.Snapshot.get<FilesQuery>(snap, files_key)?
+    let report_v: cicatrix.core.Value = cicatrix.engine.Snapshot.get<ReportQuery>(snap, files_key.clone())?
+    let plan_text: str = cicatrix.core.Value.as_str(plan_v) ?? ""
+    let files_text: str = cicatrix.core.Value.as_str(files_v) ?? ""
+    let report: str = cicatrix.core.Value.as_str(report_v) ?? "ok"
+    let blocking: u64 = if report.starts_with("blocked:") {
+        std.num.parse_u64(report[8u64..report.len()].clone()) ?? 0u64
+    } else {
+        0u64
+    }
+    let files: Vec<str> = []
+    let flines: Vec<str> = files_text.lines()
+    for i in 0u64..flines.len() {
+        let f: str = std.text.trim(flines[i].clone())
+        if f.len() > 0u64 { files.push(f) }
+    }
+    let stats: cicatrix.obs.Stats = cicatrix.engine.Runtime.stats(rt)
+    PlanOutcome {
+        plan: plan_text,
+        files: files,
+        blocking: blocking,
+        executions: stats.executions,
+        hits: stats.hits,
+        cutoffs: stats.cutoffs,
+    }
+}

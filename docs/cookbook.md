@@ -322,7 +322,9 @@ let stock_move = sql.tx() { tx => adjust_stock(tx, p1.id, 5i64)? }?
 The `_in(tx, …)` variants exist for `find`, `find_or_fail`, `exists`, `create`, `create_many`,
 `patch`, `patch_at`, `save`, `upsert`, `destroy`, `page`, `soft_delete`, `restore`. Alternative:
 `provide { sql.InTx(tx.id()) } { User.create(…) }`. A `fail`/`?` inside `sql.tx()` rolls back; normal
-exit commits. To absorb SQLite/PostgreSQL contention (`Busy`/`Timeout`), use
+exit commits. A non-`_in` query (`T.query()...all()`) run **inside** `sql.tx()` opens a second
+connection and fails with `sql.Error.Busy`: read before opening the transaction, or use the `_in(tx)`
+variants inside it. To absorb SQLite/PostgreSQL contention (`Busy`/`Timeout`), use
 `sql.tx_retry_write(attempts, body)` (or `sql.tx_retry`):
 
 ```blood

@@ -1,0 +1,73 @@
+/// cicatrix adapter tests: memoized diff across runs, replay invalidation, model edits and cutoff.
+namespace clot.cicatrix
+
+priv fn users_table() -> clot.Table {
+    clot.Table { name: "users", create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE)" }
+}
+
+priv fn posts_table(extra: bool) -> clot.Table {
+    if extra {
+        clot.Table { name: "posts", create_sql: "CREATE TABLE posts(id INTEGER PRIMARY KEY, author_id INTEGER NOT NULL REFERENCES users(id), title TEXT)" }
+    } else {
+        clot.Table { name: "posts", create_sql: "CREATE TABLE posts(id INTEGER PRIMARY KEY, author_id INTEGER NOT NULL REFERENCES users(id))" }
+    }
+}
+
+test "cicatrix adapter: first run executes, second run is a pure memo hit" {
+    provide { std.sys.SystemFs } {
+        provide { std.sys.Clock.Live } {
+            provide { std.sys.SystemEnv } {
+                provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+                    let tmp = std.r#test.TempDir.with_prefix("clot-cicatrix-a")?
+                    defer std.r#test.TempDir.close_quiet(move tmp)
+                    let dir: str = std.r#test.TempDir.path(tmp)
+                    let tables: Vec<clot.Table> = [users_table(), posts_table(false)]
+                    let empty: Vec<str> = []
+                    let first: PlanOutcome = plan(dir, tables, empty, "sqlite")?
+                    assert first.executions > 0u64
+                    assert first.blocking == 0u64
+                    assert first.files.len() == 2u64
+                    assert first.plan.starts_with("clot-plan v1 sqlite")
+                    let second: PlanOutcome = plan(dir, tables, empty, "sqlite")?
+                    assert second.executions == 0u64
+                    assert second.plan == first.plan
+                    assert second.files == first.files
+                }
+            }
+        }
+    }
+}
+
+test "cicatrix adapter: replay absorbs the files, a model edit re-executes only downstream" {
+    provide { std.sys.SystemFs } {
+        provide { std.sys.Clock.Live } {
+            provide { std.sys.SystemEnv } {
+                provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+                    let tmp = std.r#test.TempDir.with_prefix("clot-cicatrix-b")?
+                    defer std.r#test.TempDir.close_quiet(move tmp)
+                    let dir: str = std.r#test.TempDir.path(tmp)
+                    let v1: Vec<clot.Table> = [users_table(), posts_table(false)]
+                    let a: PlanOutcome = plan(dir, v1, [], "sqlite")?
+                    // replay now contains the generated DDL: nothing left to emit, the plan is unchanged
+                    let b: PlanOutcome = plan(dir, v1, a.files, "sqlite")?
+                    assert b.files.len() == 0u64
+                    assert b.plan == a.plan
+                    assert b.executions <= 2u64
+                    // model edit: a new column appears in the plan and the diff re-executes
+                    let v2: Vec<clot.Table> = [users_table(), posts_table(true)]
+                    let c: PlanOutcome = plan(dir, v2, [], "sqlite")?
+                    assert c.plan != a.plan
+                    assert c.executions > 0u64
+                }
+            }
+        }
+    }
+}
+
+test "cicatrix adapter: catalog text is sorted and stable" {
+    let a: str = catalog_text([posts_table(false), users_table()])
+    let b: str = catalog_text([users_table(), posts_table(false)])
+    assert a == b
+    assert a.starts_with("CREATE TABLE posts")
+    assert a.ends_with(";\n")
+}

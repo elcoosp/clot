@@ -49,6 +49,68 @@ Lock {
       path: "pkg/cache"
     }
     LockedDep {
+      name: "cicatrix"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.1.0"
+      commit: "8a1c871b5ab2666803d8a65c6661f2dfde6dd223"
+      hash: "blake3:1f2f833d05598be8409daa060f16b9c2b45d40f44d626e7928b418c7acd753e7"
+    }
+    LockedDep {
+      name: "cicatrix.core"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.1.0"
+      commit: "8a1c871b5ab2666803d8a65c6661f2dfde6dd223"
+      hash: "blake3:0039cd1d01928fe61f80f112df5e11de41970eaf5b4fb88395cc20b28e12bd66"
+      path: "core"
+    }
+    LockedDep {
+      name: "cicatrix.disk"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.1.0"
+      commit: "8a1c871b5ab2666803d8a65c6661f2dfde6dd223"
+      hash: "blake3:ce145984aca88c9be538a8cd732a105c76da54e78a2171e32721d2e194952cdc"
+      path: "disk"
+      deps: ["cicatrix.core", "cicatrix.memo"]
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "cicatrix.engine"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.1.0"
+      commit: "8a1c871b5ab2666803d8a65c6661f2dfde6dd223"
+      hash: "blake3:60c0dd2dc322723b781804c027d0255559e05543c56876ec2acd4df4795a9ff4"
+      path: "engine"
+      deps: ["cicatrix.core", "cicatrix.disk", "cicatrix.graph", "cicatrix.memo", "cicatrix.obs"]
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "cicatrix.graph"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.1.0"
+      commit: "8a1c871b5ab2666803d8a65c6661f2dfde6dd223"
+      hash: "blake3:e5e787bba52e30229814902a49b02f8542264f8968491cee14ee409f6ea1de2d"
+      path: "graph"
+      deps: ["cicatrix.core", "cicatrix.memo"]
+    }
+    LockedDep {
+      name: "cicatrix.memo"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.1.0"
+      commit: "8a1c871b5ab2666803d8a65c6661f2dfde6dd223"
+      hash: "blake3:cf0acda7755972f7e1592f8be007cd45519cdb38e0f22cb462419613c5f271ff"
+      path: "memo"
+      deps: ["cicatrix.core"]
+    }
+    LockedDep {
+      name: "cicatrix.obs"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.1.0"
+      commit: "8a1c871b5ab2666803d8a65c6661f2dfde6dd223"
+      hash: "blake3:a2896caed459767eed243a4deb27a8db3b1ec3b82e8c6237c844acc620536cec"
+      path: "obs"
+      deps: ["cicatrix.core", "cicatrix.memo"]
+    }
+    LockedDep {
       name: "coag.campaign"
       url: "https://github.com/elcoosp/coag.git"
       version: "0.1.0"

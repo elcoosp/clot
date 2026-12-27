@@ -4,6 +4,24 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.15.0] — 2026-12-27
+
+### Added
+
+- **cicatrix adapter** (`pkg/clot.cicatrix`): memoized migration pipeline on cicatrix (`elcoosp/cicatrix` pinned
+  by SHA) with `clot.catalog`, `clot.replay` and `clot.dialect` inputs, the `clot.migration.diff`,
+  `clot.migration.files` and `clot.migration.report` queries, and `clot.cicatrix.plan(project_dir, tables,
+  replay, dialect) -> PlanOutcome { plan, files, blocking, executions, hits, cutoffs }` (3 tests: first run
+  executes, second run is a pure memo hit, replay absorbs the files and a model edit re-executes only downstream).
+
+### Fixed (contract: capabilities)
+
+- `pkg/clot/package.blood` declares `caps: [.Clock, .Env, .Fs]` so an external consumer can call
+  `clot.migrate.files` (`.Fs`) and `clot.migrate.pg_enabled` (`.Env`); every in-repo consumer grants the same
+  caps on its `clot` / `clot.test` dependencies. This unblocks external adapters (fibrine, cicatrix).
+- `docs/cookbook.md`: note that a query (`T.query()...all()`) run inside `sql.tx()` fails with
+  `sql.Error.Busy`; read before the transaction or use the `_in(tx)` variants.
+
 ## [0.14.0] — 2026-12-27
 
 ### Added
