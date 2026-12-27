@@ -4,7 +4,7 @@
 
 clot is pre-1.0 (0.x): only the latest tagged release on `main` receives security fixes. Older
 tags and branches are unsupported. The toolchain version is pinned in `workspace.blood` (currently
-Blood `0.0.23`); fixes ship against that pin.
+Blood `0.0.25`); fixes ship against that pin.
 
 ## Scope
 
@@ -44,10 +44,8 @@ prefer otherwise.
 - **PostgreSQL support is development-only**: the `sql.pg` / `pg` stack inherits the toolchain's
   unaudited crypto and TLS code. The `pg` CI job exercises a throwaway local `postgres:18-alpine`
   service; do not run it against data you care about.
-- **`examples/bloodbank-hyper`** is a standalone demo pinned to Blood `0.0.22` with a vendored,
-  unmodified copy of `clot` and `bloodbank-shared`. It is not a workspace member, is not built or
-  tested in CI, and is not supported; report findings in it only if they also affect the root
-  workspace on `0.0.23`.
+- **`examples/bloodbank-hyper`** is a demo (hyper-blood v0.5.0), a regular member of the root
+  workspace on Blood `0.0.25`: it is linted and tested in CI like the other examples.
 - SQL files and DDL passed to `clot migrate` / `create_sql` are executed as-is: reviewing them is
   the operator's responsibility.
 - Vulnerabilities in third-party dependencies (`sql`, `spatter`, `bsqlite`, `hyper`, …) should be
@@ -60,6 +58,6 @@ prefer otherwise.
 CI actions are pinned to full commit SHAs (tag in a trailing comment) and refreshed by
 `.github/dependabot.yml`. Workflows run with `permissions: contents: read`, no workflow reads a
 repository secret, and `run:` scripts do not interpolate `${{ … }}` expressions. The Blood
-installer is fetched from the mutable `v0.0.23` tag URL because the toolchain pin is a contract;
+installer is fetched from the mutable `v0.0.25` tag URL because the toolchain pin is a contract;
 a `Verify Blood version` step fails the job if the installed toolchain differs from
 `workspace.blood`.

@@ -58,7 +58,7 @@ examples/bloodbank-deploy/
   vercel.container.json         Container Runtime variant (services + static frontend, copy to repo root)
   vercel-deploy.workflow.yml    optional manual GitHub workflow (not active)
   api/bloodbank.mjs             Node Function: starts the Blood binary and proxies HTTP
-  scripts/install-blood.sh      installs pinned Blood toolchain 0.0.23
+  scripts/install-blood.sh      installs pinned Blood toolchain 0.0.25
   scripts/vercel-build.sh       Vercel build command (optional Blood build + BloodX build)
   test/wrapper.test.mjs         node --test suite for the wrapper (fake backend)
   test/fake-backend.mjs         stand-in Blood server used by the tests
@@ -128,13 +128,13 @@ Environment variables understood by the wrapper:
 `Dockerfile` (build context = repo root):
 
 1. `ubuntu:24.04` + `clang` (18) + `curl`, `git`;
-2. installs Blood 0.0.23 with the official installer;
+2. installs Blood 0.0.25 with the official installer;
 3. `blood pkg fetch` then `BLOOD_CPU=generic blood build "${API_ENTRY}" --release -o /out/bloodbank-api`;
 4. runtime stage: `ubuntu:24.04`, the binary at `/usr/local/bin/bloodbank-api`, `PORT=8080`,
    `BLOODBANK_DB=/tmp/bloodbank.db`.
 
 Build args: `API_ENTRY` (default `bloodbank_hyper.main`), `BLOOD_CPU` (default `generic`),
-`BLOOD_VERSION` (default `0.0.23`).
+`BLOOD_VERSION` (default `0.0.25`).
 
 Vercel settings: Framework preset **Container** (`vercel project update --framework container`),
 or use `vercel.container.json` with a `services` entry and rewrites
@@ -174,7 +174,7 @@ toolchain chain; the scratch files are not committed):
 docker build --platform linux/amd64 \
   -f examples/bloodbank-deploy/Dockerfile \
   --build-arg API_ENTRY=smoke.main -t bloodbank-smoke <scratch-context>
-# Ubuntu 24.04 + clang 18 installed, Blood 0.0.23 installed,
+# Ubuntu 24.04 + clang 18 installed, Blood 0.0.25 installed,
 # "ok: built smoke.main -> /out/bloodbank-api" (448856 bytes, release, BLOOD_CPU=generic)
 docker run --rm --platform linux/amd64 --entrypoint bash bloodbank-smoke -c \
   '/usr/local/bin/bloodbank-api & sleep 1; ...GET /api/health over /dev/tcp...'
@@ -190,7 +190,7 @@ real Vercel deploy.
 | `node --test examples/bloodbank-deploy/test/` | 6/6 pass |
 | `vercel.json` and `vercel.container.json` vs `https://openapi.vercel.sh/vercel.json` (ajv) | both VALID |
 | Wrapper + real hyper-blood binary (macOS arm64) | `/health` 200 via proxy |
-| Docker build of `Dockerfile` for `linux/amd64` (Ubuntu 24.04, Clang 18, Blood 0.0.23) | builds; binary answers HTTP 200 in the runtime stage |
+| Docker build of `Dockerfile` for `linux/amd64` (Ubuntu 24.04, Clang 18, Blood 0.0.25) | builds; binary answers HTTP 200 in the runtime stage |
 | `vercel deploy` | **not run** (no account, per the brief) |
 | `blood check` on the workspace | ok, no Blood packages added by this WP |
 

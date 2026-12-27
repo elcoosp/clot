@@ -1,12 +1,12 @@
 # bloodbank-bloody — Blood Bank API on bloodyapi
 
 Complete Blood Bank JSON API served by [bloodyapi](https://github.com/onurceri/bloodyapi) tag
-`v0.5.0` on Blood **0.0.23**, backed by the shared `bloodbank` data layer
+`v0.5.0` on Blood **0.0.25**, backed by the shared `bloodbank` data layer
 (`examples/bloodbank-shared`) and serving the shared BloodX frontend
 (`examples/bloodbank-web`).
 
 bloodyapi v0.5.0 declares Blood 0.0.19; no code changes were needed to compile and run it on
-0.0.23. The dependency is pinned by git tag, so `blood pkg update` always fetches the same
+0.0.25. The dependency is pinned by git tag, so `blood pkg update` always fetches the same
 revision.
 
 ## Layout
@@ -29,7 +29,7 @@ web/index.html                 placeholder served when WEB_DIR has no bundle
 
 ## Commands
 
-Run from the repository root unless noted (Blood 0.0.23 comes from `workspace.blood`):
+Run from the repository root unless noted (Blood 0.0.25 comes from `workspace.blood`):
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"

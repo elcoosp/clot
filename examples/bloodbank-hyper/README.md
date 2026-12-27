@@ -4,8 +4,8 @@ The Blood Bank JSON API on [hyper-blood](https://github.com/tunnckoCoreHQ/hyper-
 backed by the shared data layer `bloodbank` and the clot ORM. It implements the API contract of
 the shared BloodX frontend (`examples/bloodbank-web/README.md`, "API contract").
 
-It is a regular member of the root clot workspace (Blood **0.0.23**), like the other examples:
-hyper-blood `v0.5.0` fixed the 0.0.23 breakage (`http.HtmlBuf` moved to `pkg/html`, upstream issue
+It is a regular member of the root clot workspace (Blood **0.0.25**), like the other examples:
+hyper-blood `v0.5.0` fixed the 0.0.25 breakage (`http.HtmlBuf` moved to `pkg/html`, upstream issue
 #139), so no nested workspace, no vendored copy and one toolchain for every package.
 
 ## Build, test and serve
@@ -114,7 +114,7 @@ transfusions filtered in SQL by `patient_id`/`unit_id`. `POST /transfusions` cal
 `bloodbank.transfuse_at` (one transaction: compatibility matrix, unit status check, CAS and the
 transfusion insert stamped with the supplied `transfused_at` or the server clock).
 
-## Verified on this machine (macOS arm64, Blood 0.0.23)
+## Verified on this machine (macOS arm64, Blood 0.0.25)
 
 ```sh
 $ blood pkg update

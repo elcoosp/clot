@@ -8,7 +8,7 @@ your application's `main`. Commands and options verified in `pkg/clot.cli/README
 
 ## 0. Prerequisites
 
-Blood toolchain **0.0.23** (pinned in `workspace.blood`):
+Blood toolchain **0.0.25** (pinned in `workspace.blood`):
 
 ```sh
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
@@ -193,8 +193,8 @@ Useful companion commands:
 - `blood run app.main -- doctor` shows version, toolchain, dialect, paths and table count:
 
   ```text
-  clot 0.12.3
-  toolchain: 0.0.23
+  clot 0.13.0
+  toolchain: 0.0.25
   dialect: sqlite
   dir: migrations (present)
   db: app.db (absent)

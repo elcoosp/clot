@@ -7,8 +7,8 @@ same data over two different Blood web frameworks and renders both through a sin
 
 ```mermaid
 flowchart LR
-  WEB[examples/bloodbank-web<br/>BloodX SPA → dist/index.html] -->|?api=https://…| BLOODY[examples/bloodbank-bloody<br/>bloodyapi v0.5.0 · Blood 0.0.23]
-  WEB -->|?api=https://…| HYPER[examples/bloodbank-hyper<br/>hyper-blood v0.5.0 · Blood 0.0.23]
+  WEB[examples/bloodbank-web<br/>BloodX SPA → dist/index.html] -->|?api=https://…| BLOODY[examples/bloodbank-bloody<br/>bloodyapi v0.5.0 · Blood 0.0.25]
+  WEB -->|?api=https://…| HYPER[examples/bloodbank-hyper<br/>hyper-blood v0.5.0 · Blood 0.0.25]
   BLOODY --> SHARED[examples/bloodbank-shared<br/>package bloodbank: schema + operations]
   HYPER --> SHARED
   SHARED --> CLOT[pkg/clot + spatter + sql]
@@ -19,10 +19,10 @@ flowchart LR
 
 | Folder | Blood | What it is |
 | --- | --- | --- |
-| [`examples/bloodbank-shared`](../bloodbank-shared) | 0.0.23 | Data layer: `Donor`, `BloodUnit`, `Patient`, `Transfusion` (clot entities), relations, compatibility matrix, `stock_by_group`, `expiring_within`, `reserve_unit`, `transfuse` (transaction + CAS), histories, `tables()` + generated `migrations/0001_init.sql`; 10 tests. |
-| [`examples/bloodbank-bloody`](../bloodbank-bloody) | 0.0.23 | Complete JSON API on [bloodyapi](https://github.com/onurceri/bloodyapi) v0.5.0, backed by the shared package, serving the built frontend from `WEB_DIR`; 7 tests. |
-| [`examples/bloodbank-hyper`](../bloodbank-hyper) | 0.0.23 | Complete JSON API on [hyper-blood](https://github.com/tunnckoCoreHQ/hyper-blood) v0.5.0; 5 tests. |
-| [`examples/bloodbank-web`](../bloodbank-web) | 0.0.23 | Shared [BloodX](https://github.com/darylcecile/bloodx) single-page UI bundled into one `dist/index.html`, API base configurable via `?api=`; 3 tests. |
+| [`examples/bloodbank-shared`](../bloodbank-shared) | 0.0.25 | Data layer: `Donor`, `BloodUnit`, `Patient`, `Transfusion` (clot entities), relations, compatibility matrix, `stock_by_group`, `expiring_within`, `reserve_unit`, `transfuse` (transaction + CAS), histories, `tables()` + generated `migrations/0001_init.sql`; 10 tests. |
+| [`examples/bloodbank-bloody`](../bloodbank-bloody) | 0.0.25 | Complete JSON API on [bloodyapi](https://github.com/onurceri/bloodyapi) v0.5.0, backed by the shared package, serving the built frontend from `WEB_DIR`; 7 tests. |
+| [`examples/bloodbank-hyper`](../bloodbank-hyper) | 0.0.25 | Complete JSON API on [hyper-blood](https://github.com/tunnckoCoreHQ/hyper-blood) v0.5.0; 5 tests. |
+| [`examples/bloodbank-web`](../bloodbank-web) | 0.0.25 | Shared [BloodX](https://github.com/darylcecile/bloodx) single-page UI bundled into one `dist/index.html`, API base configurable via `?api=`; 3 tests. |
 | [`examples/bloodbank-deploy`](../bloodbank-deploy) | — | Vercel deployment prototype: static frontend, Container Dockerfile (Linux x86_64 binary), Node wrapper fallback. |
 
 ## API contract
@@ -56,7 +56,7 @@ blood pkg fetch
 # 1. Build the shared frontend (needs a WASI clang and wasm-ld, see examples/bloodbank-web/README.md)
 cd examples/bloodbank-web && python3 build.py && cd ../..
 
-# 2. Start one backend — bloodyapi on Blood 0.0.23
+# 2. Start one backend — bloodyapi on Blood 0.0.25
 cd examples/bloodbank-bloody
 PORT=8083 DATABASE=/tmp/bloodbank.db blood run bloodbank_bloody.main
 
@@ -65,8 +65,8 @@ python3 -m http.server 18000 --bind 127.0.0.1 --directory examples/bloodbank-web
 # http://127.0.0.1:18000/index.html?api=http://127.0.0.1:8083
 ```
 
-The hyper-blood backend is a regular member of the root **Blood 0.0.23** workspace since
-hyper-blood v0.5.0 fixed the 0.0.23 breakage (upstream issue #139): no nested workspace, no
+The hyper-blood backend is a regular member of the root **Blood 0.0.25** workspace since
+hyper-blood v0.5.0 fixed the 0.0.25 breakage (upstream issue #139): no nested workspace, no
 vendored copy, one toolchain for every example. The same
 frontend works against it with `?api=http://127.0.0.1:18090`.
 
@@ -76,6 +76,6 @@ frontend works against it with `?api=http://127.0.0.1:18090`.
   `examples/bloodbank-web`, output `dist`).
 - **Backend**: see [`examples/bloodbank-deploy`](../bloodbank-deploy). The recommended path is
   the Vercel Container Runtime (beta) with the provided `Dockerfile` (Ubuntu + Clang 18 + Blood
-  0.0.23 → Linux x86_64 binary, SQLite in `/tmp`, seeded at cold start); a Node wrapper that
+  0.0.25 → Linux x86_64 binary, SQLite in `/tmp`, seeded at cold start); a Node wrapper that
   spawns a bundled binary is also included and tested locally, but is not verified on a real
   Vercel deployment. SQLite in `/tmp` is per-instance and ephemeral: this is demo state.

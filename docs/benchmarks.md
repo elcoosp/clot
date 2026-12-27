@@ -1,7 +1,9 @@
 # clot benchmarks — honest and reproducible report
 
 Execution report for the `bench` benchmark (WP-9.1). The numbers below come from
-`bench/results.json` after a real run; they are not estimates. To re-measure:
+`bench/results.json` after a real run; they are not estimates. The workspace is now pinned to
+Blood **0.0.25**; the tables below were measured on Blood 0.0.23 and are kept until the next
+benchmark run. To re-measure:
 
 ```sh
 ./bench/run.sh            # release, 200 iterations (default)

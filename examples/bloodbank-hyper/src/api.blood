@@ -135,9 +135,9 @@ priv fn parse_days(value: Option<str>) -> u64 fails { ApiError } {
     days
 }
 
-/// Live layer over the shared `bloodbank` package. Blood 0.0.22 does not mark `sql.Db`
-/// shareable, so a hyper worker layer cannot need it as a service: each request opens the
-/// SQLite file through `sql.sqlite.Open` (WAL, busy timeout 5 s) and closes it at the end.
+/// Live layer over the shared `bloodbank` package. `sql.Db` is not shareable, so a hyper
+/// worker layer cannot need it as a service: each request opens the SQLite file through
+/// `sql.sqlite.Open` (WAL, busy timeout 5 s) and closes it at the end.
 /// The cost is one open/close per request; the benefit is no shared mutable connection state
 /// across hyper workers and no schema difference from the shared data layer.
 pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clock } {

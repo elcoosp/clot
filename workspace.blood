@@ -1,7 +1,7 @@
 /// clot workspace: the ORM (pkg/clot), its CLI (pkg/clot.cli) and its test helpers (pkg/clot.test).
-/// Pinned toolchain: the spec is verified against Blood 0.0.23.
+/// Pinned toolchain: the spec is verified against Blood 0.0.25.
 Workspace {
-    toolchain: "0.0.23"
+    toolchain: "0.0.25"
     members: ["pkg/*", "examples/blog", "examples/ci", "examples/inventory", "examples/bloodbank-shared", "examples/bloodbank-web", "examples/bloodbank-bloody", "examples/bloodbank-hyper", "bench"]
     grants: [
         Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Process, .Stdio, .Tty] }

@@ -8,7 +8,7 @@
     <a href="https://github.com/elcoosp/clot/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/clot/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
     <a href="https://github.com/elcoosp/clot/releases/latest"><img src="https://img.shields.io/github/v/release/elcoosp/clot?style=flat-square" alt="Latest version"/></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/elcoosp/clot?style=flat-square" alt="MIT license"/></a>
-    <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.23-blue?style=flat-square" alt="Blood 0.0.23"/></a>
+    <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.25-blue?style=flat-square" alt="Blood 0.0.25"/></a>
     <a href="docs/spec.md"><img src="https://img.shields.io/badge/SQL-SQLite%20%7C%20PostgreSQL%20(dev)-blue?style=flat-square" alt="SQLite runtime, PostgreSQL development-only"/></a>
   </p>
   <p>
@@ -23,11 +23,11 @@
 
 ## Quickstart
 
-Requires the **Blood 0.0.23** toolchain and `git`.
+Requires the **Blood 0.0.25** toolchain and `git`.
 
 ```bash
-curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh
-sh install.sh --version 0.0.23
+curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh
+sh install.sh --version 0.0.25
 export PATH="$HOME/.blood/bin:$PATH"
 
 git clone https://github.com/elcoosp/clot && cd clot
@@ -140,7 +140,7 @@ Exit codes: **0** ok, **1** blocked / drift / problem, **2** usage. The CLI is a
 
 ## Benchmarks
 
-Release build, Blood 0.0.23, single-threaded SQLite, Mac mini (Apple M4), 100 iterations. Full tables, p95, baselines, caveats and methodology live in [`docs/benchmarks.md`](docs/benchmarks.md); the reproduction script is [`./bench/run.sh`](bench/README.md).
+Release build, Blood 0.0.25, single-threaded SQLite, Mac mini (Apple M4), 100 iterations. Full tables, p95, baselines, caveats and methodology live in [`docs/benchmarks.md`](docs/benchmarks.md); the reproduction script is [`./bench/run.sh`](bench/README.md).
 
 | Scenario | ORM p50 | Baseline | Ratio |
 | --- | ---: | --- | ---: |
@@ -160,7 +160,7 @@ Release build, Blood 0.0.23, single-threaded SQLite, Mac mini (Apple M4), 100 it
 ## Status
 
 > [!WARNING]
-> **Pre-alpha (v0.10.0) on the Blood 0.0.23 toolchain.** Blood itself promises no backward compatibility before 1.0 and its crypto/TLS packages are unaudited, so treat clot as a hardened technical preview rather than a production guarantee.
+> **Pre-alpha (v0.10.0) on the Blood 0.0.25 toolchain.** Blood itself promises no backward compatibility before 1.0 and its crypto/TLS packages are unaudited, so treat clot as a hardened technical preview rather than a production guarantee.
 
 - **Runtime targets**: SQLite (`sql.sqlite`) is the supported path. The `pg` dialect, `clot introspect --pg` and PostgreSQL migrations are experimental and dev-only until the toolchain's crypto/TLS stack is audited.
 - **Tested in CI**: Ubuntu (`ubuntu-latest`) with 7 blocking jobs — `check`, `test`, `pbt`, `refusals`, `pg` (PostgreSQL 18 service), `bench --quick`, `docs`. Development is verified on macOS arm64. Windows is not tested.

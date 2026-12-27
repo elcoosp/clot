@@ -4,6 +4,17 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.13.0] — 2026-12-27
+
+### Changed
+
+- Toolchain upgraded **Blood 0.0.23 → 0.0.25** (`workspace.blood` pin, refreshed `package.lock`,
+  toolchain strings in doctor/bench/refusals/CI/deploy, docs and README badges). The 0.0.24
+  `blood rewrite` pass reports 0 files to change and 71 advisory notes (http.Pool `send`/`close`,
+  `clear`); no source rewrite was required.
+- `pkg/clot.aorte` (aorte dogfood) points at the aorte commit upgraded to 0.0.25.
+- `blood check`, `blood lint` (0 findings) and the workspace suite pass on 0.0.25 (323 tests).
+
 ## [0.12.3] — 2026-12-26
 
 ### Changed

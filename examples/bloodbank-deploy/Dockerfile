@@ -10,7 +10,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git clang \
  && rm -rf /var/lib/apt/lists/*
 
-ARG BLOOD_VERSION=0.0.23
+ARG BLOOD_VERSION=0.0.25
 RUN curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh" -o /tmp/install-blood.sh \
  && sh /tmp/install-blood.sh --version "${BLOOD_VERSION}" \
  && rm /tmp/install-blood.sh

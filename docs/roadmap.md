@@ -105,6 +105,8 @@
   wave-20 audit item. Release **v0.12.2**.
 - **Wave 23** (26/12): hyper-blood v0.5.0 unblocks 0.0.23 — `examples/bloodbank-hyper` joins the root
   workspace, nested 0.0.22 workspace and `vendor/` removed. Release **v0.12.3**.
+- **Wave 24** (27/12): toolchain upgrade **Blood 0.0.23 → 0.0.25** (contract), lock refresh, aorte dep on its
+  0.0.25 commit, version/doc sweep. Release **v0.13.0**.
 - Next: real Vercel
   deployment of the Container build; prepared-statement reuse for repeated queries; coverage evaluation.
 

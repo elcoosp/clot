@@ -5,13 +5,13 @@ A single-page Blood Bank UI (Dashboard, Donors, Units, Transfuse, History) rende
 talks to the shared Blood Bank JSON API, so the same build works against the hyper-blood or
 bloodyapi backend.
 
-## Verdict on BloodX (Blood 0.0.23)
+## Verdict on BloodX (Blood 0.0.25)
 
 BloodX builds and runs with the pinned toolchain, with two caveats:
 
-- Upstream targets Blood 0.0.21. With 0.0.23 the package types, tests and WASM build succeed
+- Upstream targets Blood 0.0.21. With 0.0.25 the package types, tests and WASM build succeed
   against rev `0ad714a56d66c2bdd642524b9688f5b3db35a91c`; only BloodX's test-only `verify`
-  dependency needed its lock ref bumped to `v0.0.23` (done in the spike copy, not in our tree).
+  dependency needed its lock ref bumped to `v0.0.25` (done in the spike copy, not in our tree).
 - BloodX messages carry no event payload and WASI has no sockets. The shell, tabs and the Refresh
   action are BloodX components with typed messages (`bloodbank.web.Msg`), while `assets/app.js`
   performs `fetch` and fills the rendered tables/forms after every `bloodx:render`. Lists and form
@@ -35,7 +35,7 @@ The upstream repository has no `LICENSE` file; confirm licensing before shipping
 
 ## Build
 
-Prerequisites: Blood 0.0.23 (`workspace.blood`), Python 3, and a WASI-capable clang plus
+Prerequisites: Blood 0.0.25 (`workspace.blood`), Python 3, and a WASI-capable clang plus
 `wasm-ld` — the bundle step is the same as BloodX's own `build.py`:
 
 ```sh
@@ -47,7 +47,7 @@ cd examples/bloodbank-web
 python3 build.py
 ```
 
-Tested on macOS arm64 (Blood 0.0.23) with Homebrew LLVM 23 (`/opt/homebrew/opt/llvm/bin/clang`)
+Tested on macOS arm64 (Blood 0.0.25) with Homebrew LLVM 23 (`/opt/homebrew/opt/llvm/bin/clang`)
 and Rust's `rust-lld` symlinked as `wasm-ld` for `BLOOD_WASM_LD` (Homebrew's `llvm` does not
 ship `wasm-ld`; `brew install lld` also provides one). `build.py` locates BloodX's `runtime.js`
 from the fetched package cache (`~/.cache/blood/v1/pkgs/<hash>/`); set `BLOODX_RUNTIME` to override.

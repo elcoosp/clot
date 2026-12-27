@@ -1,6 +1,6 @@
 # Concurrency, transactions, and retries — clot
 
-> Verified against Blood 0.0.23, `pkg/sql` and `sql.sqlite` from the toolchain.
+> Verified against Blood 0.0.25, `pkg/sql` and `sql.sqlite` from the toolchain.
 > Examples compiled and executed by `pkg/clot/concurrency_tests.blood`
 > (`blood test pkg/clot -k "concurrency:"`). Real file-backed WAL evidence lives in
 > `pkg/clot/disk_concurrency_tests.blood` (`blood test pkg/clot -k "disk concurrency"`).
