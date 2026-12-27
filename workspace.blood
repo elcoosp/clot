@@ -9,6 +9,7 @@ Workspace {
         Grant { via: ["sql.pg", "pg", "tls"], caps: [.Fs] }
         Grant { via: ["sql.pg", "pg", "tls.io"], caps: [.Fs, .Net] }
         Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["coag.campaign", "coag.fit"], caps: [.Fs] }
         Grant { via: ["aorte", "config"], caps: [.Env, .Fs] }
     ]
 }

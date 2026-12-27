@@ -20,3 +20,6 @@
 
 # Bench output (regenerated on every run)
 bench/results.json
+
+# coag corpora and gate ledgers (ledger/clot.jsonl is committed)
+.coag/

@@ -1,0 +1,95 @@
+/// coag target: migration file invariants — `verify_files` accepts a strictly increasing, valid,
+/// marked set, rejects every broken shape, and `next_version` stays above the maximum version.
+namespace clot.fuzz
+
+priv fn fl_names() -> Vec<str> {
+    let v: Vec<str> = []
+    v.push("init")
+    v.push("add_posts")
+    v.push("a1_b2")
+    v.push("z9")
+    v
+}
+
+priv fn fl_safe_ups() -> Vec<str> {
+    let v: Vec<str> = []
+    v.push("CREATE TABLE b(x TEXT);")
+    v.push("ALTER TABLE a ADD COLUMN c TEXT;")
+    v.push("-- clot: destructive (drop)\nDROP TABLE a;")
+    v
+}
+
+@derive(Copy)
+pub struct FilesTarget {}
+
+impl coag.campaign.Target for FilesTarget {
+    fn name() -> str { "clot.migrate.verify_files" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let names: Vec<str> = fl_names()
+        let ups: Vec<str> = fl_safe_ups()
+        let edges: Vec<coag.corpus.EdgeBucket> = []
+        let count: u64 = tape.uint_span(1u64, 4u64)
+        edges.push(coag.corpus.EdgeBucket { slot: 0u32, bucket: count.to_u8() })
+        let files: Vec<clot.MigrationFile> = []
+        let last: i64 = 0i64
+        for i in 0u64..count {
+            let name: str = names[tape.uint_span(0u64, names.len() - 1u64)].clone()
+            let up: str = if i == 0u64 {
+                "CREATE TABLE a(id INTEGER PRIMARY KEY);"
+            } else {
+                ups[tape.uint_span(0u64, ups.len() - 1u64)].clone()
+            }
+            let version: i64 = last + 1i64 + tape.uint_span(0u64, 2u64).to_i64()
+            last = version
+            files.push(clot.MigrationFile {
+                version: version, name: name, up: up, destructive: false,
+            })
+        }
+        let good: Vec<clot.Problem> = clot.migrate.verify_files(files.view_of())
+        if good.len() != 0u64 {
+            let id: verify.FailureId = verify.FailureId.in_suite(
+                "clot.fuzz", "files", verify.FailureKind.Custom("valid-set-rejected"),
+            )
+            return coag.campaign.Coverage.fail(id, "verify_files rejected a strictly increasing valid set")
+        }
+        let nv: i64 = clot.migrate.next_version(files.view_of())
+        if nv <= last {
+            let id: verify.FailureId = verify.FailureId.in_suite(
+                "clot.fuzz", "files", verify.FailureKind.Custom("next-version-not-above-max"),
+            )
+            return coag.campaign.Coverage.fail(id, "next_version ${nv} <= max ${last}")
+        }
+        let fname: str = clot.migrate.file_name(last, files[0u64].name.clone())
+        if fname.len() < 9u64 || !fname.ends_with(".sql") || !fname.contains("_") {
+            let id: verify.FailureId = verify.FailureId.in_suite(
+                "clot.fuzz", "files", verify.FailureKind.Custom("file-name-shape"),
+            )
+            return coag.campaign.Coverage.fail(id, "file_name produced ${fname}")
+        }
+
+        // one broken variant
+        let broken: Vec<clot.MigrationFile> = files.clone()
+        let mode: u64 = tape.uint_span(0u64, 3u64)
+        edges.push(coag.corpus.EdgeBucket { slot: 1u32, bucket: mode.to_u8() })
+        if mode == 0u64 && count >= 2u64 {
+            // duplicate version: the second file collides with the first one
+            broken[1u64].version = broken[0u64].version
+        } else if mode == 1u64 {
+            broken[0u64].up = ""
+        } else if mode == 2u64 {
+            broken[0u64].up = "DROP TABLE a;"
+        } else {
+            broken[0u64].name = "Bad Name!"
+        }
+        // only check the ordering variant when a single file exists: a bump still collides
+        let bad: Vec<clot.Problem> = clot.migrate.verify_files(broken.view_of())
+        if bad.len() == 0u64 {
+            let id: verify.FailureId = verify.FailureId.in_suite(
+                "clot.fuzz", "files", verify.FailureKind.Custom("broken-set-accepted"),
+            )
+            return coag.campaign.Coverage.fail(id, "verify_files accepted a broken migration set (mode ${mode})")
+        }
+        edges.push(coag.corpus.EdgeBucket { slot: 2u32, bucket: bad.len().to_u8() })
+        coag.campaign.Coverage.hit(move edges)
+    }
+}

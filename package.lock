@@ -49,6 +49,52 @@ Lock {
       path: "pkg/cache"
     }
     LockedDep {
+      name: "coag.campaign"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.1.0"
+      commit: "e28edde633ad3c5d0a9d3be6935238d61d4732cf"
+      hash: "blake3:4f29cad2a072828e5bbe8fcb90f4bfa77e6b16ce550674921bef1897da546a26"
+      path: "campaign"
+      deps: ["coag.corpus", "coag.cov", "coag.fit", "coag.report", "verify"]
+      caps: [.Clock, .Env, .Fs, .Scheduler]
+    }
+    LockedDep {
+      name: "coag.corpus"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.1.0"
+      commit: "e28edde633ad3c5d0a9d3be6935238d61d4732cf"
+      hash: "blake3:c49f64689de0ce81c9cd4eb842658d1fa0387b6486725b1640bcb8b0d8cc7b5f"
+      path: "corpus"
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "coag.cov"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.1.0"
+      commit: "e28edde633ad3c5d0a9d3be6935238d61d4732cf"
+      hash: "blake3:33b79205575a7e4febc284472035c0681d9d9a21fef1409c6306c5d261fc9e21"
+      path: "cov"
+    }
+    LockedDep {
+      name: "coag.fit"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.1.0"
+      commit: "e28edde633ad3c5d0a9d3be6935238d61d4732cf"
+      hash: "blake3:7b1e67ac69e6b251b0b12413630cf6e6ad80b1ecbb26a00b8517d386494c4761"
+      path: "fit"
+      deps: ["coag.corpus", "coag.cov"]
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "coag.report"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.1.0"
+      commit: "e28edde633ad3c5d0a9d3be6935238d61d4732cf"
+      hash: "blake3:6eb09e709f08b946a0ddc0d7de97012a5daef0bdbd09d92a8e0f8410e13dee63"
+      path: "report"
+      caps: [.Fs]
+    }
+    LockedDep {
       name: "config"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -221,7 +267,6 @@ Lock {
       commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
       hash: "blake3:aba798d9b2015ce8b0b00bd7c4b261c4eb4dce4e5ebe5681493b44d6226e4b0a"
       path: "pkg/verify"
-      test_only: true
     }
   ]
 }

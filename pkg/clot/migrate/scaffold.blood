@@ -217,18 +217,30 @@ priv fn pascal_name(raw: str) -> str from {} {
 priv fn attr_escape(s: str) -> str from {} {
     let out: str = std.text.with_capacity(s.len() + 8u64)
     let n: u64 = s.len()
-    for i in 0u64..n {
+    let i: u64 = 0u64
+    while i < n {
         let b: u8 = std.text.byte(s, i)
         if b == 92u8 {
             std.text.push(mut out, "\\\\")
+            i += 1u64
         } else if b == 34u8 {
             std.text.push(mut out, "\\\"")
+            i += 1u64
         } else if b == 36u8 {
             std.text.push(mut out, "$$$$")
+            i += 1u64
         } else if b == 10u8 || b == 13u8 {
             std.text.push(mut out, " ")
-        } else {
+            i += 1u64
+        } else if b < 128u8 {
             std.text.push(mut out, s[i..i + 1u64])
+            i += 1u64
+        } else {
+            // Copy a whole UTF-8 sequence: slicing inside one traps the boundary check.
+            let width: u64 = if (b & 224u8) == 192u8 { 2u64 } else if (b & 240u8) == 224u8 { 3u64 } else if (b & 248u8) == 240u8 { 4u64 } else { 1u64 }
+            let end: u64 = if i + width <= n { i + width } else { n }
+            std.text.push(mut out, s[i..end])
+            i = end
         }
     }
     out

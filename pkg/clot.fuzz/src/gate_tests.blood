@@ -1,0 +1,133 @@
+/// coag gate for clot: three campaigns (scaffold, diff, migration files) must pass, and their
+/// coverage must not regress against the committed `ledger/clot.jsonl` baseline.
+namespace clot.fuzz
+
+priv fn env_u64(name: str, fallback: u64) -> u64 needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        Option.Some(v) => {
+            let parsed: u64 = std.num.parse_u64(v.trim()) ?? fallback
+            if parsed == 0u64 { fallback } else { parsed }
+        },
+        Option.None => fallback,
+    }
+}
+
+priv fn gate_seed(kind: str) -> u64 needs { std.sys.Env } {
+    let bump: u64 = match std.sys.Env.var("CLOT_FUZZ_SEED") {
+        Option.Some(v) => std.num.parse_u64(v.trim()) ?? 0u64,
+        Option.None => 0u64,
+    }
+    let base: u64 = if kind == "scaffold" { 0xC1F7_0001u64 }
+        else if kind == "diff" { 0xC1F7_0002u64 }
+        else { 0xC1F7_0003u64 }
+    base ^ bump
+}
+
+/// CI gate budget: 512 execs per campaign. Override with `CLOT_FUZZ_EXECS` for a longer soak.
+priv fn gate_execs() -> u64 needs { std.sys.Env } { env_u64("CLOT_FUZZ_EXECS", 512u64) }
+
+test "coag gate: scaffold, diff and files campaigns pass with no coverage regression" {
+    provide { std.sys.SystemFs } {
+        provide { std.sys.Clock.Live } {
+            provide { std.sys.SystemEnv } {
+                provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+                    std.sys.Fs.make_dir_all(".coag/gate")?
+                    let tmp = std.r#test.TempDir.with_prefix("clot-coag-gate")?
+                    defer std.r#test.TempDir.close_quiet(move tmp)
+                    let root: str = std.r#test.TempDir.path(tmp)
+                    let current: str = ".coag/gate/ledger.jsonl"
+                    if std.sys.Fs.exists(current)? { std.sys.Fs.remove(current)? }
+
+                    let r1: coag.campaign.Run = coag.campaign.run<ScaffoldTarget>(coag.campaign.Options {
+                        name: "clot-scaffold",
+                        seed: gate_seed("scaffold"),
+                        workers: 4u64,
+                        max_execs: gate_execs(),
+                        stop_on_failure: true,
+                        corpus: coag.corpus.Options { dir: std.path.join(root, "scaffold"), max_entries: 1024u64 },
+                        ledger: current.clone(),
+                    })?
+                    assert r1.failures.len() == 0u64
+                    let r2: coag.campaign.Run = coag.campaign.run<DiffTarget>(coag.campaign.Options {
+                        name: "clot-diff",
+                        seed: gate_seed("diff"),
+                        workers: 4u64,
+                        max_execs: gate_execs(),
+                        stop_on_failure: true,
+                        corpus: coag.corpus.Options { dir: std.path.join(root, "diff"), max_entries: 1024u64 },
+                        ledger: current.clone(),
+                    })?
+                    assert r2.failures.len() == 0u64
+                    let r3: coag.campaign.Run = coag.campaign.run<FilesTarget>(coag.campaign.Options {
+                        name: "clot-files",
+                        seed: gate_seed("files"),
+                        workers: 4u64,
+                        max_execs: gate_execs(),
+                        stop_on_failure: true,
+                        corpus: coag.corpus.Options { dir: std.path.join(root, "files"), max_entries: 1024u64 },
+                        ledger: current.clone(),
+                    })?
+                    assert r3.failures.len() == 0u64
+
+                    let soak: bool = match std.sys.Env.var("CLOT_FUZZ_SOAK") {
+                        Option.Some(v) => v == "1",
+                        Option.None => false,
+                    }
+                    if !soak {
+                        let base: str = "ledger/clot.jsonl"
+                        for line in 0u64..3u64 {
+                            let verdict: coag.report.Verdict = coag.report.ratchet_at(base, line, current, line)?
+                            assert verdict is coag.report.Verdict.Pass
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Refresh helper: `CLOT_FUZZ_BASELINE=1 blood test pkg/clot.fuzz -k "coag baseline"`.
+test "coag baseline: refresh ledger/clot.jsonl (opt-in via CLOT_FUZZ_BASELINE=1)" {
+    provide { std.sys.SystemFs } {
+        provide { std.sys.Clock.Live } {
+            provide { std.sys.SystemEnv } {
+                provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+                    let on: bool = match std.sys.Env.var("CLOT_FUZZ_BASELINE") {
+                        Option.Some(v) => v == "1",
+                        Option.None => false,
+                    }
+                    assert on || !on
+                    if on {
+                        std.sys.Fs.make_dir_all(".coag/baseline")?
+                        let tmp = std.r#test.TempDir.with_prefix("clot-coag-base")?
+                        defer std.r#test.TempDir.close_quiet(move tmp)
+                        let root: str = std.r#test.TempDir.path(tmp)
+                        let out: str = "ledger/clot.jsonl"
+                        if std.sys.Fs.exists(out)? { std.sys.Fs.remove(out)? }
+                        let r1: coag.campaign.Run = coag.campaign.run<ScaffoldTarget>(coag.campaign.Options {
+                            name: "clot-scaffold", seed: gate_seed("scaffold"), workers: 4u64, max_execs: gate_execs(),
+                            stop_on_failure: true,
+                            corpus: coag.corpus.Options { dir: std.path.join(root, "scaffold"), max_entries: 1024u64 },
+                            ledger: out.clone(),
+                        })?
+                        assert r1.failures.len() == 0u64
+                        let r2: coag.campaign.Run = coag.campaign.run<DiffTarget>(coag.campaign.Options {
+                            name: "clot-diff", seed: gate_seed("diff"), workers: 4u64, max_execs: gate_execs(),
+                            stop_on_failure: true,
+                            corpus: coag.corpus.Options { dir: std.path.join(root, "diff"), max_entries: 1024u64 },
+                            ledger: out.clone(),
+                        })?
+                        assert r2.failures.len() == 0u64
+                        let r3: coag.campaign.Run = coag.campaign.run<FilesTarget>(coag.campaign.Options {
+                            name: "clot-files", seed: gate_seed("files"), workers: 4u64, max_execs: gate_execs(),
+                            stop_on_failure: true,
+                            corpus: coag.corpus.Options { dir: std.path.join(root, "files"), max_entries: 1024u64 },
+                            ledger: out.clone(),
+                        })?
+                        assert r3.failures.len() == 0u64
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,177 @@
+/// coag target: `clot.migrate.scaffold_sqlite` never emits an interpolating string literal and is
+/// deterministic for any catalog, including hostile table, column, default and FK names.
+namespace clot.fuzz
+
+priv fn sf_names() -> Vec<str> {
+    let v: Vec<str> = []
+    v.push("users")
+    v.push("t$${x}")
+    v.push("a$${std.sys.Process.exit(9)}")
+    v.push("q\"t")
+    v.push("back\\slash")
+    v.push("new\nline")
+    v.push("_2fa")
+    v.push("utf8_café")
+    v.push("very_long_name_0123456789_0123456789_0123456789_0123456789")
+    v
+}
+
+priv fn sf_col_names() -> Vec<str> {
+    let v: Vec<str> = []
+    v.push("id")
+    v.push("name")
+    v.push("c$${boom}")
+    v.push("q\"c")
+    v.push("back\\c")
+    v.push("2fa")
+    v.push("x")
+    v.push("")
+    v
+}
+
+priv fn sf_types() -> Vec<str> {
+    let v: Vec<str> = []
+    v.push("INTEGER")
+    v.push("TEXT")
+    v.push("REAL")
+    v.push("BLOB")
+    v.push("NUMERIC")
+    v.push("VARCHAR(64)")
+    v.push("HUGEINT")
+    v
+}
+
+priv fn sf_defaults() -> Vec<Option<str>> {
+    let v: Vec<Option<str>> = []
+    v.push(Option<str>.None)
+    v.push(Option.Some("0"))
+    v.push(Option.Some("'plain'"))
+    v.push(Option.Some("'$${boom}'"))
+    v.push(Option.Some("CURRENT_TIMESTAMP"))
+    v.push(Option.Some("'a\nb'"))
+    v.push(Option.Some("1 + 2"))
+    v
+}
+
+/// True when every `$` byte is followed by another `$` (so no `${` interpolation can start).
+priv fn dollar_symbols_paired(src: str) -> bool {
+    let i: u64 = 0u64
+    while i < src.len() {
+        if std.text.byte(src, i) == 36u8 {
+            if i + 1u64 >= src.len() { return false }
+            if std.text.byte(src, i + 1u64) != 36u8 { return false }
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    true
+}
+
+priv fn sf_catalog(mut tape: std.Tape) -> clot.migrate.Catalog {
+    let names: Vec<str> = sf_names()
+    let cnames: Vec<str> = sf_col_names()
+    let types: Vec<str> = sf_types()
+    let defs: Vec<Option<str>> = sf_defaults()
+    let ntables: u64 = tape.uint_span(0u64, 4u64)
+    let tables: Vec<clot.migrate.TableCat> = []
+    for ti in 0u64..ntables {
+        let tname: str = names[tape.uint_span(0u64, names.len() - 1u64)].clone()
+        let ncols: u64 = tape.uint_span(1u64, 4u64)
+        let cols: Vec<clot.migrate.ColCat> = []
+        for ci in 0u64..ncols {
+            let cname: str = cnames[tape.uint_span(0u64, cnames.len() - 1u64)].clone()
+            let ty: str = types[tape.uint_span(0u64, types.len() - 1u64)].clone()
+            let not_null: bool = tape.uint_span(0u64, 1u64) == 1u64
+            let pk: bool = ci == 0u64 && tape.uint_span(0u64, 1u64) == 1u64
+            let unique: bool = tape.uint_span(0u64, 1u64) == 1u64
+            let def: Option<str> = defs[tape.uint_span(0u64, defs.len() - 1u64)].clone()
+            cols.push(clot.migrate.ColCat {
+                name: cname,
+                sql_type: ty,
+                not_null: not_null,
+                default_expr: def,
+                pk: pk,
+                unique: unique,
+            })
+        }
+        let fks: Vec<clot.migrate.FkCat> = []
+        if tape.uint_span(0u64, 1u64) == 1u64 && ncols > 1u64 {
+            fks.push(clot.migrate.FkCat {
+                from: cols[1u64].name.clone(),
+                to_table: names[tape.uint_span(0u64, names.len() - 1u64)].clone(),
+                to_col: cnames[tape.uint_span(0u64, cnames.len() - 1u64)].clone(),
+                on_delete: "CASCADE$${z}",
+                on_update: "NO ACTION",
+            })
+        }
+        tables.push(clot.migrate.TableCat {
+            name: tname,
+            columns: cols.clone(),
+            fks: fks,
+            indexes: [],
+        })
+    }
+    clot.migrate.Catalog { tables: tables }
+}
+
+/// Random catalog → scaffold: dollar pairing, determinism and one struct + field per catalog row.
+@derive(Copy)
+pub struct ScaffoldTarget {}
+
+impl coag.campaign.Target for ScaffoldTarget {
+    fn name() -> str { "clot.scaffold_sqlite" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let edges: Vec<coag.corpus.EdgeBucket> = []
+        let cat: clot.migrate.Catalog = sf_catalog(mut tape)
+        edges.push(coag.corpus.EdgeBucket { slot: 0u32, bucket: cat.tables.len().to_u8() })
+        edges.push(coag.corpus.EdgeBucket { slot: 1u32, bucket: (if cat.tables.len() > 0u64 { cat.tables[0u64].columns.len() } else { 0u64 }).to_u8() })
+        edges.push(coag.corpus.EdgeBucket { slot: 2u32, bucket: (if cat.tables.len() > 0u64 && cat.tables[0u64].fks.len() > 0u64 { 1u8 } else { 0u8 }) })
+        let a: str = clot.migrate.scaffold_sqlite(cat)
+        let b: str = clot.migrate.scaffold_sqlite(cat)
+        if a != b {
+            let id: verify.FailureId = verify.FailureId.in_suite(
+                "clot.fuzz", "scaffold", verify.FailureKind.Custom("not-deterministic"),
+            )
+            return coag.campaign.Coverage.fail(id, "two scaffolds of the same catalog differ")
+        }
+        if !dollar_symbols_paired(a) {
+            let id: verify.FailureId = verify.FailureId.in_suite(
+                "clot.fuzz", "scaffold", verify.FailureKind.Custom("dollar-not-escaped"),
+            )
+            return coag.campaign.Coverage.fail(id, "a `$` in the scaffold is not doubled")
+        }
+        let expected_tables: u64 = cat.tables.len()
+        let expected_cols: u64 = {
+            let n: u64 = 0u64
+            for i in 0u64..cat.tables.len() { n += cat.tables[i].columns.len() }
+            n
+        }
+        let structs: u64 = count_sub(a, "pub struct ")
+        let fields: u64 = count_sub(a, "\n    pub ")
+        if structs != expected_tables || fields != expected_cols {
+            let id: verify.FailureId = verify.FailureId.in_suite(
+                "clot.fuzz", "scaffold", verify.FailureKind.Custom("shape-mismatch"),
+            )
+            return coag.campaign.Coverage.fail(
+                id,
+                "scaffold shape ${structs}/${fields} != catalog ${expected_tables}/${expected_cols}",
+            )
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
+priv fn count_sub(s: str, needle: str) -> u64 {
+    let n: u64 = 0u64
+    let nl: u64 = needle.len()
+    if nl == 0u64 || s.len() < nl { return 0u64 }
+    for i in 0u64..(s.len() - nl + 1u64) {
+        let hit: bool = true
+        for j in 0u64..nl {
+            if std.text.byte(s, i + j) != std.text.byte(needle, j) { hit = false }
+        }
+        if hit { n += 1u64 }
+    }
+    n
+}

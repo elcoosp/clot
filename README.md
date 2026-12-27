@@ -157,6 +157,35 @@ Release build, Blood 0.0.25, single-threaded SQLite, Mac mini (Apple M4), 100 it
 > [!NOTE]
 > The host was shared and loaded (load average ≈ 37–55) during the 2026-12-25 run, so p50 values are indicative; `min` is the stable lower bound and sits at or below the original 0.0.21 release (`crud.create` min 7.5 µs vs 9.1 µs). The `N+1` baseline is a naive per-parent query, included to show batching, not a rival ORM.
 
+## Fuzzing
+
+clot runs its own fuzzing campaigns with [coag](https://github.com/elcoosp/coag) (pinned by SHA
+in `pkg/clot.fuzz/package.blood`). The `pkg/clot.fuzz` package defines three targets, each a
+property family driven by coag's deterministic tape, shrinker and `bt1_` witnesses:
+
+| Target | Property |
+| --- | --- |
+| `clot.scaffold_sqlite` | any catalog (hostile `$`, quotes, backslashes, newlines, UTF-8 names) scaffolds deterministically, doubles every `$`, and emits one struct/field per table/column |
+| `clot.migrate.diff` | no destructive step escapes while a problem exists, no table gets two `CREATE TABLE` steps, a valid `--rename` emits exactly one step with no stale FK/index problem, and different catalogs never diff to an empty plan |
+| `clot.migrate.verify_files` | strictly increasing, valid, marked migrations pass `verify_files`; duplicate versions, empty `up`, unmarked `DROP` and bad names are rejected; `next_version` stays above the max |
+
+```sh
+# CI gate (512 execs per campaign) with the coverage ratchet against ledger/clot.jsonl
+blood test pkg/clot.fuzz -k "coag gate"
+
+# longer soak: 50 000 execs per campaign, another seed, no ratchet
+CLOT_FUZZ_SOAK=1 CLOT_FUZZ_EXECS=50000 CLOT_FUZZ_SEED=7 blood test pkg/clot.fuzz -k "coag gate"
+
+# refresh the reference ledger after a deliberate coverage change
+CLOT_FUZZ_BASELINE=1 blood test pkg/clot.fuzz -k "coag baseline"
+```
+
+The reference ledger is [`ledger/clot.jsonl`](ledger/clot.jsonl); the corpora live under
+`.coag/` (ignored). The first campaign found a real defect: `attr_escape` sliced a UTF-8 name in
+the middle of a character (`utf8_boundary` trap on a `café`-style identifier), fixed in
+`scaffold.blood` with a regression test. The suites from `fuzz/` (Python `differential.py` and
+`orm_differential.py`) still cover SQL generation and the ORM runtime.
+
 ## Status
 
 > [!WARNING]

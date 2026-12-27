@@ -4,6 +4,24 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.14.0] — 2026-12-27
+
+### Added
+
+- **coag dogfooding** (`pkg/clot.fuzz`): three property targets — `clot.scaffold_sqlite`,
+  `clot.migrate.diff`, `clot.migrate.verify_files` — with a CI gate (512 execs per campaign plus a
+  coverage ratchet against the committed `ledger/clot.jsonl`), env overrides for longer soaks
+  (`CLOT_FUZZ_EXECS`, `CLOT_FUZZ_SEED`, `CLOT_FUZZ_SOAK`) and a baseline refresh helper.
+  coag is a GitHub dependency pinned by SHA (`elcoosp/coag` 9dfef5a).
+- `README.md` "Fuzzing" section.
+
+### Fixed
+
+- `clot migrate scaffold`: `attr_escape` no longer slices a UTF-8 name inside a character (the
+  `utf8_boundary` trap found by the first coag campaign); non-ASCII identifiers are preserved,
+  with a regression test.
+- `tests: 8 scaffold tests.
+
 ## [0.13.0] — 2026-12-27
 
 ### Changed
