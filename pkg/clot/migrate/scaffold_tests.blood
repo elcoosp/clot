@@ -148,7 +148,7 @@ test "scaffold: hostile identifiers and defaults are inert (dollar escaped)" {
 
 test "scaffold: non-ASCII identifiers are preserved, not sliced mid-character" {
     let t = TableCat {
-        name: "café_t".clone(),
+        name: "café_t",
         columns: [
             col("id", "INTEGER", false, Option<str>.None, true, false),
             col("café_col", "TEXT", false, Option.Some("'héllo'"), false, false),
