@@ -57,7 +57,7 @@ no changes
 - **No N+1**: `R.load(parents)` batches `has_many`, `has_one`, `belongs_to` and `many_to_many` in chunked `IN` queries (one query per relation, two for `many_to_many`); per-parent limits run in SQL through `ROW_NUMBER() OVER (PARTITION BY …)`.
 - **Optimistic locking and soft delete**: `version: true` turns `save`/`patch_at` into compare-and-swap returning `Conflict { expected, actual }`; `@derive(clot.SoftDelete)` adds `alive`, `soft_delete` and `restore` without hiding rows implicitly.
 - **SQLite first, PostgreSQL opt-in**: the same derivations compile for the `sqlite` (default) or `pg` dialect, with introspection for both (`clot introspect --db PATH` or `--pg URL`) and a matching portable window SQL for relations.
-- **Safety checked in tests**: values are bound, identifiers are quoted at query and derive time, CLI errors escape control characters. 328 workspace tests (unit, in-memory SQLite, CLI e2e, PostgreSQL recorder), 50 byte-for-byte migration golden plans, 12 compile-fail refusal cases, and differential fuzzing against `sqlite3` (4 000 ORM operations and thousands of DDL cases, 0 divergences).
+- **Safety checked in tests**: values are bound, identifiers are quoted at query and derive time, CLI errors escape control characters. 328 workspace tests, 50 byte-for-byte migration golden plans, 12 compile-fail refusal cases, and differential fuzzing against `sqlite3` (4 000 ORM operations and thousands of DDL cases, 0 divergences).
 - **Small runtime surface**: `fails { sql.Error }` errors are never wrapped, `clot.test` provides an in-memory harness and `sql.QueryBudget`, and `clot.LogQueries` / `clot.Observer` expose per-query observability without reading the clock.
 
 ## How it works
@@ -185,34 +185,6 @@ The reference ledger is [`ledger/clot.jsonl`](ledger/clot.jsonl); the corpora li
 the middle of a character (`utf8_boundary` trap on a `café`-style identifier), fixed in
 `scaffold.blood` with a regression test. The suites from `fuzz/` (Python `differential.py` and
 `orm_differential.py`) still cover SQL generation and the ORM runtime.
-
-## Integrations
-
-The workspace ships the core library and its dogfood packages side by side:
-
-| Package | Role |
-| --- | --- |
-| `pkg/clot` | core ORM: entities, relations, migration catalog, diff, planner |
-| `pkg/clot.cli` | the CLI as a library: `run(tables, argv) -> u8`, `help_text()`, plan formatting, migration files |
-| `pkg/clot.test` | in-memory SQLite harness and `sql.QueryBudget` |
-| `pkg/clot.fuzz` | [coag](https://github.com/elcoosp/coag) fuzzing targets and the coverage ratchet (see [Fuzzing](#fuzzing)) |
-| `pkg/clot.cicatrix` | [cicatrix](https://github.com/elcoosp/cicatrix) adapter: `clot.cicatrix.plan(project_dir, tables, replay, dialect)` turns the migration plan into a `PlanOutcome { plan, files, blocking, executions, hits, cutoffs }`, exposed as the cicatrix queries `clot.migration.diff`, `clot.migration.files` and `clot.migration.report` over the `clot.catalog`, `clot.replay` and `clot.dialect` inputs |
-| `pkg/clot.aorte` | [aorte](https://github.com/elcoosp/aorte) dogfood: generates the man page, Markdown help and shell completions from `clot.cli.help_text()` |
-
-Because `clot` reads the filesystem (migrations, snapshots) and the clock/environment, a consumer
-manifest grants those capabilities explicitly. The core package widens to `.Clock`, `.Env`, `.Fs`:
-
-```blood
-// your package.blood
-deps: [
-    Dep { name: "clot", caps: [.Clock, .Env, .Fs] },
-    Dep { name: "clot.cli", caps: [.Clock, .Env, .Fs] },
-]
-```
-
-and the root `workspace.blood` approves them with a `Grant` for the calling package
-(`Grant { via: ["clot.cli", "clot.migrate"], caps: [.Fs] }`). Every in-repo consumer
-(`clot.cli`, `clot.test`, `clot.fuzz`, `clot.cicatrix`, `clot.aorte`) grants the same on its `clot` deps.
 
 ## Status
 
