@@ -4,6 +4,20 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.15.1] — 2026-12-29
+
+### Changed (contract: toolchain)
+
+- Upgraded to **Blood 0.0.26** (`workspace.blood`, `package.lock`, README/CI/doc pins); reviewed
+  `UPGRADE.md` and `api-diff.txt`, applied the mechanical rewrite, and hand-fixed the wider rules:
+  - `pkg/clot/golden_sql_tests.blood` now handles the new `sql.RecordedCall.BeginWithForeignKeys` variant.
+  - `examples/bloodbank-bloody` declares its direct `clot` dep; `examples/bloodbank-hyper` declares `http`.
+  - `pkg/clot.fuzz` bumps coag to **v0.1.1** (`de60d4c`) and the workspace lock is refreshed.
+- Parked from the workspace until upstream is 0.0.26-compatible: `pkg/clot.cicatrix` (cicatrix.disk
+  fails check), `pkg/clot.aorte` (aorte manifest missing `.Process`), `examples/bloodbank-web` (bloodx
+  access check) and `examples/bloodbank-hyper` (hyper-blood v0.6.0 access check). Details in
+  `docs/STATUS.md`.
+
 ## [0.15.0] — 2026-12-27
 
 ### Added

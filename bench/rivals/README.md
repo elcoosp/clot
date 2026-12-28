@@ -1,7 +1,7 @@
 # clot vs the ORM competition
 
 Reproducible same-host comparison against [Ferrocrit](https://github.com/ssraavi/Ferrocrit)
-(Blood 0.0.25, release, single-threaded SQLite Memory).
+(Blood 0.0.26, release, single-threaded SQLite Memory).
 
 ```sh
 sh bench/rivals/run.sh
@@ -9,9 +9,9 @@ sh bench/rivals/run.sh
 
 The harness copies [`rivals_probe_tests.blood`](rivals_probe_tests.blood) into `bench/src` for the
 run, then clones Ferrocrit at `cf51624deb782a80df9792151263c4489e06c1c8`, refreshes its lock for the
-local Blood 0.0.25 toolchain (`BLOOD_TOOLCHAIN=local blood pkg update`) and runs
+local Blood 0.0.26 toolchain (`BLOOD_TOOLCHAIN=local blood pkg update`) and runs
 `blood run --release bench.micro.main`. The script removes both temporary files afterwards.
-It needs `git`, `curl`-less network access to GitHub and Blood 0.0.25.
+It needs `git`, `curl`-less network access to GitHub and Blood 0.0.26.
 
 Host for the recorded run: Mac mini Apple M4, macOS `Darwin 25.6.0` arm64, load average ≈ 49
 (shared host; treat p50 as indicative). Recorded 2026-12-28.

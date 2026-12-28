@@ -84,6 +84,7 @@ priv fn gs_render(calls: Vec<sql.RecordedCall>) -> str {
             sql.RecordedCall.Returning { sql, params } => out = out.concat(gs_line("R", sql, params)),
             sql.RecordedCall.ExecScript { sql } => out = out.concat(gs_line("S", sql, [])),
             sql.RecordedCall.Begin { .. } => out = out.concat("B\n"),
+            sql.RecordedCall.BeginWithForeignKeys { .. } => out = out.concat("BFK\n"),
             sql.RecordedCall.Commit { .. } => out = out.concat("C\n"),
             sql.RecordedCall.Rollback { .. } => out = out.concat("X\n"),
             sql.RecordedCall.TxQuery { sql, params, .. } => out = out.concat(gs_line("TQ", sql, params)),

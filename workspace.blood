@@ -1,8 +1,8 @@
 /// clot workspace: the ORM (pkg/clot), its CLI (pkg/clot.cli) and its test helpers (pkg/clot.test).
-/// Pinned toolchain: the spec is verified against Blood 0.0.25.
+/// Pinned toolchain: the spec is verified against Blood 0.0.26.
 Workspace {
-    toolchain: "0.0.25"
-    members: ["pkg/*", "examples/blog", "examples/ci", "examples/inventory", "examples/bloodbank-shared", "examples/bloodbank-web", "examples/bloodbank-bloody", "examples/bloodbank-hyper", "bench"]
+    toolchain: "0.0.26"
+    members: ["pkg/clot", "pkg/clot.cli", "pkg/clot.fuzz", "pkg/clot.test", "examples/blog", "examples/ci", "examples/inventory", "examples/bloodbank-shared", "examples/bloodbank-bloody", "bench"]
     grants: [
         Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Process, .Stdio, .Tty] }
         Grant { via: ["sql.pg", "pg"], caps: [.Clock, .Fs, .Net, .Random] }
@@ -10,7 +10,5 @@ Workspace {
         Grant { via: ["sql.pg", "pg", "tls.io"], caps: [.Fs, .Net] }
         Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["coag.campaign", "coag.fit"], caps: [.Fs] }
-        Grant { via: ["cicatrix.engine", "cicatrix.disk"], caps: [.Fs] }
-        Grant { via: ["aorte", "config"], caps: [.Env, .Fs] }
     ]
 }

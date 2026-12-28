@@ -12,6 +12,7 @@ Package {
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
         Dep { name: "bloodbank", caps: [.Clock, .Env, .Fs] }
+        Dep { name: "clot", caps: [.Clock, .Env, .Fs] }
         Dep {
             name: "http"
             source: .Blood

@@ -1,8 +1,8 @@
 # clot status — v0.15.0 (pre-alpha, 2026-12-27)
 
 Base: `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` and the WP reports.
-Toolchain: Blood **0.0.25** (upgraded from 0.0.23 on 2026-12-27; doctor, bench env and refusals report 0.0.25).
-Verified on 2026-12-27 on Blood 0.0.25 (waves 20–23): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-web examples/bloodbank-bloody`
+Toolchain: Blood **0.0.26** (upgraded from 0.0.25 on 2026-12-28).
+Verified on 2026-12-27 on Blood 0.0.25 (waves 20–23): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-bloody`
 → 328 tests passed in the workspace (aorte dogfood, hyper demo and the coag gate `pkg/clot.fuzz` included); `sh tools/check_docs.sh` → ok (exit 0); `sh tools/check_refusals.sh` → 12/12 + control;
 differential fuzz 500 cases seed 1 → 0 failure; ORM differential fuzz 3×300 steps → 0 divergence; hyper demo (root workspace, hyper-blood v0.5.0) 5/5 tests. `PG_URL` integration against `postgres:18-alpine` → 3/3 passed.
 Release bench on 0.0.25 (100 iters, Mac mini Apple M4, host load 37–55): `workload.blog_memory` 1.06 ms/iter
@@ -10,10 +10,19 @@ Release bench on 0.0.25 (100 iters, Mac mini Apple M4, host load 37–55): `work
 close to or better than 0.0.21 (no regression).
 
 
-2026-12-28 post-restart re-verification on Blood 0.0.25: `blood check` ok, `blood lint` 0 findings,
-`sh tools/check_docs.sh` ok, `blood test` 315/315 passed (328 with the dogfood packages), differential
-fuzz 1 000 cases seed 1 → 0 failure, ORM differential 3×300 steps → 0 failure, coag soak 50 000 execs
-seed 7 → 0 failure. Rival benchmark harness and numbers: [`bench/rivals/README.md`](../bench/rivals/README.md).
+2026-12-28/29 Blood 0.0.26 upgrade: `blood check` ok, `blood lint` 0 findings, `sh tools/check_docs.sh` ok,
+`blood test` 315/315 passed (15 suites including the coag gate), differential fuzz 1 000 cases seed 1 →
+0 failure, ORM differential 3×300 steps → 0 failure, coag soak 50 000 execs seed 7 → 0 failure.
+Rival benchmark harness and numbers: [`bench/rivals/README.md`](../bench/rivals/README.md).
+
+Parked from the workspace until upstream is 0.0.26-compatible:
+- `pkg/clot.cicatrix` — `cicatrix.disk` fails `blood check` (`cicatrix.FORMAT` unbound / root dep path);
+  both cicatrix `main` and `v0.1.0` fail on 0.0.26.
+- `pkg/clot.aorte` — upstream `aorte` needs `.Process` in `aorte/multicall.blood` but its manifest does not
+  grant it yet.
+- `examples/bloodbank-web` — upstream `bloodx` fails the stricter 0.0.26 access check (`bloodx.view:150`).
+- `examples/bloodbank-hyper` — upstream hyper-blood v0.6.0 fails the same access check (`hyper.store.change`).
+
 
 "Production ready" audit (12 axes, status + evidence): [`docs/production-readiness.md`](production-readiness.md).
 
