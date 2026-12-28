@@ -1,6 +1,6 @@
 # RESUME — clot (2026-12-28 Paris pause)
 
-- **Head**: `732a157` (`docs: link rival benchmark from README`) plus this note.
+- **Head**: last feature/docs commit `1417184`; this RESUME note is the tip of `main` (check `git log -1`).
 - **Release**: `v0.15.0` = `4fe506b` (tag pushed). `main` has since moved through `dd15be2` → `6fda58b` → `8a50b67`.
 - **CI**: last verified run `52298691109` on `8a50b67` was **success** (8/8 incl. halyard). The `halyard` job is now disabled (`if: false`) until Captain sends the prebuilt binary installer snippet; re-enable it then.
 - **Repo standard (2026-12-28)**: README badges harmonized (ci · release · MIT OR Apache-2.0 · blood 0.0.25 · 328 tests · unsafe 0 · 10 gates), dual license files `LICENSE-MIT`/`LICENSE-APACHE`, `docs/STATUS.md` (renamed from `status.md`), `docs/CLAIMS.md` added, GitHub description + `blood-lang` topic set.
