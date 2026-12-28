@@ -9,6 +9,12 @@ Release bench on 0.0.25 (100 iters, Mac mini Apple M4, host load 37–55): `work
 (4 300 ops/s, 0.96× baseline), `workload.blog_file_wal` p50 635 µs, `migrate.plan_blog` p50 28 µs; `min` values
 close to or better than 0.0.21 (no regression).
 
+
+2026-12-28 post-restart re-verification on Blood 0.0.25: `blood check` ok, `blood lint` 0 findings,
+`sh tools/check_docs.sh` ok, `blood test` 315/315 passed (328 with the dogfood packages), differential
+fuzz 1 000 cases seed 1 → 0 failure, ORM differential 3×300 steps → 0 failure, coag soak 50 000 execs
+seed 7 → 0 failure. Rival benchmark harness and numbers: [`bench/rivals/README.md`](../bench/rivals/README.md).
+
 "Production ready" audit (12 axes, status + evidence): [`docs/production-readiness.md`](production-readiness.md).
 
 Usage documentation: step-by-step guide [`docs/usage.md`](usage.md) (CLI, codes 0/1/2, `--rename`,
