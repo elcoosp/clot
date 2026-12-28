@@ -4,7 +4,7 @@
 
 - [`docs/architecture.md`](docs/architecture.md) — layers, invariants, module map, ADRs, extension points.
 - [`docs/contributing.md`](docs/contributing.md) — dev loop, 10 gates, ownership, PR contract, adding a derive, toolchain pitfalls.
-- [`docs/spec.md`](docs/spec.md) · [`docs/contracts.md`](docs/contracts.md) · [`docs/roadmap.md`](docs/roadmap.md) · [`docs/status.md`](docs/status.md).
+- [`docs/spec.md`](docs/spec.md) · [`docs/contracts.md`](docs/contracts.md) · [`docs/roadmap.md`](docs/roadmap.md) · [`docs/STATUS.md`](docs/STATUS.md).
 - [`docs/usage.md`](docs/usage.md) · [`docs/cookbook.md`](docs/cookbook.md) · [`skills/clot/SKILL.md`](skills/clot/SKILL.md).
 
 The 5 useful commands:

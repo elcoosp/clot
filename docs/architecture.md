@@ -157,7 +157,7 @@ migration note in `CHANGELOG.md`.
 | `bench/src/bench_tests.blood` + `bench/run.sh` | Release/dev bench, non-regression guards, `bench/results.json` |
 | `fuzz/run.sh` → `convergence_tests.blood` | Internal convergence fuzz (`diff → apply → canonical`) |
 | `refusals/*` + `tools/check_refusals.sh` | Compile-fail harness for derive refusals (9 cases + positive control) |
-| `docs/contracts.md`, `docs/status.md`, `docs/usage.md`, `docs/cookbook.md`, `docs/concurrency.md` | Frozen contracts, status, CLI guide, recipes, concurrency |
+| `docs/contracts.md`, `docs/STATUS.md`, `docs/usage.md`, `docs/cookbook.md`, `docs/concurrency.md` | Frozen contracts, status, CLI guide, recipes, concurrency |
 | `skills/clot/SKILL.md` | Agent recipes |
 
 ## 4. Structural decisions

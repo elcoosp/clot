@@ -1,7 +1,7 @@
 # Contributing to clot
 
 > For humans and agents alike. The law is [`docs/spec.md`](spec.md), the frozen signatures
-> [`docs/contracts.md`](contracts.md), the current state [`docs/status.md`](status.md) and the WPs
+> [`docs/contracts.md`](contracts.md), the current state [`docs/STATUS.md`](STATUS.md) and the WPs
 > [`docs/roadmap.md`](roadmap.md). Code overview: [`docs/architecture.md`](architecture.md).
 
 ## 1. Prerequisites and commands
@@ -190,7 +190,7 @@ git -C /Users/adm/Documents/Repos/clot worktree add ~/.capy/worktrees/w8-<slug> 
 cd ~/.capy/worktrees/w8-<slug>
 ```
 
-1. Read `AGENTS.md`, `docs/status.md`, `docs/contracts.md`, the WP section in `docs/roadmap.md`
+1. Read `AGENTS.md`, `docs/STATUS.md`, `docs/contracts.md`, the WP section in `docs/roadmap.md`
    and the relevant code/tests.
 2. Edit **only** the WP files. Never commit `.blood/` (already ignored).
 3. Verify: `blood check`, `blood lint` on the touched packages (0 findings), `blood test` on those
@@ -213,7 +213,7 @@ cd ~/.capy/worktrees/w8-<slug>
 - **Test capabilities**: `pkg/clot` does not have `.Scheduler` in `test_caps` → concurrency tests
   use `std.tasks.Tasks.Deterministic`, not `PoolTasks`.
 - **PostgreSQL**: `pg integration` is a no-op without `PG_URL`; in CI it runs against the
-  `postgres:18-alpine` service of the `pg` job (local Docker recipe in `docs/status.md`). `sql.pg`/`pg`
+  `postgres:18-alpine` service of the `pg` job (local Docker recipe in `docs/STATUS.md`). `sql.pg`/`pg`
   inherit unaudited crypto → dev-only.
 - **Blood syntax**: `//`/`///` only, no trailing `;` on statements, no `import` (full paths),
   `needs { … } fails { … }`, explicit `.clone()` (`view str` → `.to_owned()`), `move` on

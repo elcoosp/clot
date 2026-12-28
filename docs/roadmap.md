@@ -24,7 +24,7 @@
 - **Wave 5** (24/12): WP-5.4 separate `@derive(clot.SoftDelete)` (Entity no longer emits alive/soft_delete/restore;
   `soft_delete: true` refused on Entity with a migration message); WP-5.1 real PostgreSQL integration validated
   against PG 16 (Docker, test gated by `PG_URL`, `sql.pg` as test_dep + grants); WP-5.3 `CHANGELOG.md`, 2-job CI
-  (main + pbt/fuzz), `docs/status.md`, README v0.1.0; WP-5.2 perf: bsqlite 0.0.21 does not support
+  (main + pbt/fuzz), `docs/STATUS.md`, README v0.1.0; WP-5.2 perf: bsqlite 0.0.21 does not support
   table-valued pragma functions → batching impossible; `model_catalog(100 tables)` cost dominated by the
   `CREATE TABLE` statements (~30.6 ms) ahead of introspection (~4.4 ms); DDL grouped into a single `exec_script`, 36.8 → 35.6 ms.
   Local tag `v0.1.0` placed on this commit.
@@ -64,7 +64,7 @@
   chunking/tie tests + PG recorder test); WP-13.2 migration hot-path micro-optimizations (zero-alloc DDL
   keywords, no clones in `catalog_from_ddl`, `diff` equal-catalog fast path + index topo order, allocation-free
   `canonical`; measured in `docs/benchmarks.md`); WP-13.3 production-readiness re-audit (12 axes, v0.6.0
-  evidence) + MIT `LICENSE` + `SECURITY.md` + docs-drift fixes. Release **v0.7.0**.
+  evidence) + MIT `LICENSE-MIT` + `SECURITY.md` + docs-drift fixes. Release **v0.7.0**.
 - **Wave 14** (24/12): WP-14.1 realistic workload benchmarks (9-step blog + stock loop ORM vs hand-written
   baseline, memory + file WAL, `plan_blog`, `workloads` in `results.json`, README Benchmarks section,
   `docs/benchmarks.md` updated); WP-14.2 CI polish (`clot.yml` timeouts, informational `bench.yml` with

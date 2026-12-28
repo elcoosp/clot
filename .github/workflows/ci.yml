@@ -201,6 +201,7 @@ jobs:
         run: sh tools/check_docs.sh
 
   halyard:
+    if: false # disabled until the prebuilt halyard installer snippet lands
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true

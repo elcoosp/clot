@@ -8,7 +8,7 @@
 Overall verdict: **good for SQLite use in pre-alpha (0.x)** — the v0.2 blockers around CI,
 golden fixtures and observability are closed. Still not for 1.0 while the "top risks" below
 remain open: PostgreSQL dev-only on unaudited crypto/TLS, documentation drift, and CI polish
-(`README.md`, `LICENSE` and `SECURITY.md` were added after the audit branch was cut; the drift items
+(`README.md`, `LICENSE-MIT` and `SECURITY.md` were added after the audit branch was cut; the drift items
 below were fixed on `main` in the v0.7.0 release).
 No SQL injection, no trap/assert in library code, no destructive migration generated.
 
@@ -24,10 +24,10 @@ No SQL injection, no trap/assert in library code, no destructive migration gener
 | 6 | Observability | PASS | `clot.LogQueries` (2 tests) + `clot.Observer` Noop/Metrics (4 tests); `observer_tests` / `observe_tests` |
 | 7 | Tests | PASS | 205 listed (`pkg/clot` 145, `clot.cli` 45, `clot.test` 5, `blog` 7, `inventory` 2, `bench` 1); 204 in CI `test` job + 1 in `bench` job; differential fuzz, 6 PBT, 10 refusals |
 | 8 | CI | PASS (caveats) | 7 blocking jobs (`check`, `test`, `pbt`, `refusals`, `pg`, `bench`, `docs`), `blood pkg fetch`, `actions/checkout@v7`, `postgres:18-alpine`; installer still unpinned, release bench outside CI |
-| 9 | Dependencies & crypto | PARTIAL | toolchain 0.0.21, spatter pinned rev, `sql.pg` test-only; MIT `LICENSE` + `SECURITY.md` added; PG crypto unaudited |
+| 9 | Dependencies & crypto | PARTIAL | toolchain 0.0.21, spatter pinned rev, `sql.pg` test-only; MIT `LICENSE-MIT` + `SECURITY.md` added; PG crypto unaudited |
 | 10 | Compatibility & versioning | PARTIAL | tags v0.1.0→v0.6.0 + CHANGELOG + packages 0.6.0; README/spec still announce v0.3.0; API tiers untyped |
 | 11 | Docs | PARTIAL | `sh tools/check_docs.sh` ok; examples in CI; known drift in README/spec/contributing/architecture |
-| 12 | Known limitations | PASS | documented in `docs/status.md`, `docs/security.md`, `docs/concurrency.md`, `docs/observability.md`, `docs/benchmarks.md` |
+| 12 | Known limitations | PASS | documented in `docs/STATUS.md`, `docs/security.md`, `docs/concurrency.md`, `docs/observability.md`, `docs/benchmarks.md` |
 
 Commands executed (in this worktree, `export PATH="$HOME/.blood/bin:$PATH"`):
 
@@ -115,7 +115,7 @@ sh tools/check_docs.sh                                            -> ok: docs co
   has **12 tests** including real OS-task contention with `std.tasks.PoolTasks`:
   4 writers × 25 rows (100 rows, 0 failures), concurrent CAS (1 winner + 1 Conflict), CAS with
   re-read (version 2), and `Busy` not retried with `MemoryWith(busy_ms: 0)`.
-- Remaining limits (documented in `docs/concurrency.md` and `docs/status.md`): SQLite Memory only
+- Remaining limits (documented in `docs/concurrency.md` and `docs/STATUS.md`): SQLite Memory only
   (no WAL/disk contention test here), immediate retries without backoff.
 
 ## 6. Observability — PASS
@@ -164,7 +164,7 @@ sh tools/check_docs.sh                                            -> ok: docs co
 - Convergence fuzz: `convergence_tests` (24 LCG seeds), included in the `pbt` job.
 - Differential fuzz against `sqlite3`: `fuzz/differential.py` + probe
   `pkg/clot/migrate/differential_probe_tests.blood`; documented passes 500 / 2,000 / 5,000 cases
-  with 0 failures (`fuzz/README.md`, `docs/status.md`). Run manually (needs Python `sqlite3`).
+  with 0 failures (`fuzz/README.md`, `docs/STATUS.md`). Run manually (needs Python `sqlite3`).
 - Compile-fail refusals: `sh tools/check_refusals.sh` → 10 `OK` lines (9 cases + `control_ok`),
   exit 0. Blocking in CI (`refusals` job).
 - Golden migration fixtures: 50 scenarios via `pkg/clot.cli/fixtures_tests.blood` (G3).
@@ -213,14 +213,14 @@ Remaining caveats:
 - Capabilities: `pkg/clot` has `caps: [.Clock]`; `pkg/clot.cli` has `[.Clock, .Fs, .Stdio]` — no
   network in the core.
 - Caveats: (a) no crypto or TLS is used by the core; `sql.pg`/`pg` bundle unaudited crypto →
-  PG is **dev-only**; (b) `LICENSE` (MIT) and `SECURITY.md` were added on `main` after this audit branch
-  was cut (`docs/status.md`, repo root).
+  PG is **dev-only**; (b) `LICENSE-MIT` (MIT) and `SECURITY.md` were added on `main` after this audit branch
+  was cut (`docs/STATUS.md`, repo root).
 
 ## 10. Compatibility & versioning — PARTIAL
 
 - `CHANGELOG.md` up to date through 0.6.0 (Keep a Changelog); annotated tags `v0.1.0` → `v0.6.0`
   (verified `git tag`); all three `package.blood` are at `version: "0.6.0"` and
-  `docs/status.md` is headed v0.6.0.
+  `docs/STATUS.md` is headed v0.6.0.
 - Drift: `README.md:3,10` still announces **v0.3.0**; `docs/spec.md:4` and its §2 architecture block
   cite v0.3.0.
 - No formal per-symbol API tiers: `docs/contracts.md` §"Stable public surface (v0.1)" still uses the
@@ -236,7 +236,7 @@ Verification tools and examples:
   on `README.md`, `docs/spec.md`, `docs/usage.md`, `docs/cookbook.md`, `skills/clot/SKILL.md`.
 - `examples/blog` (7 tests) and `examples/inventory` (2 tests) run in the CI `test` job;
   `examples/ci` runs in `clot.yml`; `bench` runs in its own CI job.
-- `docs/status.md` matches the verified counts (204 CI tests + 1 bench, 7 CI jobs, 50 fixtures).
+- `docs/STATUS.md` matches the verified counts (204 CI tests + 1 bench, 7 CI jobs, 50 fixtures).
 
 Documentation drift still present (outside this WP's editing scope):
 
@@ -274,7 +274,7 @@ Documentation drift still present (outside this WP's editing scope):
 
 ## Top risks
 
-1. **License** — closed on `main`: MIT `LICENSE` and `SECURITY.md` were added after this audit branch
+1. **License** — closed on `main`: MIT `LICENSE-MIT` and `SECURITY.md` were added after this audit branch
    was cut.
 2. **PostgreSQL dev-only + crypto/TLS unaudited**: blocking for a prod PG target. CI now exercises
    PG integration against `postgres:18-alpine` (with `sslmode=disable`), but the engine and the

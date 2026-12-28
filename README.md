@@ -6,10 +6,12 @@
   </p>
   <p>
     <a href="https://github.com/elcoosp/clot/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/clot/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
-    <a href="https://github.com/elcoosp/clot/releases/latest"><img src="https://img.shields.io/github/v/release/elcoosp/clot?style=flat-square" alt="Latest version"/></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/elcoosp/clot?style=flat-square" alt="MIT license"/></a>
-    <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.25-blue?style=flat-square" alt="Blood 0.0.25"/></a>
-    <a href="docs/spec.md"><img src="https://img.shields.io/badge/SQL-SQLite%20%7C%20PostgreSQL%20(dev)-blue?style=flat-square" alt="SQLite runtime, PostgreSQL development-only"/></a>
+    <a href="https://github.com/elcoosp/clot/releases/latest"><img src="https://img.shields.io/github/v/release/elcoosp/clot?style=flat-square" alt="Latest release"/></a>
+    <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
+    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.25-B3122E?style=flat-square" alt="Blood toolchain 0.0.25"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-328%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
+    <a href="docs/contributing.md"><img src="https://img.shields.io/badge/gates-10%20passing-B3122E?style=flat-square" alt="10 gates passing"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •

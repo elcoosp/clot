@@ -577,7 +577,7 @@ no-op without a server), no release bench.
 Real measurements, p50/p95, baselines and limits: [`docs/benchmarks.md`](benchmarks.md) (`./bench/run.sh`,
 SQLite Memory, Mac mini M4). Target budgets: `diff` 3 tables ≤ 10 ms, 100 tables ≤ 40 ms (release);
 `R.load(1000)` = 1 query per relation (chunk 500); direct catalog ≪ replay. The measured numbers
-beat the v0.3.0 budgets (see the Bench row in `docs/status.md`).
+beat the v0.3.0 budgets (see the Bench row in `docs/STATUS.md`).
 
 ---
 

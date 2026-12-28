@@ -263,7 +263,7 @@ Hardening swarm (wave 20): adversarial testing, code audit, performance audit, C
 
 ### Changed
 
-- `docs/status.md` refreshed to v0.6.0 (CI: 7 blocking jobs, `blood pkg fetch`, `actions/checkout@v7`,
+- `docs/STATUS.md` refreshed to v0.6.0 (CI: 7 blocking jobs, `blood pkg fetch`, `actions/checkout@v7`,
   `postgres:18-alpine`); `docs/spec.md` §4.3 and `docs/cookbook.md` reflect the windowed `has_many` limit.
 
 ## [0.5.0] — 2026-12-24
@@ -303,7 +303,7 @@ Hardening swarm (wave 20): adversarial testing, code audit, performance audit, C
 ### Changed
 
 - `docs/spec.md` realigned with the delivered code (revision 2026-12-24); README v0.4.0; `docs/contributing.md`
-  and `docs/status.md` up to date.
+  and `docs/STATUS.md` up to date.
 
 ## [0.3.0] — 2026-12-24
 
@@ -393,7 +393,7 @@ PostgreSQL is experimental and unaudited.
 - Bench `bench/` (catalog 3/100 tables, `diff(cat, cat)` 3/100 tables, CRUD create+find) and
   `bench/run.sh`; reference results in `bench/README.md`.
 - Documentation: `docs/contracts.md`, `docs/migrations.md`, `docs/roadmap.md`, `docs/spec.md`,
-  `docs/status.md`, `skills/clot/SKILL.md` (8 recipes), `README.md`.
+  `docs/STATUS.md`, `skills/clot/SKILL.md` (8 recipes), `README.md`.
 - GitHub Actions CI: `blood check`, lint, tests `pkg/clot`, `pkg/clot.cli`, `pkg/clot.test`,
   `examples/blog`, `bench`, and optional pbt/fuzz job (`-k P-` and `-k convergence`).
 
