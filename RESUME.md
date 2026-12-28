@@ -1,7 +1,7 @@
 # RESUME — clot (2026-12-28 Paris pause)
 
-- **Head**: last feature/docs commit `1417184`; this RESUME note is the tip of `main` (check `git log -1`).
-- **Release**: `v0.15.0` = `4fe506b` (tag pushed). `main` has since moved through `dd15be2` → `6fda58b` → `8a50b67`.
+- **Head**: `1fdeb74` (tag `v0.15.1`) — Blood 0.0.26 upgrade; this RESUME note is the tip of `main`.
+- **Release**: `v0.15.1` = `1fdeb74` (Blood 0.0.26, tag pushed). Previous: `v0.15.0` = `4fe506b`.
 - **CI**: last verified run `52298691109` on `8a50b67` was **success** (8/8 incl. halyard). The `halyard` job is now disabled (`if: false`) until Captain sends the prebuilt binary installer snippet; re-enable it then.
 - **Repo standard (2026-12-28)**: README badges harmonized (ci · release · MIT OR Apache-2.0 · blood 0.0.25 · 328 tests · unsafe 0 · 10 gates), dual license files `LICENSE-MIT`/`LICENSE-APACHE`, `docs/STATUS.md` (renamed from `status.md`), `docs/CLAIMS.md` added, GitHub description + `blood-lang` topic set.
 - **Bench**: `./bench/run.sh --release` green on this host; numbers recorded in `bench/results.json`, `docs/benchmarks.md` and the committed rival harness `bench/rivals/` (clot query build+compile 1.38 µs, fetch100 49.5 µs, Ferrocrit 1.29+1.27 µs, 71.6 µs; clot loses PK lookup 4.25 vs 3.83 µs due to Ferrocrit's prepared-statement cache).
@@ -18,4 +18,5 @@
 4. Optional roadmap items: real Vercel deploy, prepared-statement reuse, coverage evaluation (`docs/roadmap.md` "Next").
 5. Scratch cleanup: `rm -rf /tmp/clot-rivals` (halyard is installed in `~/.cargo/bin/halyard`).
 
+Blood 0.0.26 upgrade: check/lint/docs green, 315/315 tests, coag bumped to v0.1.1. Parked until upstream 0.0.26-compatible: `pkg/clot.cicatrix`, `pkg/clot.aorte`, `examples/bloodbank-web`, `examples/bloodbank-hyper` (details `docs/STATUS.md`).
 Post-restart wave: `blood check` ok, lint 0, docs ok, 315/315 tests (+dogfood = 328), differential fuzz 1000 cases 0 failures, ORM fuzz 3×300 0 failures, coag soak 50 000 execs 0 failures. No background jobs or long installs are running.
