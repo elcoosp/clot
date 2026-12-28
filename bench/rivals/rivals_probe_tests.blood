@@ -1,0 +1,58 @@
+namespace bench
+
+/// Micro-probes used by bench/rivals/run.sh (copied into bench/src at run time).
+priv fn probe_measure(name: str, iters: u64, body: () -> u64) needs { std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let sink: u64 = 0u64
+    for _ in 0u64..iters {
+        sink = sink.wrapping_add(body())
+    }
+    let t0: u64 = std.sys.Clock.now()
+    for _ in 0u64..iters {
+        sink = sink.wrapping_add(body())
+    }
+    let elapsed: u64 = std.sys.Clock.now() - t0
+    let avg: u64 = (elapsed + iters / 2u64) / iters
+    std.sys.Stdio.write_out("$name\t$avg\t$sink\n")?
+}
+
+test "rivals probe" {
+    provide { std.sys.Clock.Live, std.sys.SystemStdio } {
+        let cols = BenchUser.cols()
+        let tabs100: Vec<clot.Table> = make_tables(100u64)
+        let cat100 = match (try clot.migrate.model_catalog_direct(tabs100.view_of())) {
+            .Ok(c) => c
+            .Err(_) => clot.migrate.Catalog { tables: [] }
+        }
+        probe_measure("clot_query_build_compile", 2000u64, || -> u64 {
+            let q = BenchUser.query().filter(cols.email.eq("x@y")).filter(cols.name.eq("Ada")).order(cols.id.asc()).limit(50u64)
+            match (try q.to_sql()) {
+                .Ok(b) => b.sql.len()
+                .Err(_) => 0u64
+            }
+        })?
+        probe_measure("spatter_query_build_compile", 2000u64, || -> u64 {
+            let q = spatter.select(BenchUser.table()).filter(cols.email.eq("x@y")).filter(cols.name.eq("Ada")).order(cols.id.asc()).limit(50u64)
+            match (try q.to_sql()) {
+                .Ok(b) => b.sql.len()
+                .Err(_) => 0u64
+            }
+        })?
+        probe_measure("clot_migrate_diff_100", 2000u64, || -> u64 {
+            let p = clot.migrate.diff(tabs100.view_of(), cat100, cat100, [])
+            p.steps.len() + p.problems.len()
+        })?
+    };
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.SystemStdio } {
+        let _ = sql.exec(BenchUser.create_table_sql(), [])?
+        for i in 0u64..100u64 {
+            let _ = BenchUser.create(.{ email: "b${i}@x.dev", name: "Ada" })?
+        }
+        probe_measure("clot_fetch_100_rows", 500u64, || -> u64 {
+            match (try BenchUser.query().all()) {
+                .Ok(rows) => rows.len()
+                .Err(_) => 0u64
+            }
+        })?
+    };
+}

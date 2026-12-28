@@ -1,0 +1,36 @@
+# clot vs the ORM competition
+
+Reproducible same-host comparison against [Ferrocrit](https://github.com/ssraavi/Ferrocrit)
+(Blood 0.0.25, release, single-threaded SQLite Memory).
+
+```sh
+sh bench/rivals/run.sh
+```
+
+The harness copies [`rivals_probe_tests.blood`](rivals_probe_tests.blood) into `bench/src` for the
+run, then clones Ferrocrit at `cf51624deb782a80df9792151263c4489e06c1c8`, refreshes its lock for the
+local Blood 0.0.25 toolchain (`BLOOD_TOOLCHAIN=local blood pkg update`) and runs
+`blood run --release bench.micro.main`. The script removes both temporary files afterwards.
+It needs `git`, `curl`-less network access to GitHub and Blood 0.0.25.
+
+Host for the recorded run: Mac mini Apple M4, macOS `Darwin 25.6.0` arm64, load average ≈ 49
+(shared host; treat p50 as indicative). Recorded 2026-12-28.
+
+| Operation | clot | spatter (pinned dependency) | Ferrocrit |
+| --- | ---: | ---: | ---: |
+| query build + compile (2 filters, order, limit) | 1.38 µs | 2.13 µs | 1.29 µs build + 1.27 µs compile |
+| fetch 100 rows | 49.5 µs | — | 71.6 µs |
+| get by PK | 4.25 µs (`bench/results.json` `crud.find`) | — | 3.83 µs |
+| migration diff, 100 equal tables | 8.4 µs | 1 604 µs (spatter `main`, ad-hoc) | no schema diff (hand-written up/down migrations) |
+
+Honest reading:
+
+- **We win** query build + compile, 100-row fetch (1.45×), and migration diff by design (Ferrocrit
+  has no schema diff or never-drop planner; clot's diff is ~2.5 µs p50 in `bench/results.json`).
+- **We lose** single-row PK lookup by ~10–35% (4.25 µs vs 3.14–3.83 µs across two runs).
+  Ferrocrit's private `ferro.sqlite` driver keeps 64 prepared statements per connection; clot uses
+  the toolchain's `sql.sqlite`, which has no prepared-statement cache. That is the one feature worth
+  stealing and the known-limit entry stays in `docs/STATUS.md` until `sql.sqlite` exposes `prepare`.
+- `rvcas/spatter` is not a rival: it is the query builder clot already depends on (pinned
+  `b8f8e0887ccedbe675e6743bdd0e703091c1d7c8`). Its newer `main` adds a migration diff that is slower
+  and has no never-drop guarantees; clot keeps its own planner.
