@@ -14,7 +14,7 @@ local Blood 0.0.26 toolchain (`BLOOD_TOOLCHAIN=local blood pkg update`) and runs
 It needs `git`, `curl`-less network access to GitHub and Blood 0.0.26.
 
 Host for the recorded run: Mac mini Apple M4, macOS `Darwin 25.6.0` arm64, load average ≈ 49
-(shared host; treat p50 as indicative). Recorded 2026-12-28.
+(shared host; treat p50 as indicative). Recorded 2026-12-28; **superseded, see the 2026-12-29 note below.**
 
 | Operation | clot | spatter (pinned dependency) | Ferrocrit |
 | --- | ---: | ---: | ---: |
@@ -34,3 +34,18 @@ Honest reading:
 - `rvcas/spatter` is not a rival: it is the query builder clot already depends on (pinned
   `b8f8e0887ccedbe675e6743bdd0e703091c1d7c8`). Its newer `main` adds a migration diff that is slower
   and has no never-drop guarantees; clot keeps its own planner.
+
+## 2026-12-29 reproducibility note
+
+Ferrocrit `cf51624deb782a80df9792151263c4489e06c1c8` no longer compiles under Blood 0.0.26
+(`[access] rejected view_escapes ... ferro.orm.QuerySet.create`), so a same-toolchain 0.0.26 ABBA is
+not possible. The Perf Demon thread ran single loaded runs instead:
+
+- clot @ 0.0.26, load1 40.67 → 28.67: query build+compile 2.87 µs, spatter build+compile 1.53 µs,
+  diff_100 3.25 µs, fetch 100 rows 168.8 µs.
+- Ferrocrit @ cf51624 on 0.0.25, load 20–25: queryset_build 411.9 ns, compile 292.8 ns,
+  fetch 100 rows 20.06 µs, get_by_pk 775.3 ns — 3–5× faster than the 2026-12-28 table above, so
+  those recorded Ferrocrit numbers are not reproducible and must not be published.
+
+To produce a valid comparative claim, run both sides on 0.0.25 with 5-pair ABBA: clot at tag
+`v0.15.0` (`4fe506b`) and Ferrocrit at `cf51624`. The harness is fine; the toolchain must match.
