@@ -78,7 +78,6 @@ for f in $DOCS; do
     for raw in $paths; do
         # Normalize trailing punctuation.
         p=$(printf '%s' "$raw" | sed -E 's/[].,;:)]+$//')
-        checked_paths=$((checked_paths + 1))
         # Ignore patterns (globs, placeholders, ellipses).
         case "$p" in
             *'*'*|*'<'*|*'>'*|*'...'*|*'NNNN'*|*'$'*) continue ;;
@@ -86,6 +85,7 @@ for f in $DOCS; do
         if allow_path "$p"; then
             continue
         fi
+        checked_paths=$((checked_paths + 1))
         if [ ! -e "$p" ]; then
             report "[FAIL] cited path not found in $f: $p"
             status=1

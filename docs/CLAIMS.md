@@ -10,7 +10,6 @@ Every claim in the README maps to a check you can rerun. Last verified: 2026-12-
 | Fuzzing: 0 divergences | `fuzz/differential.py` (500 cases seed 1 → 0 failure), `orm_differential.py` (3×300 steps → 0 divergence), `pkg/clot.fuzz` coag gate with ratchet in `ledger/clot.jsonl` |
 | No N+1 on relations | `relations.load1000`: 81.2 ms p50 vs 474.6 ms for a naive N+1 baseline (`docs/benchmarks.md`) |
 | Never-drop migration diff on 100 equal tables | `migrate.diff_100` 2.3 µs p50 (`bench/src/bench_tests.blood` → `bench/results.json`) |
-| `clot` beats Ferrocrit on fetch 100 rows and migration diff, trails it 1.35× on PK lookup | local same-host release comparison, 2026-12-28 thread report; Ferrocrit wins PK lookup through its own prepared-statement cache |
 | 12 verified recipes | `docs/cookbook.md` |
 | 50 byte-for-byte golden migration plans | `pkg/clot.cli/fixtures/` + `pkg/clot.cli/fixtures_tests.blood` |
 | 0 lint findings | `blood lint pkg/clot pkg/clot.cli pkg/clot.test pkg/clot.fuzz pkg/clot.cicatrix pkg/clot.aorte examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-bloody bench` |
