@@ -7,7 +7,7 @@ Reproducible same-host comparison against [Ferrocrit](https://github.com/ssraavi
 sh bench/rivals/run.sh
 ```
 
-The harness copies [`rivals_probe_tests.blood`](rivals_probe_tests.blood) into `bench/src` for the
+The harness copies [`rivals_probe_tests.blood`](../../bench/rivals/rivals_probe_tests.blood) into `bench/src` for the
 run, then clones Ferrocrit at `cf51624deb782a80df9792151263c4489e06c1c8`, refreshes its lock for the
 local Blood 0.0.26 toolchain (`BLOOD_TOOLCHAIN=local blood pkg update`) and runs
 `blood run --release bench.micro.main`. The script removes both temporary files afterwards.

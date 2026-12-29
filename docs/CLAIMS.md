@@ -15,6 +15,5 @@ Every claim in the README maps to a check you can rerun. Last verified: 2026-12-
 | 50 byte-for-byte golden migration plans | `pkg/clot.cli/fixtures/` + `pkg/clot.cli/fixtures_tests.blood` |
 | 0 lint findings | `blood lint pkg/clot pkg/clot.cli pkg/clot.test pkg/clot.fuzz pkg/clot.cicatrix pkg/clot.aorte examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-bloody bench` |
 | 7 blocking CI jobs | `check`, `test`, `pbt`, `refusals`, `pg`, `bench --quick`, `docs` in `.github/workflows/ci.yml` (plus the halyard dogfood job) |
-| Rival benchmark is committed and reproducible | `bench/rivals/run.sh`, pinned Ferrocrit SHA `cf51624…`, numbers in `bench/rivals/README.md` |
 
 The pre-alpha warning is real: Blood is below 1.0 and `sql.pg`/crypto are unaudited. See [`production-readiness.md`](production-readiness.md) and [`STATUS.md`](STATUS.md) for the full limits.

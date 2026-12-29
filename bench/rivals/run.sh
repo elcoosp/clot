@@ -1,5 +1,6 @@
 #!/bin/sh
-# Reproducible rival micro-bench: clot (via bench) and Ferrocrit (pinned SHA).
+# Reproducible rival micro-bench (internal): clot (via bench) and Ferrocrit (pinned SHA).
+# Results: docs/internal/rivals.md
 # Usage: sh bench/rivals/run.sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)

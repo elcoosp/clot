@@ -267,9 +267,3 @@ Honest reading: the 0.0.23 upgrade changes no API behaviour, but on a loaded hos
 up (page25, create_many500, workload iteration) while `min` values stay close or better than the
 0.0.21 reference (`crud.create` min 7.5 µs vs 9.1 µs, `crud.find` min 4.5 µs vs 6.9 µs). The
 upgrade is not a performance regression; re-run on an idle host for publication-grade numbers.
-
-## Rivals
-
-Same-host results against Ferrocrit and the spatter query builder, with the exact commands, pinned
-commit and honest losses (single-row PK lookup), live in
-[`bench/rivals/README.md`](../bench/rivals/README.md). Run with `sh bench/rivals/run.sh`.

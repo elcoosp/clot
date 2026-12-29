@@ -156,8 +156,6 @@ Release build, Blood 0.0.26, single-threaded SQLite, Mac mini (Apple M4), 100 it
 | `workload.blog_memory` (9-step app loop) | 1.06 ms/iter, 4 300 ops/s | hand-written spatter/SQL loop | 0.96× |
 | `workload.blog_file_wal` (same loop on disk) | 0.64 ms/iter, 4 196 ops/s | same baseline | 0.87× |
 
-Same-host comparison with the real competitor (Ferrocrit) and the underlying spatter builder, with the exact command, pinned commits and where clot loses: [`bench/rivals/README.md`](bench/rivals/README.md).
-
 > [!NOTE]
 > The host was shared and loaded (load average ≈ 37–55) during the 2026-12-25 run, so p50 values are indicative; `min` is the stable lower bound and sits at or below the original 0.0.21 release (`crud.create` min 7.5 µs vs 9.1 µs). The `N+1` baseline is a naive per-parent query, included to show batching, not a rival ORM.
 
