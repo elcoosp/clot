@@ -6,6 +6,6 @@ Package {
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
         Dep { name: "clot.cli", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }
-        Dep { name: "aorte", source: .Git { url: "https://github.com/elcoosp/aorte.git", rev: "019dac887f74a6eb777fee34da7982a3d594a4da", path: "aorte" }, caps: [.Env, .Fs, .Process, .Stdio, .Tty] }
+        Dep { name: "aorte", source: .Git { url: "https://github.com/elcoosp/aorte.git", rev: "67ac477b1044b2c9034601e20a4598674013e752", path: "aorte" }, caps: [.Env, .Fs, .Stdio, .Tty] }
     ]
 }

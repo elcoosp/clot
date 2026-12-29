@@ -12,6 +12,7 @@ The human-readable report with the latest run's numbers is [`docs/benchmarks.md`
 ./bench/run.sh              # release, 200 iterations (default)
 ./bench/run.sh --quick      # release, 20 iterations (~1 s), for CI / fast iterations
 ./bench/run.sh --dev        # unoptimized variants, indicative only
+./bench/quiet.sh            # load < 8 guard, 5 samples per scenario (for the 03:00 quiet window)
 CLOT_BENCH_ITERS=500 ./bench/run.sh   # custom N
 ```
 

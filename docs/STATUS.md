@@ -11,17 +11,16 @@ close to or better than 0.0.21 (no regression).
 
 
 2026-12-28/29 Blood 0.0.26 upgrade: `blood check` ok, `blood lint` 0 findings, `sh tools/check_docs.sh` ok,
-`blood test` 315/315 passed (15 suites including the coag gate), differential fuzz 1 000 cases seed 1 →
+`blood test` 322 picked, 321 passed (the release bench hit its 30 s timeout on the loaded host; 5 cached), differential fuzz 1 000 cases seed 1 →
 0 failure, ORM differential 3×300 steps → 0 failure, coag soak 50 000 execs seed 7 → 0 failure.
 Rival benchmark harness and numbers: [`bench/rivals/README.md`](../bench/rivals/README.md).
 
 Parked from the workspace until upstream is 0.0.26-compatible:
-- `pkg/clot.cicatrix` — `cicatrix.disk` fails `blood check` (`cicatrix.FORMAT` unbound / root dep path);
-  both cicatrix `main` and `v0.1.0` fail on 0.0.26.
-- `pkg/clot.aorte` — upstream `aorte` needs `.Process` in `aorte/multicall.blood` but its manifest does not
-  grant it yet.
 - `examples/bloodbank-web` — upstream `bloodx` fails the stricter 0.0.26 access check (`bloodx.view:150`).
 - `examples/bloodbank-hyper` — upstream hyper-blood v0.6.0 fails the same access check (`hyper.store.change`).
+
+Re-enabled on 0.0.26 after upstream fixes: `pkg/clot.cicatrix` (cicatrix **v0.1.1**, `d2d6d9ae`, facade moved to
+`facade/`) and `pkg/clot.aorte` (aorte `67ac477b`, multicall no longer needs `.Process`).
 
 
 "Production ready" audit (12 axes, status + evidence): [`docs/production-readiness.md`](production-readiness.md).

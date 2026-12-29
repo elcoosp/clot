@@ -6,8 +6,8 @@ Package {
     test_caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [
         Dep { name: "clot", caps: [.Clock, .Env, .Fs] }
-        Dep { name: "cicatrix.engine", source: .Git { url: "https://github.com/elcoosp/cicatrix.git", rev: "89b1fce6f2563e7e33a972c1f558ae28d8aa3208", path: "engine" }, caps: [.Fs] }
-        Dep { name: "cicatrix.core", source: .Git { url: "https://github.com/elcoosp/cicatrix.git", rev: "89b1fce6f2563e7e33a972c1f558ae28d8aa3208", path: "core" }, caps: [] }
-        Dep { name: "cicatrix.obs", source: .Git { url: "https://github.com/elcoosp/cicatrix.git", rev: "89b1fce6f2563e7e33a972c1f558ae28d8aa3208", path: "obs" }, caps: [] }
+        Dep { name: "cicatrix.engine", source: .Git { url: "https://github.com/elcoosp/cicatrix.git", rev: "d2d6d9ae7ae3ba06cf7702101a8e382785760990", path: "engine" }, caps: [.Fs] }
+        Dep { name: "cicatrix.core", source: .Git { url: "https://github.com/elcoosp/cicatrix.git", rev: "d2d6d9ae7ae3ba06cf7702101a8e382785760990", path: "core" }, caps: [] }
+        Dep { name: "cicatrix.obs", source: .Git { url: "https://github.com/elcoosp/cicatrix.git", rev: "d2d6d9ae7ae3ba06cf7702101a8e382785760990", path: "obs" }, caps: [] }
     ]
 }
