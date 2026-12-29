@@ -13,10 +13,9 @@ follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental AP
   - `pkg/clot/golden_sql_tests.blood` now handles the new `sql.RecordedCall.BeginWithForeignKeys` variant.
   - `examples/bloodbank-bloody` declares its direct `clot` dep; `examples/bloodbank-hyper` declares `http`.
   - `pkg/clot.fuzz` bumps coag to **v0.1.1** (`de60d4c`) and the workspace lock is refreshed.
-- Parked from the workspace until upstream is 0.0.26-compatible: `pkg/clot.cicatrix` (cicatrix.disk
-  fails check), `pkg/clot.aorte` (aorte manifest missing `.Process`), `examples/bloodbank-web` (bloodx
-  access check) and `examples/bloodbank-hyper` (hyper-blood v0.6.0 access check). Details in
-  `docs/STATUS.md`.
+- Parked from the workspace until upstream is 0.0.26-compatible: `examples/bloodbank-web` (bloodx access
+  check) and `examples/bloodbank-hyper` (hyper-blood v0.6.0 access check). `pkg/clot.cicatrix`
+  (cicatrix v0.1.1) and `pkg/clot.aorte` (aorte 67ac477b) are re-enabled on 0.0.26.
 
 ## [0.15.0] — 2026-12-27
 

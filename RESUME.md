@@ -1,6 +1,6 @@
 # RESUME — clot (2026-12-28 Paris pause)
 
-- **Head**: `1fdeb74` (tag `v0.15.1`) — Blood 0.0.26 upgrade; this RESUME note is the tip of `main`.
+- **Head**: `fef6a94` — cicatrix v0.1.1 + aorte re-enabled on 0.0.26; tag `v0.15.1` is at `1fdeb74`.
 - **Release**: `v0.15.1` = `1fdeb74` (Blood 0.0.26, tag pushed). Previous: `v0.15.0` = `4fe506b`.
 - **CI**: last verified run `52298691109` on `8a50b67` was **success** (8/8 incl. halyard). The `halyard` job is now disabled (`if: false`) until Captain sends the prebuilt binary installer snippet; re-enable it then.
 - **Repo standard (2026-12-28)**: README badges harmonized (ci · release · MIT OR Apache-2.0 · blood 0.0.25 · 328 tests · unsafe 0 · 10 gates), dual license files `LICENSE-MIT`/`LICENSE-APACHE`, `docs/STATUS.md` (renamed from `status.md`), `docs/CLAIMS.md` added, GitHub description + `blood-lang` topic set.
