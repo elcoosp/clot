@@ -15,6 +15,20 @@ cd "$ROOT"
 
 DOCS="README.md docs/spec.md docs/usage.md docs/cookbook.md skills/clot/SKILL.md"
 status=0
+checked_docs=0
+checked_paths=0
+
+for f in $DOCS; do
+    if [ ! -f "$f" ]; then
+        printf '[FAIL] missing doc: %s\n' "$f" >&2
+        exit 1
+    fi
+    checked_docs=$((checked_docs + 1))
+done
+if [ "$checked_docs" -eq 0 ]; then
+    printf '[FAIL] no documentation files found\n' >&2
+    exit 1
+fi
 
 report() {
     printf '%s\n' "$*" >&2
@@ -64,6 +78,7 @@ for f in $DOCS; do
     for raw in $paths; do
         # Normalize trailing punctuation.
         p=$(printf '%s' "$raw" | sed -E 's/[].,;:)]+$//')
+        checked_paths=$((checked_paths + 1))
         # Ignore patterns (globs, placeholders, ellipses).
         case "$p" in
             *'*'*|*'<'*|*'>'*|*'...'*|*'NNNN'*|*'$'*) continue ;;
@@ -77,6 +92,11 @@ for f in $DOCS; do
         fi
     done
 done
+
+if [ "$checked_paths" -eq 0 ]; then
+    report "[FAIL] no cited paths checked"
+    exit 1
+fi
 
 if [ "$status" -ne 0 ]; then
     report ""
