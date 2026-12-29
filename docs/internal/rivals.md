@@ -49,3 +49,22 @@ not possible. The Perf Demon thread ran single loaded runs instead:
 
 To produce a valid comparative claim, run both sides on 0.0.25 with 5-pair ABBA: clot at tag
 `v0.15.0` (`4fe506b`) and Ferrocrit at `cf51624`. The harness is fine; the toolchain must match.
+
+## ABBA result — both sides on Blood 0.0.25 (2026-12-29, Perf Demon)
+
+A = clot tag `v0.15.0` (`4fe506b`), B = Ferrocrit `cf51624`, 5 ABBA blocks (9 usable A / 9 B samples),
+load1 15.84 → 14.4 with a spike to 35 mid-run. Ratios only (absolute numbers need a quiet host):
+
+| Operation | clot median | Ferrocrit median | Result |
+| --- | ---: | ---: | --- |
+| query build + compile | 1 453 ns | 216 + 197 = ~423 ns | **clot 3.44× slower** (per-pair 1.87–5.45×) |
+| fetch 100 rows | 19 554 ns | 13 745 ns | **clot 1.52× slower** (per-pair 0.61–1.76×) |
+| get by PK | pending probe (see below) | 555.5 ns | pending |
+| migration diff, 100 equal tables | 2 489 ns | no schema diff | clot by design |
+
+The pinned spatter dependency compiled the same query in 1 394 ns, so Ferrocrit's planner is the
+cheapest of the three. The 2026-12-28 table above (clot ahead on build+compile and fetch) is
+**superseded and must not be published**: its Ferrocrit numbers were 3–5× faster when the Perf Demon
+re-ran on 0.0.25. Clot's real advantages are migration diff/never-drop planning, not raw builder speed.
+
+A get-by-PK probe has been added to `bench/rivals/rivals_probe_tests.blood` for the next ABBA pass.

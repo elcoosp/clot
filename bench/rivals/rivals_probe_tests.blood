@@ -54,5 +54,11 @@ test "rivals probe" {
                 .Err(_) => 0u64
             }
         })?
+        probe_measure("clot_get_by_pk", 2000u64, || -> u64 {
+            match (try BenchUser.find(50i64)) {
+                .Ok(row) => if row is .Some { 1u64 } else { 0u64 }
+                .Err(_) => 0u64
+            }
+        })?
     };
 }
