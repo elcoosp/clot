@@ -181,7 +181,12 @@ priv fn pg_parse_index(name: str, def: str) -> IdxCat {
 }
 
 priv fn pg_key(a: str, b: str) -> str {
-    std.text.join([a.clone(), b.clone()], "\t")
+    let out: str = ""
+    out.push_u64(a.len())
+    out.push(":")
+    out.push(a)
+    out.push(b)
+    out
 }
 
 priv fn pg_fk_cmp(a: FkCat, b: FkCat) -> std.Ordering {
