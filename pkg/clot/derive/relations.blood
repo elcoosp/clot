@@ -4,6 +4,8 @@
 /// `pub fn R.load(parents: [M]) -> Vec<clot.With<M, R>> needs { sql.Db } fails { sql.Error }`.
 /// Each `@clot.Relations(kind: ...)` field produces a batched loader (1 query, 2 for
 /// `many_to_many`), without N+1; `parents` empty ⇒ 0 queries.
+/// Add a composite index on each relation's FK + order columns for large tables
+/// (see `docs/cookbook.md` §5).
 namespace clot
 
 priv fn rel_refuse(field: str, reason: str) -> std.meta.Refused {

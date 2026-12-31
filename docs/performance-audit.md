@@ -112,7 +112,7 @@ cost at realistic size; **Low** = hygiene/small constant factor; **Info** = veri
 
 | # | Severity | Area | Finding | Status |
 | --- | --- | --- | --- | --- |
-| F1 | High | `relations.blood` / DDL | Relation window and ordered queries have no index on the FK (`fk`, `order`, `pk`), so SQLite does a full table `SCAN` per chunk plus a temp B-tree for the window partition | **proposed** (not owned) |
+| F1 | High | `relations.blood` / DDL | Relation window and ordered queries have no index on the FK (`fk`, `order`, `pk`), so SQLite does a full table `SCAN` per chunk plus a temp B-tree for the window partition | **documented** (cookbook §5 + derive doc) |
 | F2 | Medium | `relations.blood` | `rel_belongs_to` is O(rows × parents) and clones a row per match; `rel_many_to_many` uses linear `contains` scans (O(n²)) and re-checks `Map` membership | **implemented** |
 | F3 | Medium | `derive/relations.blood` | Generated `R.load` clones each relation `Vec<Vec<C>>` (all child rows) when building `With<M, R>` | **proposed** |
 | F4 | Medium | `bench` | `observe.find_logqueries` is order-biased (cold first series vs baseline in a second fresh DB) and can show a phantom 2.4× ratio | **proposed / documented** |

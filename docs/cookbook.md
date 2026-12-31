@@ -213,6 +213,19 @@ per-parent `LIMIT 1` on `has_one` are applied in SQL with a portable
 `belongs_to`/`many_to_many` targets must derive `clot.Entity`. No lazy loading: whatever
 `R.load` does not load does not exist in the result.
 
+For large tables, add a composite index on each relation's partition/order columns so SQLite
+can seek instead of scanning and sorting (benchmarks in `docs/performance-audit.md` show about
+2–3× on the window query):
+
+```sql
+CREATE INDEX "posts_author_id_id" ON "posts" ("author_id", "id");
+CREATE INDEX "posts_author_views_id" ON "posts" ("author_id", "views", "id");
+CREATE INDEX "post_tags_post_id" ON "post_tags" ("post_id");
+CREATE INDEX "post_tags_tag_id" ON "post_tags" ("tag_id");
+```
+
+`belongs_to` needs no extra index (it looks up the target primary key).
+
 Sources: `examples/blog/src/blog.blood` (`UserRels`, `PostRels`),
 `examples/blog/src/blog_tests.blood` (budgets 1 and 3), `pkg/clot/derive/relations_tests.blood`
 (`has_one`, chunk 500, budget 0 for empty `parents`).
