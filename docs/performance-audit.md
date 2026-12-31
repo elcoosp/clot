@@ -275,8 +275,8 @@ SQL now projects only the PK and the regression test supplies a PK-only row.
 - `migrate/introspect_pg.blood:192-208`: `pg_col_is_unique` is O(rows²) (scans all rows per
   column to count a constraint's columns). Group `con_rows` by `constraint_name` once in a
   `Map<str, u64>` and look up counts. Experimental PG path, dev-only.
-- `migrate/diff.blood:154`: `seen_idx.contains(sig.clone())` is O(n²) for tables with many
-  indexes; use a `Map<str, bool>`/`Set`. `clot.cli/cmd_check.blood:68,81` (`merge_steps`,
+- `migrate/diff.blood:154`: `seen_idx.contains(sig.clone())` was O(n²) for tables with many
+  indexes; fixed to a `Map<str, bool>`. `clot.cli/cmd_check.blood:68,81` (`merge_steps`,
   `merge_problems`) also dedupe with nested loops; use a map keyed by
   `(sql, table, destructive)` if plans ever get large. CLI-only, low impact today.
 

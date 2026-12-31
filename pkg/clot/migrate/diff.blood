@@ -197,14 +197,14 @@ pub fn diff(tables: [clot.Table], model: Catalog, target: Catalog, renames: [Ren
                     }
                 }
 
-                let seen_idx: Vec<str> = []
+                let seen_idx: Map<str, bool> = Map.with_capacity<str, bool>(mt.indexes.len())
                 for ii in 0u64..mt.indexes.len() {
                     let mi: IdxCat = mt.indexes[ii].clone()
                     if mi.name.starts_with("sqlite_autoindex_") { continue }
                     if idx_present(tidx, mi) { continue }
                     let sig: str = idx_signature(mi)
                     if seen_idx.contains(sig.clone()) { continue }
-                    seen_idx.push(sig)
+                    let _ = seen_idx.ensure(sig, true)
                     if mi.columns.len() == 0u64 {
                         problems.push(mk_problem(tname, "", clot.ProblemKind.NeedsRewrite,
                             "index without columns: manual rewrite required"))

@@ -18,7 +18,8 @@ follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental AP
   - `blood-lint.json` allows `unused_needs`: 0.0.28's checker requires provider services in `needs`, while
     the linter reports them as unused.
 - **Performance:** `exists` now selects the primary-key scalar instead of decoding the full row
-  (`pkg/clot/entity.blood`; golden SQL updated, exists-covered tests pass).
+  (`pkg/clot/entity.blood`; golden SQL updated, exists-covered tests pass), and index diff dedupe
+  uses a `Map` instead of repeated `Vec.contains` (`pkg/clot/migrate/diff.blood`).
 - Parked from the workspace until upstream is 0.0.28-compatible: `pkg/clot.cicatrix`, `pkg/clot.aorte` and
   `pkg/clot.fuzz` (upstream cicatrix and coag package edges do not propagate the caps 0.0.28 requires).
   `examples/bloodbank-web` and `examples/bloodbank-hyper` remain parked.
