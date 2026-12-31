@@ -4,13 +4,16 @@
   "tool": "sTLA+ 21.0.13",
   "manifest": "specs/tla.runs",
   "runs": [
-    { "name": "main", "model": "specs/clot_version.tla", "config": "specs/clot_version.cfg", "expect": "ok", "states_generated": 339, "distinct_states": 152, "status": "passed" },
-    { "name": "mutant-atomic", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-atomic.cfg", "expect": "violation", "states_generated": 111, "distinct_states": 64, "status": "passed" },
-    { "name": "mutant-increment", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-increment.cfg", "expect": "violation", "states_generated": 6, "distinct_states": 6, "status": "passed" },
-    { "name": "mutant-rollback", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-rollback.cfg", "expect": "violation", "states_generated": 27, "distinct_states": 20, "status": "passed" },
-    { "name": "mutant-stale-retry", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-stale-retry.cfg", "expect": "violation", "states_generated": 55, "distinct_states": 38, "status": "passed" }
+    { "name": "main", "model": "specs/clot_version.tla", "config": "specs/clot_version.cfg", "expect": "ok", "states_generated": 397, "distinct_states": 152, "status": "passed" },
+    { "name": "mutant-atomic", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-atomic.cfg", "expect": "violation", "states_generated": 143, "distinct_states": 64, "status": "passed" },
+    { "name": "mutant-increment", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-increment.cfg", "expect": "violation", "states_generated": 9, "distinct_states": 6, "status": "passed" },
+    { "name": "mutant-rollback", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-rollback.cfg", "expect": "violation", "states_generated": 39, "distinct_states": 20, "status": "passed" },
+    { "name": "mutant-stale-retry", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-stale-retry.cfg", "expect": "violation", "states_generated": 75, "distinct_states": 38, "status": "passed" },
+    { "name": "live", "model": "specs/clot_version.tla", "config": "specs/clot_version-live.cfg", "expect": "ok", "states_generated": 397, "distinct_states": 152, "status": "passed" },
+    { "name": "mutant-live-starved", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-live-starved.cfg", "expect": "violation", "states_generated": 295, "distinct_states": 152, "status": "passed" },
+    { "name": "mutant-live-unfair", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-live-unfair.cfg", "expect": "violation", "states_generated": 397, "distinct_states": 152, "status": "passed" }
   ],
-  "ok_runs": 1,
-  "violation_runs": 4,
+  "ok_runs": 2,
+  "violation_runs": 6,
   "status": "green"
 }

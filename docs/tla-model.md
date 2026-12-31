@@ -14,7 +14,10 @@ v1.14.0, no JVM).
 | `specs/clot_version-mutant-increment.cfg` | mutant: `Increment = FALSE` — version not bumped on success; must fail |
 | `specs/clot_version-mutant-rollback.cfg` | mutant: `Rollback = FALSE` — savepoint does not restore; must fail |
 | `specs/clot_version-mutant-stale-retry.cfg` | mutant: `RetryReRead = FALSE` — retry reuses the stale payload; must fail |
-| `specs/tla.runs` | run manifest: main `ok` + four mutant `violation` runs |
+| `specs/clot_version-live.cfg` | liveness config: `SPECIFICATION LiveSpec` + `PROPERTY Progress`, all guards `TRUE`; must pass |
+| `specs/clot_version-mutant-live-starved.cfg` | liveness mutant: `ProgressGuard = FALSE` — a conflicted writer can never re-read/retry; temporal violation |
+| `specs/clot_version-mutant-live-unfair.cfg` | liveness mutant: no fairness (`SPECIFICATION Spec`) with `PROPERTY Progress`; temporal violation |
+| `specs/tla.runs` | run manifest: safety (main `ok` + four mutants) and liveness (live `ok` + two mutants) |
 | `tools/tla/tlc.sh`, `tools/tla/gate.sh` | vendored pinned sTLA+ runner and gate |
 | `gates/TLA1.json` | gate record |
 
@@ -61,6 +64,7 @@ Guards are constants, `TRUE` in the main config; each mutant config flips one:
 - `Increment` — a successful save bumps `version` by 1.
 - `Rollback` — `ROLLBACK TO` restores both savepoint rows.
 - `RetryReRead` — retry re-reads the fresh version instead of reusing the stale one.
+- `ProgressGuard` — a conflicted writer may re-read and retry (`Read` from `conflict` and `RetryFresh`); `FALSE` starves it in `conflict` forever.
 
 ## Invariants checked (main config)
 
@@ -77,11 +81,14 @@ Guards are constants, `TRUE` in the main config; each mutant config flips one:
 
 | Config | Expected | Violated invariant | States generated / distinct |
 |---|---|---|---|
-| `clot_version.cfg` | ok | — | 339 / 152 |
-| `clot_version-mutant-atomic.cfg` | violation | `CASExclusive` | 111 / 64 |
-| `clot_version-mutant-increment.cfg` | violation | `NoLostUpdate` | 6 / 6 |
-| `clot_version-mutant-rollback.cfg` | violation | `RollbackAtomic` | 27 / 20 |
-| `clot_version-mutant-stale-retry.cfg` | violation | `CASExclusive` | 55 / 38 |
+| `clot_version.cfg` | ok | — | 397 / 152 |
+| `clot_version-mutant-atomic.cfg` | violation | `CASExclusive` | 143 / 64 |
+| `clot_version-mutant-increment.cfg` | violation | `NoLostUpdate` | 9 / 6 |
+| `clot_version-mutant-rollback.cfg` | violation | `RollbackAtomic` | 39 / 20 |
+| `clot_version-mutant-stale-retry.cfg` | violation | `CASExclusive` | 75 / 38 |
+| `clot_version-live.cfg` | ok | — (temporal `Progress` holds) | 397 / 152 |
+| `clot_version-mutant-live-starved.cfg` | violation | `Progress` (temporal) | 295 / 152 |
+| `clot_version-mutant-live-unfair.cfg` | violation | `Progress` (temporal) | 397 / 152 |
 
 Each mutant is a regression pin: without an atomic CAS two writers both pass the
 check and lose an update; without the version increment the row stays at version 0
@@ -89,6 +96,50 @@ so both writers succeed from the same expected version; without rollback the two
 savepoint rows keep the failed write; without a re-read the loser overwrites the
 winner from a stale expected version. TLC found invariant violations only in the
 mutant configs; no defect was found in the Blood code under the bounded main model.
+
+## Liveness (fair schedule)
+
+`SPECIFICATION LiveSpec` is `Init /\ [][Next]_vars /\ Fairness`; the property is
+
+```tla
+Progress ==
+  \A w \in Writers :
+    (status[w] = "idle") ~> (status[w] = "done" \/ row[CasRow].version = MaxVersion)
+```
+
+i.e. a writer that starts idle eventually commits (`status = "done"`) or the
+row reaches the version bound (after `MaxVersion` successful saves no further
+`Save` is enabled). Bounds are the same tiny state space as safety: 2 writers,
+2 values, `MaxVersion = 2` (TLC explores the whole graph, then checks the
+strongly connected components for the temporal property; the run takes ~0.1 s).
+
+Fairness assumptions:
+
+- `\A w : SF_vars(ReadStep(w))` where `ReadStep(w) == Read(w) \/ RetryFresh(w)`.
+  A writer in `idle` must eventually read; a writer in `conflict` must eventually
+  re-read (strong fairness: `Read`/`RetryFresh` are halves of the re-read step
+  and `Read` is also enabled from `conflict`).
+- `\A w : SF_vars(WriteStep(w))` where `WriteStep(w) == Save(w) \/ Conflict(w)`.
+  Strong fairness is needed because an open savepoint (`spActive`) briefly
+  disables `Save`; the disjunction stays enabled until the writer's step lands.
+- `SF_vars(SpWrite)` and `WF_vars(SpEnd)` with `SpEnd == SpRollback \/ SpCommit`:
+  a savepoint that is open eventually writes and ends, so `spActive` cannot be
+  held forever to starve `Save`.
+
+Why the mutants fail:
+
+- `mutant-live-starved` sets `ProgressGuard = FALSE`, disabling `RetryFresh`
+  and the re-read `Read` from `conflict`. Writer 2 wins the CAS; writer 1 falls
+  into `conflict` and has no enabled step left, so `row.version` stays 1
+  (`< MaxVersion`) and `status[1] /= "done"`. Fairness cannot help a disabled
+  guard; TLC reports `Error: Temporal property Progress was violated.`
+- `mutant-live-unfair` keeps every guard `TRUE` but uses the plain safety
+  `SPECIFICATION Spec` without `Fairness`. The stuttering run (no action ever
+  taken) satisfies `Spec`, leaves every writer `idle`, and violates `Progress`.
+
+Under `clot_version-live.cfg` TLC checks the temporal property over the fair
+runs and reports no error, so the retry/read/save protocol is starvation-free
+under the stated fairness assumptions and bounds.
 
 ## What the model does not prove
 
@@ -104,9 +155,10 @@ mutant configs; no defect was found in the Blood code under the bounded main mod
 - **No multi-row CAS with mixed outcomes** beyond the savepoint slice; both
   savepoint rows are restored as a unit and CAS writers are serialized against
   an active savepoint.
-- **No liveness/fairness.** `RetryLinearises` is a safety property: it constrains
-  terminal states where both writers have completed, not that a retry eventually
-  runs.
+- **Liveness only under fairness and bounds.** `Progress` holds under the
+  `SF_vars`/`WF_vars` fairness of `LiveSpec` and the tiny bounds (2 writers,
+  `MaxVersion = 2`); it says nothing about real backoff timing or a writer
+  starved by external SQLite `Busy`/`Timeout` (not modelled).
 - **Not an invariant registry.** clot has no `inv.toml`/`inv.json`/CLAIMS
   invariant registry (only the claim-evidence table in `docs/CLAIMS.md`), so no
   T2 ids were added; the owner can hook the modelled ids (`CASExclusive`,

@@ -38,6 +38,11 @@
     Increment   TRUE: a successful Save bumps version by 1.
     Rollback    TRUE: ROLLBACK TO restores both savepoint rows.
     RetryReRead TRUE: a retry re-reads the fresh version, not the stale payload.
+    ProgressGuard TRUE: a conflicted writer may re-read and retry (FALSE
+                        starves it forever in status "conflict").
+
+  Safety is Spec (Init /\ [][Next]_vars). Liveness is LiveSpec: the same
+  transitions under fair scheduling, checked against Progress.
 
   Bounds: 2 writers, 2 values, versions 0..MaxVersion (MaxVersion = 2).
 *)
@@ -50,7 +55,8 @@ CONSTANTS
   AtomicCAS,   \* TRUE: CAS check+write is atomic
   Increment,   \* TRUE: version increments on a successful save
   Rollback,    \* TRUE: savepoint rollback restores both rows
-  RetryReRead  \* TRUE: retry re-reads the fresh version
+  RetryReRead, \* TRUE: retry re-reads the fresh version
+  ProgressGuard \* TRUE: a conflicted writer may re-read and retry
 
 Rows == {"r1", "r2", "r3"}
 CasRow == "r1"
@@ -138,9 +144,11 @@ Init ==
   /\ spSnap = InitialRows
   /\ spOutcome = "none"
 
-(* Read(w) takes a snapshot of the CAS row's version. *)
+(* Read(w) takes a snapshot of the CAS row's version. A conflicted writer
+   needs ProgressGuard to re-read (FALSE = progress starved). *)
 Read(w) ==
   /\ status[w] \in {"idle", "conflict"}
+  /\ (status[w] = "idle" \/ ProgressGuard)
   /\ snap' = [snap EXCEPT ![w] = row[CasRow].version]
   /\ status' = [status EXCEPT ![w] = "ready"]
   /\ UNCHANGED <<row, checked, okWrites, spActive, spDirty, spSnap, spOutcome>>
@@ -205,6 +213,7 @@ CommitChecked(w) ==
 (* Retry after Conflict: re-read the fresh version and save again. *)
 RetryFresh(w) ==
   /\ RetryReRead
+  /\ ProgressGuard
   /\ status[w] = "conflict"
   /\ snap' = [snap EXCEPT ![w] = row[CasRow].version]
   /\ status' = [status EXCEPT ![w] = "ready"]
@@ -277,4 +286,28 @@ Next ==
   \/ SpCommit
 
 Spec == Init /\ [][Next]_vars
+
+(* Liveness: under a fair schedule every writer that starts from "idle"
+   eventually commits, or the row reaches the version bound. Read/Retry and
+   Save/Conflict are each one half of a writer's step and stay enabled until
+   taken; an open savepoint briefly disables Save, so strong fairness is used
+   for both halves. A fair savepoint eventually ends, so spActive is never
+   held forever. *)
+ReadStep(w) == Read(w) \/ RetryFresh(w)
+WriteStep(w) == Save(w) \/ Conflict(w)
+SpEnd == SpRollback \/ SpCommit
+
+Fairness ==
+  /\ \A w \in Writers : SF_vars(ReadStep(w))
+  /\ \A w \in Writers : SF_vars(WriteStep(w))
+  /\ SF_vars(SpWrite)
+  /\ WF_vars(SpEnd)
+
+LiveSpec == Init /\ [][Next]_vars /\ Fairness
+
+(* Progress: a writer that is idle (all writers after Init) eventually is
+   done, or the row's version reaches the bound (no further save possible). *)
+Progress ==
+  \A w \in Writers :
+    (status[w] = "idle") ~> (status[w] = "done" \/ row[CasRow].version = MaxVersion)
 =========================================================================
