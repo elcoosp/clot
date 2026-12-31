@@ -105,6 +105,29 @@ done < "$MANIFEST"
 [[ "$violation_count" -gt 0 ]] || fail "no 'violation' run in the manifest (add a mutant config: a model with no sensitive mutant proves nothing)"
 [[ "$failures" -eq 0 ]] || fail "$failures run(s) did not have their expected verdict"
 
+# Manifest drift: a config next to the manifest that belongs to a model the manifest
+# runs (<model-stem>*.cfg) must itself be listed, so a dropped mutant cannot sit in
+# specs/ looking like evidence.
+manifest_dir="$(cd "$(dirname "$MANIFEST")" && pwd)"
+mapfile -t model_stems < <(
+  awk 'NF >= 4 && $1 !~ /^#/ { print $2 }' "$MANIFEST" \
+    | while read -r m; do basename "$m" .tla; done | sort -u
+)
+shopt -s nullglob
+for cfg_file in "$manifest_dir"/*.cfg; do
+  base="$(basename "$cfg_file")"
+  belongs=0
+  for stem in "${model_stems[@]}"; do
+    if [[ "$base" == "$stem.cfg" || "$base" == "$stem"-*.cfg ]]; then belongs=1; break; fi
+  done
+  [[ "$belongs" -eq 1 ]] || continue
+  rel="${cfg_file#"$ROOT"/}"
+  if ! grep -qF -- "$rel" "$MANIFEST" && ! grep -qF -- "$base" "$MANIFEST"; then
+    fail "config $rel is not listed in $MANIFEST (manifest drift: an unrun config proves nothing)"
+  fi
+done
+shopt -u nullglob
+
 if [[ -n "$JSON" ]]; then
   out="$JSON"; [[ "$JSON" = /* ]] || out="$ROOT/$JSON"
   mkdir -p "$(dirname "$out")"
