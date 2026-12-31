@@ -115,7 +115,7 @@ cost at realistic size; **Low** = hygiene/small constant factor; **Info** = veri
 | F1 | High | `relations.blood` / DDL | Relation window and ordered queries have no index on the FK (`fk`, `order`, `pk`), so SQLite does a full table `SCAN` per chunk plus a temp B-tree for the window partition | **documented** (cookbook §5 + derive doc) |
 | F2 | Medium | `relations.blood` | `rel_belongs_to` is O(rows × parents) and clones a row per match; `rel_many_to_many` uses linear `contains` scans (O(n²)) and re-checks `Map` membership | **implemented** |
 | F3 | Medium | `derive/relations.blood` | Generated `R.load` clones each relation `Vec<Vec<C>>` (all child rows) when building `With<M, R>` | **proposed** |
-| F4 | Medium | `bench` | `observe.find_logqueries` is order-biased (cold first series vs baseline in a second fresh DB) and can show a phantom 2.4× ratio | **proposed / documented** |
+| F4 | Medium | `bench` | `observe.find_logqueries` is order-biased (cold first series vs baseline in a second fresh DB) and can show a phantom 2.4× ratio | **implemented** |
 | F5 | Low | `observe.blood` | Per-word `str` allocations while extracting the table name from `SELECT` when a log sink is enabled | **fixed** |
 | F6 | Low | `retry.blood` | Backoff delay recomputed from scratch on each retry (O(k²) arithmetic) | **fixed** |
 | F7 | Low | `entity.blood` | `clot.internal.exists` decodes a full row via `.opt()` instead of selecting a scalar with `LIMIT 1` | **implemented** (`6ab0da8`) |
@@ -226,16 +226,14 @@ This is a generated-code change in an excluded file; needs the relations/entity 
 updated. Expected: removes one full copy of the result set per load. Risk: medium (codegen,
 ownership rules), requires golden regeneration.
 
-### F4 — Bench order bias in `observe.find_logqueries` (Medium, proposed)
+### F4 — Bench order bias in `observe.find_logqueries` (Medium, implemented)
 
 `bench/src/bench_tests.blood:687-716` runs the `LogQueries` series first (with its own fresh
 Memory DB) and the bare baseline second in another fresh DB. On this host the first series
 paid a ~7 µs cold-start/scheduler penalty in some runs (`11.7 µs` vs `4.6 µs`, ratio 2.44),
-while the interleaved probe shows parity (≤ 0.2 µs delta). Proposal: measure both variants
-interleaved inside one loop on the same DB (alternating `find` bare / under the layer), or
-run the layer and baseline in the same DB with a warm-up before each; report `min` as the
-stable value. Do the same for any other A/B pair where the two sides use separate fresh
-databases.
+while the interleaved probe shows parity (≤ 0.2 µs delta). Fixed: `bench_observe` now runs
+layer / bare / bare / layer blocks with split sample counts (ABBA), independently seeding each
+fresh database; the phantom order ratio is removed. Report `min` as the stable value.
 
 ### F5 — `observe.blood` scanner allocations (Low, fixed)
 

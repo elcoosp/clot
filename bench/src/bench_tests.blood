@@ -684,9 +684,8 @@ priv fn bench_canonical_hash_100(n: u64, warm: u64) -> ScenarioResult needs { st
 // Observability: find under `clot.LogQueries` (silent log) vs bare find.
 // ---------------------------------------------------------------------------
 
-priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
-    touch_sql()?
-    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
+priv fn bench_observe_layered(n: u64, warm: u64) -> Vec<u64> needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "obs@bench.dev", name: "Ada" })?
         provide { BenchNullLog } {
@@ -703,7 +702,10 @@ priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock
             }
         }
     }
-    let b: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
+}
+
+priv fn bench_observe_bare(n: u64, warm: u64) -> Vec<u64> needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "obs@bench.dev", name: "Ada" })?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
@@ -716,6 +718,22 @@ priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock
         }
         out
     }
+}
+
+priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+    touch_sql()?
+    let n1: u64 = n / 2u64
+    let n2: u64 = n - n1
+    let s1: Vec<u64> = bench_observe_layered(n1, warm)?
+    let b1: Vec<u64> = bench_observe_bare(n1, warm)?
+    let b2: Vec<u64> = bench_observe_bare(n2, warm)?
+    let s2: Vec<u64> = bench_observe_layered(n2, warm)?
+    let s: Vec<u64> = Vec.with_capacity<u64>(n)
+    for v in move s1 { s.push(v) }
+    for v in move s2 { s.push(v) }
+    let b: Vec<u64> = Vec.with_capacity<u64>(n)
+    for v in move b1 { b.push(v) }
+    for v in move b2 { b.push(v) }
     with_base(mk("observe.find_logqueries", n, move s), "find_without_layer", n, move b)
 }
 
