@@ -175,9 +175,9 @@ test "golden SQL: find_or_fail" {
 
 test "golden SQL: exists" {
     provide { sql.Recorder(sql.Dialect.Sqlite) } {
-        sql.RecorderCtrl.push_rows(gs_row(["id", "email", "name"], [sql.int(7i64), sql.text("ada@acme.dev"), sql.text("Ada")]))
+        sql.RecorderCtrl.push_rows(gs_row(["id"], [sql.int(7i64)]))
         let _ = GsUser.exists(7i64)?
-        assert gs_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_users\".\"id\", \"gs_users\".\"email\", \"gs_users\".\"name\" FROM \"gs_users\" WHERE \"gs_users\".\"id\" = ?  ||  int:7  <<1>>\n"
+        assert gs_render(sql.RecorderCtrl.calls()) == "Q SELECT \"gs_users\".\"id\" FROM \"gs_users\" WHERE \"gs_users\".\"id\" = ?  ||  int:7  <<1>>\n"
     }
 }
 
