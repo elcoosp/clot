@@ -1,0 +1,13 @@
+# specs/tla.runs — one run per line: name  model  config  expect(ok|violation)
+# Main protocol: all guards true. Mutants: one guard weakened; TLC must find a
+# counterexample (see docs/tla-model.md). `live` checks the temporal property
+# Progress under LiveSpec's fairness; its two mutants starve progress.
+
+main                specs/clot_version.tla  specs/clot_version.cfg                   ok
+mutant-atomic       specs/clot_version.tla  specs/clot_version-mutant-atomic.cfg    violation
+mutant-increment    specs/clot_version.tla  specs/clot_version-mutant-increment.cfg violation
+mutant-rollback     specs/clot_version.tla  specs/clot_version-mutant-rollback.cfg  violation
+mutant-stale-retry  specs/clot_version.tla  specs/clot_version-mutant-stale-retry.cfg violation
+live                specs/clot_version.tla  specs/clot_version-live.cfg                   ok
+mutant-live-starved specs/clot_version.tla  specs/clot_version-mutant-live-starved.cfg  violation
+mutant-live-unfair  specs/clot_version.tla  specs/clot_version-mutant-live-unfair.cfg   violation
