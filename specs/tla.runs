@@ -1,0 +1,9 @@
+# specs/tla.runs — one run per line: name  model  config  expect(ok|violation)
+# Main protocol: all guards true. Mutants: one guard weakened; TLC must find a
+# counterexample (see docs/tla-model.md).
+
+main                specs/clot_version.tla  specs/clot_version.cfg                   ok
+mutant-atomic       specs/clot_version.tla  specs/clot_version-mutant-atomic.cfg    violation
+mutant-increment    specs/clot_version.tla  specs/clot_version-mutant-increment.cfg violation
+mutant-rollback     specs/clot_version.tla  specs/clot_version-mutant-rollback.cfg  violation
+mutant-stale-retry  specs/clot_version.tla  specs/clot_version-mutant-stale-retry.cfg violation

@@ -1,0 +1,16 @@
+{
+  "gate": "TLA",
+  "date": "2026-12-31",
+  "tool": "sTLA+ 21.0.13",
+  "manifest": "specs/tla.runs",
+  "runs": [
+    { "name": "main", "model": "specs/clot_version.tla", "config": "specs/clot_version.cfg", "expect": "ok", "states_generated": 339, "distinct_states": 152, "status": "passed" },
+    { "name": "mutant-atomic", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-atomic.cfg", "expect": "violation", "states_generated": 111, "distinct_states": 64, "status": "passed" },
+    { "name": "mutant-increment", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-increment.cfg", "expect": "violation", "states_generated": 6, "distinct_states": 6, "status": "passed" },
+    { "name": "mutant-rollback", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-rollback.cfg", "expect": "violation", "states_generated": 27, "distinct_states": 20, "status": "passed" },
+    { "name": "mutant-stale-retry", "model": "specs/clot_version.tla", "config": "specs/clot_version-mutant-stale-retry.cfg", "expect": "violation", "states_generated": 55, "distinct_states": 38, "status": "passed" }
+  ],
+  "ok_runs": 1,
+  "violation_runs": 4,
+  "status": "green"
+}
