@@ -231,9 +231,9 @@ ownership rules), requires golden regeneration.
 `bench/src/bench_tests.blood:687-716` runs the `LogQueries` series first (with its own fresh
 Memory DB) and the bare baseline second in another fresh DB. On this host the first series
 paid a ~7 µs cold-start/scheduler penalty in some runs (`11.7 µs` vs `4.6 µs`, ratio 2.44),
-while the interleaved probe shows parity (≤ 0.2 µs delta). Fixed: `bench_observe` now runs
-layer / bare / bare / layer blocks with split sample counts (ABBA), independently seeding each
-fresh database; the phantom order ratio is removed. Report `min` as the stable value.
+while the interleaved probe shows parity (≤ 0.2 µs delta). Fixed: `bench_observe` now alternates the
+layered and bare `find` per iteration on the same fresh database (per-iteration ABBA), removing
+the phantom order ratio. Report `min` as the stable value.
 
 ### F5 — `observe.blood` scanner allocations (Low, fixed)
 

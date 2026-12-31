@@ -142,10 +142,9 @@ See [`docs/performance-audit.md`](../docs/performance-audit.md) for the full aud
 
 - **Use `min` on loaded hosts.** On a shared machine the p50/p95 carry scheduler stalls; an
   immediate re-run can show 2–4× p50 inflation with unchanged `min`.
-- **`observe.find_logqueries` is order-biased**: the layer series runs first in its own fresh
-  database and the baseline second in another. A ~7 µs cold-start penalty on the first series
-  can look like a 2.4× layer cost; interleaved measurements show all layers within ~0.2 µs of
-  a bare `find`. Prefer interleaving A/B on the same database for future scenarios.
+- **`observe.find_logqueries` is now interleaved**: both variants run alternately on the
+  same fresh database (per-iteration ABBA), so a ~7 µs cold-start penalty can no longer look
+  like a 2.4× layer cost. Keep interleaving A/B on the same database for future scenarios.
 - **Relation loads need an FK index.** `create_table_sql()` emits no index, so the window
   query (`ROW_NUMBER() OVER (PARTITION BY fk ORDER BY order, pk)`) scans the target table.
   For `has_many`/`has_one`, create a composite index `(fk, order, pk)` (default order:
