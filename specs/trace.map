@@ -1,0 +1,16 @@
+# specs/trace.map — maps specs/clot_version.tla actions to Blood call templates for
+# tools/tla/trace.sh --map. One mapping per line: Action<TAB>template; {param} is
+# substituted from the TLA+ action's parameters (e.g. Save(w) -> {w}).
+# The entity type `Row` stands for a model with `@clot.Entity(version: true)`; the CAS
+# row is "r1" and the writer id w is the value it saves.
+Read	Row.find_or_fail("r1")  // writer {w} snapshots the current version
+Save	Row.patch_at("r1", expected, .{ value: .Set({w}) })  // CAS: zero rows -> clot.Error.Conflict
+Conflict	// writer {w}: CAS returned clot.Error.Conflict (expected /= actual) — docs/concurrency.md §3
+Check	// mutant AtomicCAS=FALSE: writer {w} checks row.version == expected without writing (find only, no Blood equivalent)
+CommitChecked	// mutant AtomicCAS=FALSE: writer {w} writes unconditionally after the check (blind patch, no CAS)
+RetryFresh	Row.find_or_fail("r1")  // writer {w} re-reads after Conflict, then save/patch_at again
+RetryStale	Row.patch_at("r1", stale_expected, .{ value: .Set({w}) })  // anti-pattern: retry without re-read (docs/concurrency.md §3)
+SpBegin	// sql.savepoint { ... } — SAVEPOINT sp_N (docs/concurrency.md §1)
+SpWrite	// write rows r2 and r3 inside the savepoint block
+SpRollback	// failing block -> ROLLBACK TO sp_N restores both rows
+SpCommit	// completing block -> RELEASE sp_N

@@ -18,7 +18,11 @@ v1.14.0, no JVM).
 | `specs/clot_version-mutant-live-starved.cfg` | liveness mutant: `ProgressGuard = FALSE` — a conflicted writer can never re-read/retry; temporal violation |
 | `specs/clot_version-mutant-live-unfair.cfg` | liveness mutant: no fairness (`SPECIFICATION Spec`) with `PROPERTY Progress`; temporal violation |
 | `specs/tla.runs` | run manifest: safety (main `ok` + four mutants) and liveness (live `ok` + two mutants) |
+| `specs/trace.map` | maps each model action to its Blood call template (`Action<TAB>template with {param}`) |
+| `specs/traces/clot_version-mutant-atomic.trace.md` | worked example: the `mutant-atomic` counterexample as a step table |
+| `specs/traces/clot_version-mutant-atomic_test.blood` | draft Blood test skeleton replayed from that trace (not compiled) |
 | `tools/tla/tlc.sh`, `tools/tla/gate.sh` | vendored pinned sTLA+ runner and gate |
+| `tools/tla/trace.sh`, `tools/tla/trace2blood.py` | counterexample → trace table (+ draft test) converter |
 | `gates/TLA1.json` | gate record |
 
 ## Run
@@ -39,6 +43,34 @@ tools/tla/tlc.sh specs/clot_version.tla specs/clot_version.cfg
 scratch directory, fails on zero-state runs, on a manifest without an `ok` and a
 `violation` run, and on any run whose verdict differs from its expectation. The
 whole gate runs in a few seconds.
+
+## Replaying a counterexample
+
+A mutant's counterexample can be dumped as JSON and turned into a step table plus a
+draft Blood test that names the calls the interleaving exercises:
+
+```sh
+tools/tla/trace.sh specs/clot_version.tla specs/clot_version-mutant-atomic.cfg \
+  --map specs/trace.map --save
+```
+
+`trace.sh` runs the pinned TLC with `-dumpTrace json` in a scratch copy (nothing is
+written into the repo), then `trace2blood.py` writes into `specs/traces/`:
+
+- `clot_version-mutant-atomic.trace.md` — steps `#`, action, parameters, and the
+  variables that changed before → after; the header names the violated invariant
+  (`CASExclusive`) and the TLC error line.
+- `clot_version-mutant-atomic_test.blood` — a **draft** regression-test skeleton:
+  `test "tla trace clot_version-mutant-atomic"`, one `// step i: Action(args)`
+  comment per step, and the template from `specs/trace.map` with `{w}` substituted.
+  It is not compiled and not a substitute for the invariant; fill in fixtures and
+  assertions before turning it into a real test.
+
+Drop `--save` to write to a temp directory instead (the path is printed), and
+`--map` to skip the test draft. The counterexample in the committed example is
+`Read(1)`, `Read(2)`, `Check(1)`, `Check(2)`, `CommitChecked(1)`, `CommitChecked(2)`:
+both writers pass the non-atomic check at version 0 and both commit, so
+`CASExclusive` (two saves from the same expected version) is violated.
 
 ## What is modelled
 

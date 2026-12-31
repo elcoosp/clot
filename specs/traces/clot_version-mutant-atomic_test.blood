@@ -1,0 +1,18 @@
+// DRAFT — generated from a TLC counterexample by tools/tla/trace2blood.py.
+// Not compiled: a regression-test skeleton mapping each modelled action to its
+// Blood call (see the map file); fill in fixtures and assertions before using it.
+// Model: specs/clot_version.tla  Config: specs/clot_version-mutant-atomic.cfg  Violated: invariant CASExclusive
+test "tla trace clot_version-mutant-atomic" {
+    // step 1: Read(w=1)
+    Row.find_or_fail("r1")  // writer 1 snapshots the current version
+    // step 2: Read(w=2)
+    Row.find_or_fail("r1")  // writer 2 snapshots the current version
+    // step 3: Check(w=1)
+    // mutant AtomicCAS=FALSE: writer 1 checks row.version == expected without writing (find only, no Blood equivalent)
+    // step 4: Check(w=2)
+    // mutant AtomicCAS=FALSE: writer 2 checks row.version == expected without writing (find only, no Blood equivalent)
+    // step 5: CommitChecked(w=1)
+    // mutant AtomicCAS=FALSE: writer 1 writes unconditionally after the check (blind patch, no CAS)
+    // step 6: CommitChecked(w=2)
+    // mutant AtomicCAS=FALSE: writer 2 writes unconditionally after the check (blind patch, no CAS)
+}
