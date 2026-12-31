@@ -78,19 +78,21 @@ pub fn post_units(_access: bloody.Public, input: NewUnit)
 @derive(bloody.Route)
 pub fn get_stock(_access: bloody.Public)
     -> Vec<StockJson> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
-    let counts = bloodbank.stock_by_group()?
     let units = bloodbank.list_units(.Some("available"), .None)?
     let now = now_ms()
+    let groups = bloodbank.blood_groups()
     let out: Vec<StockJson> = []
-    for i in 0u64..counts.len() {
-        let group = counts[i].blood_group.clone()
+    for i in 0u64..groups.len() {
+        let group = groups[i].clone()
+        let count: i64 = 0i64
         let volume: i64 = 0i64
         for j in 0u64..units.len() {
             if units[j].blood_group == group && units[j].expires_at > now {
+                count += 1i64
                 volume += units[j].volume_ml
             }
         }
-        out.push(StockJson { blood_group: group, units: counts[i].available, volume_ml: volume })
+        out.push(StockJson { blood_group: group, units: count, volume_ml: volume })
     }
     out
 }

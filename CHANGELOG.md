@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental AP
 
 ## [0.15.3] — 2026-12-31
 
+### Fixed
+
+- `examples/bloodbank-bloody` `GET /stock` now computes counts and volumes from one
+  `list_units("available")` read instead of two independent queries, so concurrent writers
+  cannot make units and volume disagree.
+
 ### Changed (contract: toolchain)
 
 - Upgraded to **Blood 0.0.29** (`workspace.blood`, refreshed `package.lock`, README/CI/doc pins,
