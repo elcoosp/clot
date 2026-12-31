@@ -1,7 +1,7 @@
 /// `clot.fuzz`: coag campaign targets for clot (scaffold, diff, migration files) and the CI fuzz gate.
 Package {
     name: "clot.fuzz"
-    version: "0.15.2"
+    version: "0.15.3"
     caps: [.Random, .Clock, .Env, .Fs, .Scheduler, .Stdio]
     test_caps: [.Random, .Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [

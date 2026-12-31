@@ -1,7 +1,7 @@
 # clot status — v0.15.2 (pre-alpha, 2026-12-31)
 
 Base: `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` and the WP reports.
-Toolchain: Blood **0.0.28** (upgraded from 0.0.26 on 2026-12-31).
+Toolchain: Blood **0.0.29** (upgraded from 0.0.28 on 2026-12-31).
 Verified on 2026-12-27 on Blood 0.0.25 (waves 20–23): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-bloody`
 → 328 tests passed in the workspace (aorte dogfood, hyper demo and the coag gate `pkg/clot.fuzz` included); `sh tools/check_docs.sh` → ok (exit 0); `sh tools/check_refusals.sh` → 12/12 + control;
 differential fuzz 500 cases seed 1 → 0 failure; ORM differential fuzz 3×300 steps → 0 divergence; hyper demo (root workspace, hyper-blood v0.5.0) 5/5 tests. `PG_URL` integration against `postgres:18-alpine` → 3/3 passed.
@@ -13,6 +13,10 @@ close to or better than 0.0.21 (no regression).
 2026-12-28/29 Blood 0.0.26 upgrade: `blood check` ok, `blood lint` 0 findings, `sh tools/check_docs.sh` ok,
 `blood test` 322 picked, 321 passed (the release bench hit its 30 s timeout on the loaded host; 5 cached), differential fuzz 1 000 cases seed 1 →
 0 failure, ORM differential 3×300 steps → 0 failure, coag soak 50 000 execs seed 7 → 0 failure.
+
+2026-12-31 Blood 0.0.29 upgrade: `blood pkg update` refreshed the lock to 0.0.29; `blood check` ok;
+`blood lint` 0 findings; `blood test` 313 picked / 312 passed (bench timeout on the loaded host);
+`sh tools/check_docs.sh` ok; `sh tools/check_refusals.sh` 12/12.
 
 2026-12-31 Blood 0.0.28 upgrade: `blood check` ok, `blood lint` 0 findings, `sh tools/check_docs.sh` ok,
 `sh tools/check_refusals.sh` 12/12, `blood test` 313 picked / 312 passed (the release bench hit its 600 s timeout

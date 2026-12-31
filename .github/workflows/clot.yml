@@ -25,8 +25,8 @@ jobs:
           persist-credentials: false
       - name: Install Blood
         run: |
-          curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.28/tools/install/install.sh
-          sh install.sh --version 0.0.28
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.29/tools/install/install.sh
+          sh install.sh --version 0.0.29
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Verify Blood version
         working-directory: .

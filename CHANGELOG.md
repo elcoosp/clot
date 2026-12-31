@@ -4,6 +4,15 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.15.3] — 2026-12-31
+
+### Changed (contract: toolchain)
+
+- Upgraded to **Blood 0.0.29** (`workspace.blood`, refreshed `package.lock`, README/CI/doc pins,
+  doctor/refusal pins, toolchain assertions).
+- Added `caps: [.Random]` to every `crypto.awslc` dependency for the OS-seeded DRBG.
+- Package versions bumped to 0.15.3.
+
 ## [0.15.2] — 2026-12-31
 
 ### Changed (contract: toolchain)

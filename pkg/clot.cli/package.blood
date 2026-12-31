@@ -3,7 +3,7 @@
 /// The CLI is a library (`clot.cli.run(tables, argv)`), not a standalone binary: the app provides its tables.
 Package {
     name: "clot.cli"
-    version: "0.15.2"
+    version: "0.15.3"
     ffi: Ffi {}
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
@@ -14,7 +14,7 @@ Package {
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Random, .Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio, .Tty] }
         Dep { name: "crypto", source: .Blood }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
-        Dep { name: "crypto.awslc", source: .Blood, allow_ffi: true }
+        Dep { name: "crypto.awslc", source: .Blood, allow_ffi: true, caps: [.Random] }
         Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
     ]
     test_deps: [
