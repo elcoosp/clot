@@ -84,8 +84,8 @@ Reading:
 
 ### Interleaved micro-probe (layer overhead)
 
-Because the bench measures the `LogQueries` series first and the bare baseline second (in
-two fresh databases), a cold-start penalty lands on whichever series runs first. A temporary
+The earlier bench measured the `LogQueries` series first and the bare baseline second (in
+two fresh databases), so a cold-start penalty landed on whichever series ran first. A temporary
 test in `bench/src/` (deleted before commit) measured all five variants **interleaved per
 iteration** on the same `sql.sqlite.Memory` database, 500 iterations, 50 warmup, release:
 
@@ -228,7 +228,7 @@ ownership rules), requires golden regeneration.
 
 ### F4 — Bench order bias in `observe.find_logqueries` (Medium, implemented)
 
-`bench/src/bench_tests.blood:687-716` runs the `LogQueries` series first (with its own fresh
+`bench/src/bench_tests.blood` `bench_observe` used to run the `LogQueries` series first (with its own fresh
 Memory DB) and the bare baseline second in another fresh DB. On this host the first series
 paid a ~7 µs cold-start/scheduler penalty in some runs (`11.7 µs` vs `4.6 µs`, ratio 2.44),
 while the interleaved probe shows parity (≤ 0.2 µs delta). Fixed: `bench_observe` now alternates the

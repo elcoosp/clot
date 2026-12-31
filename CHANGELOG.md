@@ -32,7 +32,8 @@ follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental AP
   introspection groups constraint counts once and uses a set for table names
   (`pkg/clot/migrate/introspect_pg.blood`), and `belongs_to` / `many_to_many` loaders
   replace repeated linear scans with maps and sets (`pkg/clot/relations.blood`); the
-  `observe.find_logqueries` bench now runs interleaved ABBA blocks to remove order bias.
+  `observe.find_logqueries` bench now alternates layered/bare finds per iteration on the same
+  database to remove order bias.
 - Parked from the workspace until upstream is 0.0.28-compatible: `pkg/clot.cicatrix`, `pkg/clot.aorte` and
   `pkg/clot.fuzz` (upstream cicatrix and coag package edges do not propagate the caps 0.0.28 requires).
   `examples/bloodbank-web` and `examples/bloodbank-hyper` remain parked.
