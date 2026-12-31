@@ -180,29 +180,8 @@ priv fn pg_parse_index(name: str, def: str) -> IdxCat {
     IdxCat { name: name.clone(), unique: uniq, columns: pg_index_cols(def) }
 }
 
-priv fn pg_col_is_pk(rows: [PgConstraintRow], table: str, col: str) -> bool {
-    for i in 0u64..rows.len() {
-        if rows[i].table_name == table && rows[i].column_name == col && rows[i].constraint_type == "PRIMARY KEY" {
-            return true
-        }
-    }
-    false
-}
-
-priv fn pg_col_is_unique(rows: [PgConstraintRow], table: str, col: str) -> bool {
-    for i in 0u64..rows.len() {
-        if rows[i].table_name == table && rows[i].column_name == col && rows[i].constraint_type == "UNIQUE" {
-            let cname: str = rows[i].constraint_name.clone()
-            let count: u64 = 0u64
-            for j in 0u64..rows.len() {
-                if rows[j].table_name == table && rows[j].constraint_name == cname && rows[j].constraint_type == "UNIQUE" {
-                    count += 1u64
-                }
-            }
-            if count == 1u64 { return true }
-        }
-    }
-    false
+priv fn pg_key(a: str, b: str) -> str {
+    std.text.join([a.clone(), b.clone()], "\t")
 }
 
 priv fn pg_fk_cmp(a: FkCat, b: FkCat) -> std.Ordering {
@@ -227,9 +206,35 @@ pub fn live_catalog_pg() -> Catalog needs { sql.Db } fails { sql.Error } {
     let idx_rows: Vec<PgIndexRow> = sql"SELECT tablename AS table_name, indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() ORDER BY tablename, indexname".query_as<PgIndexRow>()?
 
     let names: Vec<str> = Vec.new<str>()
+    let seen_names: Set<str> = Set.new<str>()
     for i in 0u64..col_rows.len() {
         let tn: str = col_rows[i].table_name.clone()
-        if !names.contains(tn.clone()) { names.push(tn) }
+        if seen_names.insert(tn.clone()) { names.push(tn) }
+    }
+
+    let unique_counts: Map<str, u64> = Map.with_capacity<str, u64>(con_rows.len())
+    for i in 0u64..con_rows.len() {
+        let r: PgConstraintRow = con_rows[i].clone()
+        if r.constraint_type == "UNIQUE" {
+            let key: str = pg_key(r.table_name, r.constraint_name)
+            match unique_counts.lookup(key.clone()) {
+                Option.Some(n) => unique_counts.insert(key, n + 1u64),
+                Option.None => unique_counts.insert(key, 1u64),
+            }
+        }
+    }
+    let pk_cols: Set<str> = Set.new<str>()
+    let unique_cols: Set<str> = Set.new<str>()
+    for i in 0u64..con_rows.len() {
+        let r: PgConstraintRow = con_rows[i].clone()
+        if r.constraint_type == "PRIMARY KEY" {
+            let _ = pk_cols.insert(pg_key(r.table_name, r.column_name))
+        } else if r.constraint_type == "UNIQUE" {
+            let count: u64 = unique_counts.lookup(pg_key(r.table_name, r.constraint_name)) ?? 0u64
+            if count == 1u64 {
+                let _ = unique_cols.insert(pg_key(r.table_name, r.column_name))
+            }
+        }
     }
 
     let tables: Vec<TableCat> = Vec.with_capacity<TableCat>(names.len())
@@ -244,8 +249,8 @@ pub fn live_catalog_pg() -> Catalog needs { sql.Db } fails { sql.Error } {
                     sql_type: canon_pg_type(r.data_type),
                     not_null: !std.text.eq_ignore_ascii_case(r.is_nullable, "YES"),
                     default_expr: norm_default(r.column_default),
-                    pk: pg_col_is_pk(con_rows, name, r.column_name),
-                    unique: pg_col_is_unique(con_rows, name, r.column_name),
+                    pk: pk_cols.contains(pg_key(name, r.column_name)),
+                    unique: unique_cols.contains(pg_key(name, r.column_name)),
                 })
             }
         }
