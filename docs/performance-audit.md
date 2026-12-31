@@ -118,7 +118,7 @@ cost at realistic size; **Low** = hygiene/small constant factor; **Info** = veri
 | F4 | Medium | `bench` | `observe.find_logqueries` is order-biased (cold first series vs baseline in a second fresh DB) and can show a phantom 2.4× ratio | **proposed / documented** |
 | F5 | Low | `observe.blood` | Per-word `str` allocations while extracting the table name from `SELECT` when a log sink is enabled | **fixed** |
 | F6 | Low | `retry.blood` | Backoff delay recomputed from scratch on each retry (O(k²) arithmetic) | **fixed** |
-| F7 | Low | `entity.blood` | `clot.internal.exists` decodes a full row via `.opt()` instead of selecting a scalar with `LIMIT 1` | **proposed** |
+| F7 | Low | `entity.blood` | `clot.internal.exists` decodes a full row via `.opt()` instead of selecting a scalar with `LIMIT 1` | **implemented** (`6ab0da8`) |
 | F8 | Low | `migrate/introspect_sqlite.blood` | One `PRAGMA index_info` query per index (N+1 queries during introspection) | **proposed** |
 | F9 | Low | `migrate/introspect_pg.blood` | `pg_col_is_unique` scans all constraint rows inside a loop over all rows (O(n²)); dev-only experimental path | **proposed** |
 | F10 | Low | `migrate/diff.blood`, `clot.cli/cmd_check.blood` | `seen_idx.contains` and `merge_steps` / `merge_problems` dedupe with linear scans (O(n²) for many indexes/steps) | **proposed** |
@@ -260,12 +260,12 @@ sequence and sleep calls are byte-for-byte the documented contract
 Remaining risk: none; an optional jitter would be a contract change (Experimental API) and
 is left as a future idea for thundering-herd mitigation.
 
-### F7 — `exists` decodes a full row (Low, proposed)
+### F7 — `exists` decodes a full row (Low, implemented)
 
-`entity.blood:326-334` runs `select(...).filter(pk.eq(id)).opt()` and discards the row,
-decoding all columns. Proposal: select a scalar (pk) with `LIMIT 1` (`select_scalar` +
-`scalar_opt`, as `version_of` does at `entity.blood:460-465`) and return `is_some()`. Risk:
-low; kept as a proposal because `entity.blood` is owned by another agent.
+`entity.blood:326-334` ran `select(...).filter(pk.eq(id)).opt()` and discarded the row,
+decoding all columns. Fixed in `6ab0da8`: select the primary-key scalar (`select_scalar` +
+`scalar_opt`, as `version_of` does at `entity.blood:460-465`) and return `is_some()`. The golden
+SQL now projects only the PK and the regression test supplies a PK-only row.
 
 ### F8–F10 — introspection / CLI scans (Low, proposed)
 
