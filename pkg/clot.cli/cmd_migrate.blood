@@ -2,7 +2,7 @@
 namespace clot.cli
 
 priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bool)
-    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {
@@ -30,7 +30,7 @@ priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bo
         return 1u8
     }
     let applied: Option<u64> = try {
-        let n: u64 = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        let n: u64 = provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             sql.migrate(migs.clone())?
         }
         Option.Some(n)

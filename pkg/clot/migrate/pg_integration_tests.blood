@@ -67,7 +67,7 @@ priv fn pg_test_check_posts_indexes(posts: TableCat) -> () {
 }
 
 test "pg integration" {
-    provide { std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live } {
         if pg_enabled() {
             let url: str = std.os.env("PG_URL")?
             let scoped_url: str = pg_test_schema_url(url, PG_TEST_SCHEMA)

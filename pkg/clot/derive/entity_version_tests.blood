@@ -27,7 +27,7 @@ pub struct WpVerDoc {
 }
 
 test "derive(clot.Entity): version — save does a CAS and increments version" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpVerItem.create_table_sql(), [])?
         let it = WpVerItem.create(.{ name: "a" })?
         assert it.version == 0i64
@@ -55,7 +55,7 @@ test "derive(clot.Entity): version — save does a CAS and increments version" {
 }
 
 test "derive(clot.Entity): version — patch_at does a CAS and returns Conflict/NotFound" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpVerItem.create_table_sql(), [])?
         let it = WpVerItem.create(.{ name: "a" })?
         let p1 = WpVerItem.patch_at(it.id, 0i64, .{ name: .Set("b") })?
@@ -82,7 +82,7 @@ test "derive(clot.Entity): version — patch_at does a CAS and returns Conflict/
 }
 
 test "derive(clot.Entity): version + timestamps — save and patch_at refresh updated_at" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpVerDoc.create_table_sql(), [])?
         let row = spatter.insert(WpVerDoc.table())
             .values(.{ title: "t", created_at: .Some(10i64), updated_at: .Some(20i64), version: .Some(3i64) })
@@ -97,7 +97,7 @@ test "derive(clot.Entity): version + timestamps — save and patch_at refresh up
 }
 
 test "derive(clot.Entity): version — save_in and patch_at_in in a transaction" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpVerItem.create_table_sql(), [])?
         let it = WpVerItem.create(.{ name: "a" })?
         let saved = sql.tx() { tx =>

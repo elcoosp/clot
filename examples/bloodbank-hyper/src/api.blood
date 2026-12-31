@@ -147,7 +147,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
 
     fn donors(blood_group: Option<str>) -> Vec<DonorDto> fails { ApiError } {
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let rows = bloodbank.list_donors(blood_group)?
                 let out: Vec<DonorDto> = []
                 for i in 0u64..rows.len() {
@@ -166,7 +166,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
         let blood_group = required_text(body.blood_group, 8u64)?
         let phone = optional_text(body.phone, 40u64)?
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let made = bloodbank.create_donor(name, email, blood_group, phone)?
                 donor_view(made)
             }
@@ -179,7 +179,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
 
     fn patients() -> Vec<PatientDto> fails { ApiError } {
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let rows = bloodbank.list_patients()?
                 let out: Vec<PatientDto> = []
                 for i in 0u64..rows.len() {
@@ -197,7 +197,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
         let blood_group = required_text(body.blood_group, 8u64)?
         let hospital = optional_text(body.hospital, 120u64)?
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let made = bloodbank.create_patient(name, blood_group, hospital)?
                 patient_view(made)
             }
@@ -217,7 +217,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
             .None => {},
         }
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let rows = bloodbank.list_units(status, blood_group)?
                 let out: Vec<UnitDto> = []
                 for i in 0u64..rows.len() {
@@ -239,7 +239,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
         let collected_at = required_int(body.collected_at, false)?
         let expires_at = required_int(body.expires_at, false)?
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let made = bloodbank.create_unit(
                     code, donor_id, blood_group, component, volume_ml, collected_at, expires_at)? 
                 unit_view(made)
@@ -260,7 +260,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
 
     fn stock() -> Vec<StockRow> fails { ApiError } {
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 stock_rows()?
             }
         } catch {
@@ -271,7 +271,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
     fn expiring(days: Option<str>) -> Vec<UnitDto> fails { ApiError } {
         let window = parse_days(days)?
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let rows = bloodbank.expiring_within(window)?
                 let out: Vec<UnitDto> = []
                 for i in 0u64..rows.len() {
@@ -286,7 +286,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
 
     fn transfusions(patient_id: Option<i64>, unit_id: Option<i64>) -> Vec<TransfusionDto> fails { ApiError } {
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let rows = filtered_transfusions(patient_id, unit_id)?
                 let out: Vec<TransfusionDto> = []
                 for i in 0u64..rows.len() {
@@ -308,7 +308,7 @@ pub layer BloodBankLive(db_path: str): BloodBank needs { std.sys.Fs, std.sys.Clo
             fail ApiError.Validation
         }
         try {
-            provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 let made = bloodbank.transfuse_at(unit_id, patient_id, notes, stamp)?
                 transfusion_view(made)
             }

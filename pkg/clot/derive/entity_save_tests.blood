@@ -24,7 +24,7 @@ pub struct WpSaveDoc {
 }
 
 test "derive(clot.Entity): save replaces the whole row by PK" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpSaveUser.create_table_sql(), [])?
         let u = WpSaveUser.create(.{ email: "ada@acme.dev", name: "Ada" })?
         let saved = WpSaveUser.save(WpSaveUser { id: u.id, email: "ada@new.dev", name: "Ada L." })?
@@ -34,7 +34,7 @@ test "derive(clot.Entity): save replaces the whole row by PK" {
 }
 
 test "derive(clot.Entity): save with timestamps keeps created_at and refreshes updated_at" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpSaveDoc.create_table_sql(), [])?
         let row = spatter.insert(WpSaveDoc.table())
             .values(.{ title: "t", created_at: .Some(10i64), updated_at: .Some(20i64) })
@@ -48,7 +48,7 @@ test "derive(clot.Entity): save with timestamps keeps created_at and refreshes u
 }
 
 test "derive(clot.Entity): destroy deletes the row and returns the number affected" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpSaveUser.create_table_sql(), [])?
         let u = WpSaveUser.create(.{ email: "a@x.dev", name: "A" })?
         assert WpSaveUser.destroy(u.id)? == 1i64

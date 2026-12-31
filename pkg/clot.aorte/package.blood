@@ -5,7 +5,7 @@ Package {
     version: "0.12.0"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
-        Dep { name: "clot.cli", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }
-        Dep { name: "aorte", source: .Git { url: "https://github.com/elcoosp/aorte.git", rev: "67ac477b1044b2c9034601e20a4598674013e752", path: "aorte" }, caps: [.Env, .Fs, .Stdio, .Tty] }
+        Dep { name: "clot.cli", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true }
+        Dep { name: "aorte", source: .Git { url: "https://github.com/elcoosp/aorte.git", rev: "67ac477b1044b2c9034601e20a4598674013e752", path: "aorte" }, caps: [.Random, .Env, .Fs, .Stdio, .Tty] }
     ]
 }

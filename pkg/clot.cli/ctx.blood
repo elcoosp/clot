@@ -31,9 +31,9 @@ priv fn model_catalog_of(tables: [clot.Table]) -> Option<clot.migrate.Catalog> n
 }
 
 /// Target catalog: replays each `up` in an in-memory SQLite database then introspects.
-priv fn replay_catalog(files: [clot.MigrationFile]) -> Option<clot.migrate.Catalog> needs { std.sys.Clock, std.sys.Stdio } {
+priv fn replay_catalog(files: [clot.MigrationFile]) -> Option<clot.migrate.Catalog> needs { std.sys.Clock, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     try {
-        let cat: clot.migrate.Catalog = provide { sql.sqlite.Memory } {
+        let cat: clot.migrate.Catalog = provide { std.sys.Random.Live, sql.sqlite.Memory } {
             for i in 0u64..files.len() {
                 sql.exec_script(files[i].up.clone())?
             }
@@ -49,9 +49,9 @@ priv fn replay_catalog(files: [clot.MigrationFile]) -> Option<clot.migrate.Catal
 }
 
 /// Live database catalog (`sql.sqlite.Open`).
-priv fn live_catalog_of(db_path: str) -> Option<clot.migrate.Catalog> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn live_catalog_of(db_path: str) -> Option<clot.migrate.Catalog> needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     try {
-        let cat: clot.migrate.Catalog = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        let cat: clot.migrate.Catalog = provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             clot.migrate.live_catalog()?
         }
         Option.Some(cat)
@@ -72,7 +72,7 @@ priv fn any_destructive_file(files: [clot.MigrationFile]) -> bool from {} {
 
 /// Model × (file replay) diff: the shared computation for `plan` and `generate`.
 priv fn plan_against_replay(tables: [clot.Table], dir: str, renames: [clot.migrate.Rename])
-    -> Option<clot.Plan> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    -> Option<clot.Plan> needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {

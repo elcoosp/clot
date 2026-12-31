@@ -138,10 +138,10 @@ test "convergence: fuzz diff -> apply -> canonical == model, second diff empty" 
     ]
     for si in 0u64..seeds.len() {
         let c = fz_generate(seeds[si])
-        let model_cat = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let model_cat = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
             model_catalog(c.tables.clone())?
         }
-        let target_cat = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let target_cat = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
             fz_catalog_from_sqls(c.target_sqls.clone())?
         }
         let p = diff(c.tables, model_cat, target_cat, [])
@@ -149,7 +149,7 @@ test "convergence: fuzz diff -> apply -> canonical == model, second diff empty" 
         assert p1_no_destructive_with_problems(p)
         assert p2_no_duplicate_create(p)
 
-        let applied = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let applied = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
             fz_apply(c.target_sqls.clone(), p.steps.clone())?
         }
         assert canonical(applied) == canonical(model_cat)

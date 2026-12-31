@@ -41,12 +41,12 @@ priv fn tables() -> Vec<clot.Table> {
     list
 }
 
-priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots } {
+priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, sql.Db, sql.sqlite.Sqlite, crypto.Crypto, tls.Tls } {
     run(tables().view_of(), args)
 }
 
 test "e2e: production flow on a SQLite file (generate, verify, migrate, check, data, idempotence, drift)" {
-    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let tmp = std.r#test.TempDir.with_prefix("clot-e2e")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root: str = std.r#test.TempDir.path(tmp)
@@ -74,7 +74,7 @@ test "e2e: production flow on a SQLite file (generate, verify, migrate, check, d
         assert run_cli(cargs) == 0u8
         assert std.sys.Stdio.Capture.stdout_text()?.contains("ok: database, migrations and model are in sync")
 
-        let author_id: i64 = provide { sql.sqlite.Open(db.clone(), .{}) } {
+        let author_id: i64 = provide { std.sys.Random.Live, sql.sqlite.Open(db.clone(), .{}) } {
             assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
             let a = Author.create(.{ email: "ada@acme.dev", name: "Ada" })?
             let _p = Post.create(.{ author_id: a.id, title: "Hello" })?
@@ -83,7 +83,7 @@ test "e2e: production flow on a SQLite file (generate, verify, migrate, check, d
             a.id
         }
 
-        provide { sql.sqlite.Open(db.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db.clone(), .{}) } {
             let reread = Author.find_or_fail(author_id)?
             assert reread.name == "Ada"
             assert Author.query().all()?.len() == 1u64
@@ -94,7 +94,7 @@ test "e2e: production flow on a SQLite file (generate, verify, migrate, check, d
         assert std.sys.Stdio.Capture.stdout_text()?.contains("applied migrations: 0")
         assert run_cli(cargs) == 0u8
 
-        provide { sql.sqlite.Open(db.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db.clone(), .{}) } {
             let _ = sql.exec("ALTER TABLE posts ADD COLUMN legacy TEXT", [])?
         }
         assert run_cli(cargs) == 1u8

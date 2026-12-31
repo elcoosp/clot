@@ -74,7 +74,7 @@ priv fn hrd_has_int_bind(calls: Vec<sql.RecordedCall>, needle: i64) -> bool {
 }
 
 test "security hardening: rel_children refuses hostile order and fk identifiers" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp174User.create_table_sql(), [])?
         let _ = sql.exec(Wp174Item.create_table_sql(), [])?
         let u = Wp174User.create(.{ name: "Ada" })?
@@ -100,7 +100,7 @@ test "security hardening: rel_children refuses hostile order and fk identifiers"
 }
 
 test "security hardening: rel_many_to_many refuses hostile via, from and to" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp174User.create_table_sql(), [])?
         let _ = sql.exec(Wp174Item.create_table_sql(), [])?
         let u = Wp174User.create(.{ name: "Ada" })?
@@ -144,7 +144,7 @@ test "security hardening: window query quotes identifiers and binds the limit" {
 }
 
 test "security hardening: window row-number alias avoids a real __clot_rn column" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp174User.create_table_sql(), [])?
         let _ = sql.exec(Wp174Alias.create_table_sql(), [])?
         let u = Wp174User.create(.{ name: "Ada" })?
@@ -242,7 +242,7 @@ priv fn hrd_log_has(entries: [HrdLogEntry], needle: str) -> bool {
 }
 
 test "security hardening: LogQueries never logs SQL text, literals or script bodies" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp174Item.create_table_sql(), [])?
         provide { HrdLogBuf } {
             let _ = HrdLogCtrl.drain()
@@ -281,7 +281,7 @@ test "security hardening: LogQueries never logs SQL text, literals or script bod
 }
 
 test "security hardening: Observer metrics never retain SQL text or values" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp174Item.create_table_sql(), [])?
         let _ = provide { clot.Observer(clot.ObserverMode.Metrics) } {
             let _ = sql.exec(

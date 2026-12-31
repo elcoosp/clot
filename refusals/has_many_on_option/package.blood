@@ -1,4 +1,4 @@
 Package {
     name: "refusal_has_many_on_option"
-    deps: [Dep { name: "clot", caps: [.Clock, .Env, .Fs] }]
+    deps: [Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }]
 }

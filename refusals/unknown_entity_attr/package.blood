@@ -1,4 +1,4 @@
 Package {
     name: "refusal_unknown_entity_attr"
-    deps: [Dep { name: "clot", caps: [.Clock, .Env, .Fs] }]
+    deps: [Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }]
 }

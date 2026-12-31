@@ -361,7 +361,7 @@ priv fn pg_t_schema_url(url: str, schema: str) -> str {
 }
 
 test "pg integration entity" {
-    provide { std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live } {
         if clot.migrate.pg_enabled() {
             let url: str = std.os.env("PG_URL")?
             let scoped_url: str = pg_t_schema_url(url, PG_ENTITY_SCHEMA)

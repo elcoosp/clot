@@ -1,4 +1,4 @@
 Package {
     name: "refusal_relations_order_ident"
-    deps: [Dep { name: "clot", caps: [.Clock, .Env, .Fs] }]
+    deps: [Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }]
 }

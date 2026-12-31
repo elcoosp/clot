@@ -57,21 +57,21 @@ test "disk concurrency: WAL file + idempotent schema creation across reopens" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "schema.db")
 
-        provide { sql.sqlite.Open(db_path.clone(), readers: 1u64) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), readers: 1u64) } {
             assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
             assert sql.sqlite.Sqlite.pragma_i64("synchronous")? == 1i64
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
         }
 
-        let made: i64 = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        let made: i64 = provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
             let row = DiskProduct.create(.{ sku: "IDEMP-1", name: "First" })?
             row.id
         }
         assert made > 0i64
 
-        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
             assert disk_count()? == 1u64
             let row = DiskProduct.find_or_fail(made)?
@@ -95,7 +95,7 @@ test "disk concurrency: PoolTasks — 4 writers × 25 under tx_retry_write on a 
         defer std.r#test.TempDir.close_quiet(move tmp)
         let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "writers.db")
 
-        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
             let (r0, r1, r2, r3) = scope {
@@ -171,7 +171,7 @@ test "disk concurrency: PoolTasks — read/write contention on busy_ms 0 → rea
         defer std.r#test.TempDir.close_quiet(move tmp)
         let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "rwbusy.db")
 
-        provide { sql.sqlite.Open(db_path.clone(), busy_ms: 0u64) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), busy_ms: 0u64) } {
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
             let started = std.sync.Shared.new_atomic<u64>(0u64)
             let release = std.sync.Shared.new_atomic<u64>(0u64)
@@ -199,7 +199,7 @@ test "disk concurrency: two Open connections — write lock contention → Busy,
         defer std.r#test.TempDir.close_quiet(move tmp)
         let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "filebusy.db")
 
-        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
         }
 
@@ -209,7 +209,7 @@ test "disk concurrency: two Open connections — write lock contention → Busy,
         let contender_path: str = db_path.clone()
         let (holder, contender) = scope {
             let fh = fork {
-                provide { sql.sqlite.Open(holder_path, busy_ms: 0u64) } {
+                provide { std.sys.Random.Live, sql.sqlite.Open(holder_path, busy_ms: 0u64) } {
                     sql.tx_write() { mut tx =>
                         let row = DiskProduct.create_in(tx, .{ sku: "DISK-FILE-HOLDER", name: "holder" })?
                         disk_store(started, 1u64)
@@ -221,7 +221,7 @@ test "disk concurrency: two Open connections — write lock contention → Busy,
             let fc = fork {
                 disk_wait(started, 1u64)
                 let attempt: Result<i64, sql.Error> = try {
-                    provide { sql.sqlite.Open(contender_path, busy_ms: 0u64) } {
+                    provide { std.sys.Random.Live, sql.sqlite.Open(contender_path, busy_ms: 0u64) } {
                         sql.tx_write() { mut tx =>
                             let row = DiskProduct.create_in(tx, .{ sku: "DISK-FILE-CONTENDER", name: "contender" })?
                             row.id
@@ -244,7 +244,7 @@ test "disk concurrency: two Open connections — write lock contention → Busy,
         assert holder.ok() is .Some
         assert contender == Result.Err(sql.Error.Busy)
 
-        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             assert disk_count()? == 1u64
             assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("DISK-FILE-HOLDER")).opt()? is .Some
             assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("DISK-FILE-CONTENDER")).opt()? is .None
@@ -258,7 +258,7 @@ test "disk concurrency: rollback visibility — uncommitted row is invisible, ro
         defer std.r#test.TempDir.close_quiet(move tmp)
         let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "rollback.db")
 
-        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
         }
 
@@ -269,7 +269,7 @@ test "disk concurrency: rollback visibility — uncommitted row is invisible, ro
         let (holder, seen) = scope {
             let fh = fork {
                 let attempt: Result<i64, sql.Error> = try {
-                    provide { sql.sqlite.Open(holder_path, .{}) } {
+                    provide { std.sys.Random.Live, sql.sqlite.Open(holder_path, .{}) } {
                         sql.tx_write() { mut tx =>
                             let row = DiskProduct.create_in(tx, .{ sku: "DISK-ROLLBACK", name: "uncommitted" })?
                             disk_store(started, 1u64)
@@ -287,7 +287,7 @@ test "disk concurrency: rollback visibility — uncommitted row is invisible, ro
             let fo = fork {
                 disk_wait(started, 1u64)
                 let attempt: Result<u64, sql.Error> = try {
-                    provide { sql.sqlite.Open(observer_path, readers: 1u64) } {
+                    provide { std.sys.Random.Live, sql.sqlite.Open(observer_path, readers: 1u64) } {
                         DiskProduct.query().all()?.len()
                     }
                 }
@@ -307,7 +307,7 @@ test "disk concurrency: rollback visibility — uncommitted row is invisible, ro
         assert holder == Result.Err(sql.Error.Usage)
         assert seen == Result.Ok(0u64)
 
-        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             assert disk_count()? == 0u64
             assert DiskProduct.query().filter(DiskProduct.cols().sku.eq("DISK-ROLLBACK")).opt()? is .None
         }
@@ -320,7 +320,7 @@ test "disk concurrency: two Open connections — concurrent CAS gives 1 winner +
         defer std.r#test.TempDir.close_quiet(move tmp)
         let db_path: str = std.path.join(std.r#test.TempDir.path(tmp), "cas.db")
 
-        let created: i64 = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        let created: i64 = provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             let _ = sql.exec(DiskProduct.create_table_sql(), [])?
             let row = DiskProduct.create(.{ sku: "DISK-CAS-1", name: "v0" })?
             row.id
@@ -331,7 +331,7 @@ test "disk concurrency: two Open connections — concurrent CAS gives 1 winner +
         let p1: str = db_path.clone()
         let (a, b) = scope {
             let f0 = fork {
-                provide { sql.sqlite.Open(p0, .{}) } {
+                provide { std.sys.Random.Live, sql.sqlite.Open(p0, .{}) } {
                     let _ = DiskProduct.find_or_fail(created)?
                     disk_arrive(arrived)
                     try {
@@ -345,7 +345,7 @@ test "disk concurrency: two Open connections — concurrent CAS gives 1 winner +
                 }
             }
             let f1 = fork {
-                provide { sql.sqlite.Open(p1, .{}) } {
+                provide { std.sys.Random.Live, sql.sqlite.Open(p1, .{}) } {
                     let _ = DiskProduct.find_or_fail(created)?
                     disk_arrive(arrived)
                     try {
@@ -369,7 +369,7 @@ test "disk concurrency: two Open connections — concurrent CAS gives 1 winner +
         assert !(a == Result.Ok(1u64) && b == Result.Ok(1u64))
         assert !(a == Result.Ok(2u64) && b == Result.Ok(2u64))
 
-        provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
             let after = DiskProduct.find_or_fail(created)?
             assert after.version == 1i64
             let a_won: bool = a == Result.Ok(1u64)

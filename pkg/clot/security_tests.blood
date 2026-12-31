@@ -99,7 +99,7 @@ test "security: diff quotes spaces, apostrophes and table names '...'" {
 }
 
 test "security: SQL quoted by diff executes without touching neighboring tables" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec("CREATE TABLE \"a b\" (\"id\" INTEGER PRIMARY KEY)", [])?
         let _ = sql.exec("CREATE TABLE guard (id INTEGER PRIMARY KEY)", [])?
         let model = sec_cat([sec_table("a b", [
@@ -125,7 +125,7 @@ priv struct SecScalarRow {
 }
 
 test "security: hostile values bound via create/patch/filter, table intact" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp94Item.create_table_sql(), [])?
         let payload: str = "x'; DROP TABLE wp94_items; --"
         let created = Wp94Item.create(.{ label: payload.clone(), note: "ok" })? 
@@ -164,7 +164,7 @@ test "security: scaffold escapes hostile tables/columns and neutralizes a multi-
 }
 
 test "security: scaffold neutralizes a multi-line DEFAULT from SQLite introspection" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec("CREATE TABLE wp94_def (id INTEGER PRIMARY KEY, v TEXT DEFAULT (1 /*\npub struct Pwn {}\n*/ + 2))", [])?
         let cat = clot.migrate.live_catalog()?
         let src: str = clot.migrate.scaffold_sqlite(cat)
@@ -277,7 +277,7 @@ priv fn sec_log_has_secret(entries: [SecLogEntry], needle: str) -> bool {
 }
 
 test "security: LogQueries never logs parameter values" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         provide { SecLogBuf } {
             let _ = sql.exec(Wp94Item.create_table_sql(), [])?
             let _ = SecLogCtrl.drain()

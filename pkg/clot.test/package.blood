@@ -1,15 +1,16 @@
 /// clot test harness: schema installation, query budget, fixtures.
 Package {
     name: "clot.test"
-    version: "0.15.1"
-    caps: [.Clock, .Env, .Fs]
+    version: "0.15.2"
+    ffi: Ffi {}
+    caps: [.Random, .Clock, .Env, .Fs]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
-        Dep { name: "clot", caps: [.Clock, .Env, .Fs] }
+        Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
     ]
     test_deps: [
-        Dep { name: "spatter", source: .Git { url: "https://github.com/rvcas/spatter", rev: "b8f8e0887ccedbe675e6743bdd0e703091c1d7c8" }, caps: [.Clock] }
-        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }
+        Dep { name: "spatter", source: .Git { url: "https://github.com/rvcas/spatter", rev: "b8f8e0887ccedbe675e6743bdd0e703091c1d7c8" }, caps: [.Random, .Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Random, .Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio, .Tty] }
     ]
 }

@@ -2,7 +2,7 @@
 ///
 /// Query budget — the official pattern is the `sql.QueryBudget(N)` layer:
 ///
-///     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+///     provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
 ///         clot.test.install([clot.Table { name: ..., create_sql: ... }])?
 ///         provide { sql.QueryBudget(1u64) } {
 ///             let rows = spatter.select(...).all()?

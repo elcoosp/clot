@@ -48,7 +48,7 @@ pub fn main() -> u8
     let origins: str = std.sys.Env.var("CORS_ORIGINS") ?? "*"
     let web_dir: str = std.sys.Env.var("WEB_DIR") ?? "../bloodbank-web/dist"
     try {
-        provide { sql.sqlite.Open(file, .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(file, .{}) } {
             // SQLite's usual setting can lose the last answered writes when the power fails.
             sql.exec_script("PRAGMA synchronous = FULL")?
             ensure_schema()?

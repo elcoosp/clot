@@ -1,4 +1,4 @@
 Package {
     name: "refusal_soft_delete_no_deleted_at"
-    deps: [Dep { name: "clot", caps: [.Clock, .Env, .Fs] }]
+    deps: [Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }]
 }

@@ -22,7 +22,7 @@ pub struct WpTxNote {
 }
 
 test "derive(clot.Entity): _in(tx) — create_in commits and find_in in a subsequent tx" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxUser.create_table_sql(), [])?
         let id = sql.tx() { tx =>
             WpTxUser.create_in(tx, .{ email: "a@x.dev", name: "A" })?.id
@@ -37,7 +37,7 @@ test "derive(clot.Entity): _in(tx) — create_in commits and find_in in a subseq
 }
 
 test "derive(clot.Entity): _in(tx) — a rollback undoes a create_in" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxUser.create_table_sql(), [])?
         let res = try sql.tx() { tx =>
             let u = WpTxUser.create_in(tx, .{ email: "rb@x.dev", name: "RB" })?
@@ -52,7 +52,7 @@ test "derive(clot.Entity): _in(tx) — a rollback undoes a create_in" {
 }
 
 test "derive(clot.Entity): _in(tx) — a select in the same tx sees the inserted row" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxUser.create_table_sql(), [])?
         let seen = sql.tx() { tx =>
             provide { sql.InTx(tx.id()) } {
@@ -69,7 +69,7 @@ test "derive(clot.Entity): _in(tx) — a select in the same tx sees the inserted
 }
 
 test "derive(clot.Entity): _in(tx) — wrappers CRUD" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxUser.create_table_sql(), [])?
         let u = WpTxUser.create(.{ email: "u@x.dev", name: "U" })?
         let p = sql.tx() { tx => WpTxUser.patch_in(tx, u.id, .{ name: .Set("P") })? }?
@@ -92,7 +92,7 @@ test "derive(clot.Entity): _in(tx) — wrappers CRUD" {
 }
 
 test "derive(clot.Entity): _in(tx) — soft_delete_in and restore_in" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpTxNote.create_table_sql(), [])?
         let n = spatter.insert(WpTxNote.table()).values(.{ body: "n" }).returning_one()?
         let d = sql.tx() { tx => WpTxNote.soft_delete_in(tx, n.id)? }?

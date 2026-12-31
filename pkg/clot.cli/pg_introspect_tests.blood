@@ -17,7 +17,7 @@ priv fn cli_pg_exec(sql_text: str) -> () needs { sql.Db } fails { sql.Error } {
 }
 
 test "cli introspect --pg integration" {
-    provide { std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory, std.sys.SystemFs, std.sys.Stdio.Capture } {
         if clot.migrate.pg_enabled() {
             let url: str = std.os.env("PG_URL")?
             let scoped_url: str = cli_pg_schema_url(url, CLI_PG_TEST_SCHEMA)

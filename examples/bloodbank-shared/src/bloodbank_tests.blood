@@ -26,7 +26,7 @@ priv fn bb_new_unit(code: str, donor: Donor, component: str, collected_at: i64, 
 }
 
 test "bloodbank: donor and patient CRUD, unique email, soft delete filtering" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let ada = create_donor("Ada", "ada@bank.io", "O-", .Some("+33 6 00 00 00 00"))?
@@ -88,7 +88,7 @@ test "bloodbank: donor and patient CRUD, unique email, soft delete filtering" {
 }
 
 test "bloodbank: create_unit validates input, bumps donor last_donation_at, lists and donor history" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let day = bb_day()
@@ -179,7 +179,7 @@ test "bloodbank: create_unit validates input, bumps donor last_donation_at, list
 }
 
 test "bloodbank: create_unit refuses a soft-deleted donor" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let donor = bb_new_donor("Ada", "ada@bank.io", "O-")?
@@ -197,7 +197,7 @@ test "bloodbank: create_unit refuses a soft-deleted donor" {
 }
 
 test "bloodbank: stock_by_group counts available non-expired units, zero-filled" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let day = bb_day()
@@ -236,7 +236,7 @@ test "bloodbank: stock_by_group counts available non-expired units, zero-filled"
 }
 
 test "bloodbank: expiring_within returns available non-expired units soonest first" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let day = bb_day()
@@ -262,7 +262,7 @@ test "bloodbank: expiring_within returns available non-expired units soonest fir
 }
 
 test "bloodbank: relations load in one query per relation (batched)" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let day = bb_day()
@@ -326,7 +326,7 @@ test "bloodbank: relations load in one query per relation (batched)" {
 }
 
 test "bloodbank: transfuse happy path, history, donor match" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let day = bb_day()
@@ -350,7 +350,7 @@ test "bloodbank: transfuse happy path, history, donor match" {
 }
 
 test "bloodbank: transfuse refuses unavailable, expired, incompatible, missing and deleted" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let day = bb_day()
@@ -440,7 +440,7 @@ test "bloodbank: transfuse refuses unavailable, expired, incompatible, missing a
 }
 
 test "bloodbank: reserve_unit, CAS conflict and rollback" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         bb_setup()?
         let now = bb_now()
         let day = bb_day()

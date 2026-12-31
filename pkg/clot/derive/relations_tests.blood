@@ -115,7 +115,7 @@ priv fn setup_rel_tables() -> () needs { sql.Db } fails { sql.Error } {
 }
 
 test "derive(clot.Relations): has_many grouped, ordered, limited per parent" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let u1 = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
         let u2 = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
@@ -133,7 +133,7 @@ test "derive(clot.Relations): has_many grouped, ordered, limited per parent" {
 }
 
 test "derive(clot.Relations): has_many SQL limit orders by order then pk ties" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let u1 = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
         let u2 = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
@@ -153,7 +153,7 @@ test "derive(clot.Relations): has_many SQL limit orders by order then pk ties" {
 }
 
 test "derive(clot.Relations): has_many SQL limit stays 1 query per 500-parent chunk" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let news: Vec<RelUser.ClotNew> = Vec.with_capacity(501u64)
         for _ in 0..501u64 {
@@ -179,7 +179,7 @@ test "derive(clot.Relations): has_many SQL limit stays 1 query per 500-parent ch
 }
 
 test "derive(clot.Relations): has_many SQL limit with empty parents emits 0 queries" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let empty: Vec<RelUser> = Vec.new<RelUser>()
         let loaded = provide { sql.QueryBudget(0u64) } {
@@ -190,7 +190,7 @@ test "derive(clot.Relations): has_many SQL limit with empty parents emits 0 quer
 }
 
 test "derive(clot.Relations): has_one takes the first in order" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let u = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
         let other = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
@@ -205,7 +205,7 @@ test "derive(clot.Relations): has_one takes the first in order" {
 }
 
 test "derive(clot.Relations): has_one SQL window limit picks first per parent by order then pk" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let u1 = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
         let u2 = spatter.insert(RelUser.table()).values(.{ name: "Bob" }).returning_one()?
@@ -228,7 +228,7 @@ test "derive(clot.Relations): has_one SQL window limit picks first per parent by
 }
 
 test "derive(clot.Relations): has_one SQL window limit stays 1 query per 500-parent chunk" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let news: Vec<RelUser.ClotNew> = Vec.with_capacity(501u64)
         for _ in 0..501u64 {
@@ -252,7 +252,7 @@ test "derive(clot.Relations): has_one SQL window limit stays 1 query per 500-par
 }
 
 test "derive(clot.Relations): has_one SQL window limit with empty parents emits 0 queries" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let empty: Vec<RelUser> = Vec.new<RelUser>()
         let loaded = provide { sql.QueryBudget(0u64) } {
@@ -263,7 +263,7 @@ test "derive(clot.Relations): has_one SQL window limit with empty parents emits 
 }
 
 test "derive(clot.Relations): belongs_to resolves by PK and missing key" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let o1 = spatter.insert(RelOrg.table()).values(.{ name: "Acme" }).returning_one()?
         let o2 = spatter.insert(RelOrg.table()).values(.{ name: "Beta" }).returning_one()?
@@ -278,7 +278,7 @@ test "derive(clot.Relations): belongs_to resolves by PK and missing key" {
 }
 
 test "derive(clot.Relations): many_to_many via + targets, order and duplicates" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let t1 = spatter.insert(RelTag.table()).values(.{ name: "rust" }).returning_one()?
         let t2 = spatter.insert(RelTag.table()).values(.{ name: "sql" }).returning_one()?
@@ -297,7 +297,7 @@ test "derive(clot.Relations): many_to_many via + targets, order and duplicates" 
 }
 
 test "derive(clot.Relations): chunking beyond 500 parents (2 IN queries)" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let news: Vec<RelUser.ClotNew> = Vec.with_capacity(501u64)
         for _ in 0..501u64 {
@@ -315,7 +315,7 @@ test "derive(clot.Relations): chunking beyond 500 parents (2 IN queries)" {
 }
 
 test "derive(clot.Relations): empty parents ⇒ 0 queries" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let empty: Vec<RelPost> = Vec.new<RelPost>()
         let loaded = provide { sql.QueryBudget(0u64) } {
@@ -326,7 +326,7 @@ test "derive(clot.Relations): empty parents ⇒ 0 queries" {
 }
 
 test "derive(clot.Relations): QueryBudget 1 query per relation, 2 for many_to_many" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup_rel_tables()?
         let u = spatter.insert(RelUser.table()).values(.{ name: "Ada" }).returning_one()?
         let p = spatter.insert(RelPost.table()).values(.{ author_id: u.id, org_id: .None, title: "a", views: 0 }).returning_one()?

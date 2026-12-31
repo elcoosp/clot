@@ -314,7 +314,7 @@ priv fn pbt_entity_trial(mut t: std.Tape) -> bool needs { sql.Db } {
 }
 
 test "P-pagination: page enumerates exactly the n pk in ascending order" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(PbtItem.create_table_sql(), [])?
         verify.property(name: "pbt_page_keyset", seed: 20261228u64, trials: 250u64) { mut t =>
             pbt_page_trial(mut t)
@@ -323,7 +323,7 @@ test "P-pagination: page enumerates exactly the n pk in ascending order" {
 }
 
 test "P-loader: R.load(parents) matches the naive per-parent query" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(PbtOwner.create_table_sql(), [])?
         let _ = sql.exec(PbtChild.create_table_sql(), [])?
         verify.property(name: "pbt_has_many_loader", seed: 20261229u64, trials: 96u64) { mut t =>
@@ -333,7 +333,7 @@ test "P-loader: R.load(parents) matches the naive per-parent query" {
 }
 
 test "P-entity: create, find, patch, page, destroy round-trip with observer counts" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(PbtItem.create_table_sql(), [])?
         verify.property(name: "pbt_entity_roundtrip", seed: 20261230u64, trials: 150u64) { mut t =>
             pbt_entity_trial(mut t)

@@ -26,5 +26,14 @@ pub fn tables() -> Vec<clot.Table> {
 
 /// Entry point: `blood run ci.main -- <plan|generate|migrate|check|verify>`.
 pub fn main() -> u8 needs { std.sys.Host } {
-    clot.cli.run(tables().view_of(), std.os.args())
+    try {
+        provide { std.sys.Random.Live, sql.sqlite.Memory, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live } {
+            clot.cli.run(tables().view_of(), std.os.args())
+        }
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("clot: ${e}")
+            1u8
+        },
+    }
 }

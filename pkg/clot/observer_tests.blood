@@ -10,7 +10,7 @@ pub struct Wp121ObsItem {
 }
 
 test "observer: Noop forwards operations without recording" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp121ObsItem.create_table_sql(), [])?
         let made_id: i64 = provide { clot.Observer(clot.ObserverMode.Noop) } {
             let row = Wp121ObsItem.create(.{ label: "noop" })?
@@ -32,7 +32,7 @@ test "observer: Noop forwards operations without recording" {
 }
 
 test "observer: Metrics counts operations by kind and table" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp121ObsItem.create_table_sql(), [])?
 
         provide { clot.Observer(clot.ObserverMode.Metrics) } {
@@ -89,7 +89,7 @@ test "observer: Metrics counts operations by kind and table" {
 }
 
 test "observer: Metrics nests with QueryBudget and ReadOnly" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp121ObsItem.create_table_sql(), [])?
         let base = Wp121ObsItem.create(.{ label: "base" })?
 
@@ -126,7 +126,7 @@ test "observer: Metrics nests with QueryBudget and ReadOnly" {
 }
 
 test "observer: scopes are isolated and Noop has zero state" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(Wp121ObsItem.create_table_sql(), [])?
         let base = Wp121ObsItem.create(.{ label: "base" })?
 

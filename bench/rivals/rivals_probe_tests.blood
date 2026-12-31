@@ -43,7 +43,7 @@ test "rivals probe" {
             p.steps.len() + p.problems.len()
         })?
     };
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.SystemStdio } {
+    provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory, std.sys.SystemStdio } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         for i in 0u64..100u64 {
             let _ = BenchUser.create(.{ email: "b${i}@x.dev", name: "Ada" })?

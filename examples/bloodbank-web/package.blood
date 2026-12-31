@@ -3,8 +3,8 @@ Package {
     name: "bloodbank.web"
     src: "src"
     entry: "bloodbank.web.main"
-    caps: [.Stdio]
+    caps: [.Random, .Stdio]
     deps: [
-        Dep { name: "bloodx", source: .Git { url: "https://github.com/darylcecile/bloodx", rev: "0ad714a56d66c2bdd642524b9688f5b3db35a91c", path: "bloodx" }, caps: [.Stdio] }
+        Dep { name: "bloodx", source: .Git { url: "https://github.com/darylcecile/bloodx", rev: "0ad714a56d66c2bdd642524b9688f5b3db35a91c", path: "bloodx" }, caps: [.Random, .Stdio] }
     ]
 }

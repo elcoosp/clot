@@ -24,7 +24,7 @@ priv fn conc_count() -> u64 needs { sql.Db } fails { sql.Error } {
 }
 
 test "concurrency: multi-operation transaction — create_in ×3, patch_in, find_in — commit" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let (ids, patched, seen) = sql.tx() { tx =>
             let a = ConcProduct.create_in(tx, .{ sku: "TX-A", name: "A" })?
@@ -49,7 +49,7 @@ test "concurrency: multi-operation transaction — create_in ×3, patch_in, find
 }
 
 test "concurrency: multi-operation transaction — rollback on fail → nothing visible" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let res = try sql.tx() { tx =>
             let a = ConcProduct.create_in(tx, .{ sku: "RB-A", name: "A" })?
@@ -66,7 +66,7 @@ test "concurrency: multi-operation transaction — rollback on fail → nothing 
 }
 
 test "concurrency: tx_retry_write — Busy on 1st attempt then commit on 2nd" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let tries = 0u64
         let made_id = sql.tx_retry_write(3u64, |mut tx: sql.Tx| -> Result<i64, sql.Error> {
@@ -88,7 +88,7 @@ test "concurrency: tx_retry_write — Busy on 1st attempt then commit on 2nd" {
 }
 
 test "concurrency: tx_retry_write — retry exhaustion returns Busy without partial commit" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let tries = 0u64
         let res = try sql.tx_retry_write(3u64, |mut tx: sql.Tx| -> Result<i64, sql.Error> {
@@ -103,7 +103,7 @@ test "concurrency: tx_retry_write — retry exhaustion returns Busy without part
 }
 
 test "concurrency: version CAS — two reads, stale save then save/patch_at → Conflict expected/actual" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let created = ConcProduct.create(.{ sku: "CAS-1", name: "v0" })?
         let read_a = ConcProduct.find_or_fail(created.id)?
@@ -153,7 +153,7 @@ test "concurrency: version CAS — two reads, stale save then save/patch_at → 
 }
 
 test "concurrency: stress — 500 create_in in a single tx + count" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let _ = sql.tx() { tx =>
             for i in 0u64..500u64 {
@@ -167,7 +167,7 @@ test "concurrency: stress — 500 create_in in a single tx + count" {
 }
 
 test "concurrency: complete pagination — 200 rows, pages of 25, deterministic order" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let _ = sql.tx() { tx =>
             for i in 0u64..200u64 {
@@ -213,7 +213,7 @@ priv fn conc_counts_two()
 }
 
 test "concurrency: tasks/scope — two concurrent reads on sqlite Memory" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         for i in 0u64..10u64 {
             let _ = ConcProduct.create(.{ sku: "TASK-${i}", name: "T${i}" })?
@@ -258,7 +258,7 @@ priv fn conc_write_four()
 }
 
 test "concurrency: PoolTasks — 4 writers × 25 create_in under tx_retry_write" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let (r0, r1, r2, r3) = conc_write_four()
         assert r0 == Result.Ok(25u64)
@@ -297,7 +297,7 @@ priv fn conc_cas_two(id: i64)
 }
 
 test "concurrency: PoolTasks — concurrent CAS, two patch_at(v0) → 1 winner + 1 Conflict" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let created = ConcProduct.create(.{ sku: "CASRACE-1", name: "v0" })?
         let (a, b) = conc_cas_two(created.id)
@@ -355,7 +355,7 @@ priv fn conc_cas_reread(
 }
 
 test "concurrency: PoolTasks — concurrent CAS with re-read, both writes succeed" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory, std.tasks.Tasks = std.tasks.PoolTasks } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let created = ConcProduct.create(.{ sku: "CASREREAD-1", name: "v0" })?
         let arrived = std.sync.Shared.new_atomic<u64>(0u64)
@@ -444,7 +444,7 @@ priv fn conc_busy_two(
 }
 
 test "concurrency: PoolTasks — Busy without retry → the contender fails Busy, no commit" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.MemoryWith(busy_ms: 0u64), std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.MemoryWith(busy_ms: 0u64), std.tasks.Tasks = std.tasks.PoolTasks } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         let started = std.sync.Shared.new_atomic<u64>(0u64)
         let release = std.sync.Shared.new_atomic<u64>(0u64)
@@ -463,7 +463,7 @@ test "concurrency: PoolTasks — Busy without retry → the contender fails Busy
 // WP-16.2 — bounded exponential backoff for write retries
 
 test "concurrency: retry_write_backoff — Busy ×3 then success, capped exponential shape" {
-    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Test, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         std.sys.Clock.Test.reset()
         std.sys.Clock.Test.set_step(std.time.millis(0i64))
@@ -488,7 +488,7 @@ test "concurrency: retry_write_backoff — Busy ×3 then success, capped exponen
 }
 
 test "concurrency: retry_write_backoff — exhaustion returns last error without partial commit" {
-    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Test, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         std.sys.Clock.Test.reset()
         std.sys.Clock.Test.set_step(std.time.millis(0i64))
@@ -512,7 +512,7 @@ test "concurrency: retry_write_backoff — exhaustion returns last error without
 }
 
 test "concurrency: retry_write_backoff — Conflict is not retried and never sleeps" {
-    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Test, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         std.sys.Clock.Test.reset()
         std.sys.Clock.Test.set_step(std.time.millis(0i64))
@@ -537,7 +537,7 @@ test "concurrency: retry_write_backoff — Conflict is not retried and never sle
 }
 
 test "concurrency: retry_write_backoff — attempts 0 fails Usage without touching the DB" {
-    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Test, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         std.sys.Clock.Test.reset()
         std.sys.Clock.Test.set_step(std.time.millis(0i64))
@@ -555,7 +555,7 @@ test "concurrency: retry_write_backoff — attempts 0 fails Usage without touchi
 }
 
 test "concurrency: retry_write_backoff — immediate success never sleeps" {
-    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Test, sql.sqlite.Memory } {
         let _ = sql.exec(ConcProduct.create_table_sql(), [])?
         std.sys.Clock.Test.reset()
         std.sys.Clock.Test.set_step(std.time.millis(0i64))

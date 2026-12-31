@@ -376,7 +376,7 @@ priv fn pbt_convergence_trial(mut t: std.Tape) -> bool needs { sql.Db } {
 }
 
 test "P-convergence: diff -> apply -> canonical == model, second diff empty" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         verify.property(name: "pbt_convergence", seed: 20261232u64, trials: 80u64) { mut t =>
             pbt_convergence_trial(mut t)
         }

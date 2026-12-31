@@ -6,6 +6,7 @@ pub fn run(tables: [clot.Table], argv: Vec<str>) -> u8
     needs {
         std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net,
         std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
+        sql.Db, sql.sqlite.Sqlite, crypto.Crypto, tls.Tls,
     } {
     let cmd: Command = parse_args(argv)
     match cmd {

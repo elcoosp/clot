@@ -2,7 +2,7 @@
 namespace clot.cli
 
 /// Version reported by `clot doctor`; keep in sync with `pkg/clot.cli/package.blood`.
-pub fn version() -> str { "0.15.0" }
+pub fn version() -> str { "0.15.2" }
 
 pub fn cmd_doctor(tables: [clot.Table], db_path: str, dir: str)
     -> u8 needs { std.sys.Fs, std.sys.Stdio } {
@@ -10,7 +10,7 @@ pub fn cmd_doctor(tables: [clot.Table], db_path: str, dir: str)
     count.push_u64(tables.len())
     let body: str = std.text.with_capacity(160u64)
     body.push("clot ${version()}\n")
-    body.push("toolchain: 0.0.25\n")
+    body.push("toolchain: 0.0.28\n")
     body.push("dialect: sqlite\n")
     body.push("dir: ${dir} (")
     body.push(if path_exists(dir) { "present" } else { "absent" })

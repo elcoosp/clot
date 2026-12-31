@@ -281,7 +281,7 @@ test "diff: identical catalogs -> empty plan" {
 }
 
 test "plan: clean scratch database -> CREATE TABLE; incompatible dialect -> sql.Error.Usage" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let tables = [clot.Table {
             name: "items",
             create_sql: "CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
@@ -292,7 +292,7 @@ test "plan: clean scratch database -> CREATE TABLE; incompatible dialect -> sql.
         assert p.steps[0u64].table == "items"
         assert p.steps[0u64].sql == "CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
     }
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let got_usage: bool = try {
             let _ = plan([], sql.Dialect.Postgres)?
             false
@@ -305,7 +305,7 @@ test "plan: clean scratch database -> CREATE TABLE; incompatible dialect -> sql.
 }
 
 test "diff: model from model_catalog against empty target via in-memory SQLite" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let tables = [
             clot.Table { name: "orgs", create_sql: "CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL)" },
             clot.Table { name: "users", create_sql: "CREATE TABLE users(id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES orgs(id), email TEXT NOT NULL UNIQUE)" },

@@ -318,7 +318,7 @@ priv fn touch_clock() -> () needs { std.sys.Clock } {
     let _ = std.sys.Clock.now()
 }
 
-priv fn touch_sql() -> () needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn touch_sql() -> () needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     let _ = std.sys.Clock.now()
     let _ = sql.Db.dialect()
     let _ = sql.sqlite.Sqlite.changes()?
@@ -328,9 +328,9 @@ priv fn touch_sql() -> () needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fai
 // CRUD: each scenario uses its own SQLite Memory database (zero state leakage).
 // ---------------------------------------------------------------------------
 
-priv fn bench_crud_create(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_crud_create(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
-    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
         for i in 0u64..(n + warm) {
@@ -343,7 +343,7 @@ priv fn bench_crud_create(n: u64, warm: u64) -> ScenarioResult needs { std.sys.C
         }
         out
     }
-    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let b: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
         for i in 0u64..(n + warm) {
@@ -359,9 +359,9 @@ priv fn bench_crud_create(n: u64, warm: u64) -> ScenarioResult needs { std.sys.C
     with_base(mk("crud.create", n, move s), "spatter.insert.returning_one", n, move b)
 }
 
-priv fn bench_crud_find(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_crud_find(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
-    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "find@bench.dev", name: "Ada" })?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
@@ -374,7 +374,7 @@ priv fn bench_crud_find(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clo
         }
         out
     }
-    let b_spatter: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let b_spatter: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "find@bench.dev", name: "Ada" })?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
@@ -389,7 +389,7 @@ priv fn bench_crud_find(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clo
         }
         out
     }
-    let b_raw: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let b_raw: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "find@bench.dev", name: "Ada" })?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
@@ -407,9 +407,9 @@ priv fn bench_crud_find(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clo
     with_base(move r, "raw_sql.query_opt", n, move b_raw)
 }
 
-priv fn bench_crud_patch(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_crud_patch(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
-    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "patch@bench.dev", name: "Ada" })?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
@@ -422,7 +422,7 @@ priv fn bench_crud_patch(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Cl
         }
         out
     }
-    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let b: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "patch@bench.dev", name: "Ada" })?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
@@ -441,9 +441,9 @@ priv fn bench_crud_patch(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Cl
     with_base(mk("crud.patch", n, move s), "spatter.update.returning_one", n, move b)
 }
 
-priv fn bench_crud_page25(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_crud_page25(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
-    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         for chunk in 0u64..2u64 {
             let news: Vec<BenchUser.ClotNew> = Vec.with_capacity<BenchUser.ClotNew>(500u64)
@@ -462,7 +462,7 @@ priv fn bench_crud_page25(n: u64, warm: u64) -> ScenarioResult needs { std.sys.C
         }
         out
     }
-    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let b: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         for chunk in 0u64..2u64 {
             let news: Vec<BenchUser.ClotNew> = Vec.with_capacity<BenchUser.ClotNew>(500u64)
@@ -487,9 +487,9 @@ priv fn bench_crud_page25(n: u64, warm: u64) -> ScenarioResult needs { std.sys.C
     with_base(mk("crud.page25", n, move s), "spatter.select.order.limit26", n, move b)
 }
 
-priv fn bench_crud_create_many500(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_crud_create_many500(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
-    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
         for it in 0u64..(n + warm) {
@@ -505,7 +505,7 @@ priv fn bench_crud_create_many500(n: u64, warm: u64) -> ScenarioResult needs { s
         }
         out
     }
-    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let b: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
         for it in 0u64..(n + warm) {
@@ -533,9 +533,9 @@ priv fn bench_crud_create_many500(n: u64, warm: u64) -> ScenarioResult needs { s
 // Relations: R.load(1000 parents) has_many vs naive per-parent query (N+1).
 // ---------------------------------------------------------------------------
 
-priv fn bench_relations_load(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_relations_load(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
-    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchAuthor.create_table_sql(), [])?
         let _ = sql.exec(BenchPost.create_table_sql(), [])?
         let authors: Vec<BenchAuthor.ClotNew> = Vec.with_capacity<BenchAuthor.ClotNew>(1000u64)
@@ -560,7 +560,7 @@ priv fn bench_relations_load(n: u64, warm: u64) -> ScenarioResult needs { std.sy
         }
         out
     }
-    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let b: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchAuthor.create_table_sql(), [])?
         let _ = sql.exec(BenchPost.create_table_sql(), [])?
         let authors: Vec<BenchAuthor.ClotNew> = Vec.with_capacity<BenchAuthor.ClotNew>(1000u64)
@@ -599,7 +599,7 @@ priv fn bench_relations_load(n: u64, warm: u64) -> ScenarioResult needs { std.sy
 // Migrations : catalogue direct 3/100 tables, diff 100, canonical + hash.
 // ---------------------------------------------------------------------------
 
-priv fn bench_catalog_direct(n: u64, warm: u64, tables: u64, base_n: u64, base_warm: u64, name: str) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_catalog_direct(n: u64, warm: u64, tables: u64, base_n: u64, base_warm: u64, name: str) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
     let tabs: Vec<clot.Table> = make_tables(tables)
     let s: Vec<u64> = provide { std.sys.Clock.Live } {
@@ -617,7 +617,7 @@ priv fn bench_catalog_direct(n: u64, warm: u64, tables: u64, base_n: u64, base_w
     let b: Vec<u64> = {
         let out: Vec<u64> = Vec.with_capacity<u64>(base_n)
         for i in 0u64..(base_n + base_warm) {
-            let ns: u64 = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+            let ns: u64 = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
                 let t0: u64 = std.sys.Clock.now()
                 let cat = clot.migrate.model_catalog(tabs.view_of())?
                 let _txt: str = clot.migrate.canonical(cat)
@@ -684,9 +684,9 @@ priv fn bench_canonical_hash_100(n: u64, warm: u64) -> ScenarioResult needs { st
 // Observability: find under `clot.LogQueries` (silent log) vs bare find.
 // ---------------------------------------------------------------------------
 
-priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
-    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "obs@bench.dev", name: "Ada" })?
         provide { BenchNullLog } {
@@ -703,7 +703,7 @@ priv fn bench_observe(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock
             }
         }
     }
-    let b: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let b: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let _ = sql.exec(BenchUser.create_table_sql(), [])?
         let u = BenchUser.create(.{ email: "obs@bench.dev", name: "Ada" })?
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
@@ -1092,29 +1092,29 @@ priv fn wl_result(name: str, backing: str, iters: u64, warm: u64, orm: WlSamples
     }
 }
 
-priv fn bench_workload_memory(name: str, n: u64, warm: u64) -> WorkloadResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_workload_memory(name: str, n: u64, warm: u64) -> WorkloadResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
-    let orm: WlSamples = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let orm: WlSamples = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let pid: i64 = wl_setup()?
         wl_orm_samples(n, warm, pid)?
     }
-    let raw: WlSamples = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let raw: WlSamples = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let pid: i64 = wl_setup()?
         wl_raw_samples(n, warm, pid)?
     }
     wl_result(name, "sqlite.Memory", n, warm, orm, raw)
 }
 
-priv fn bench_workload_file(name: str, n: u64, warm: u64, root: str) -> WorkloadResult needs { std.sys.Clock, std.sys.Fs, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_workload_file(name: str, n: u64, warm: u64, root: str) -> WorkloadResult needs { std.sys.Clock, std.sys.Fs, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
     let orm_path: str = std.path.join(root, "orm.db")
     let raw_path: str = std.path.join(root, "raw.db")
-    let orm: WlSamples = provide { std.sys.Clock.Live, sql.sqlite.Open(orm_path.clone(), .{}) } {
+    let orm: WlSamples = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Open(orm_path.clone(), .{}) } {
         let pid: i64 = wl_setup()?
         assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
         wl_orm_samples(n, warm, pid)?
     }
-    let raw: WlSamples = provide { std.sys.Clock.Live, sql.sqlite.Open(raw_path.clone(), .{}) } {
+    let raw: WlSamples = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Open(raw_path.clone(), .{}) } {
         let pid: i64 = wl_setup()?
         assert sql.sqlite.Sqlite.pragma_str("journal_mode")? == "wal"
         wl_raw_samples(n, warm, pid)?
@@ -1122,10 +1122,10 @@ priv fn bench_workload_file(name: str, n: u64, warm: u64, root: str) -> Workload
     wl_result(name, "sqlite.Open (WAL, synchronous=NORMAL)", n, warm, orm, raw)
 }
 
-priv fn bench_plan_blog(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
+priv fn bench_plan_blog(n: u64, warm: u64) -> ScenarioResult needs { std.sys.Clock, std.sys.Random, sql.Db, sql.sqlite.Sqlite } fails { sql.Error } {
     touch_sql()?
     let tabs: Vec<clot.Table> = wl_tables()
-    let s: Vec<u64> = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let s: Vec<u64> = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         let out: Vec<u64> = Vec.with_capacity<u64>(n)
         for i in 0u64..(n + warm) {
             let t0: u64 = std.sys.Clock.now()
@@ -1144,13 +1144,13 @@ priv fn stat_json(st: Stat) -> str {
 }
 
 test "bench: p50/p95 table + baselines + results.json" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
     let n: u64 = provide { std.sys.SystemEnv } { base_iters() }
     let mode: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_MODE", "unknown") }
     let os_name: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_OS", "unknown") }
     let arch: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_ARCH", "unknown") }
     let cpu: str = provide { std.sys.SystemEnv } { env_or("CLOT_BENCH_CPU", "unknown") }
-    let date: str = provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+    let date: str = provide { std.sys.Random.Live, std.sys.Clock.Live, sql.sqlite.Memory } {
         sql.scalar<str>("SELECT date('now')", [])?
     }
     let warm: u64 = warm_n(n)

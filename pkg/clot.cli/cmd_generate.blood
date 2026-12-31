@@ -3,7 +3,7 @@
 namespace clot.cli
 
 pub fn cmd_generate(tables: [clot.Table], name: str, allow_destructive: bool, dir: str, gen_path: str,
-    renames: [clot.migrate.Rename]) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    renames: [clot.migrate.Rename]) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {

@@ -8,7 +8,7 @@ priv fn setup() -> () needs { sql.Db } fails { sql.Error } {
 }
 
 test "blog: create, find, patch, save, page, destroy" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let u = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
         assert u.id == 1i64 && u.version == 0i64 && u.deleted_at is .None
@@ -41,7 +41,7 @@ test "blog: create, find, patch, save, page, destroy" {
 }
 
 test "blog: upsert on unique email" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let first = User.upsert(.{ email: "ada@acme.dev", name: "Ada" })?
         let second = User.upsert(.{ email: "ada@acme.dev", name: "Ada L." })?
@@ -51,7 +51,7 @@ test "blog: upsert on unique email" {
 }
 
 test "blog: soft delete, alive() and restore" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let u1 = User.create(.{ email: "a@acme.dev", name: "A" })?
         let _u2 = User.create(.{ email: "b@acme.dev", name: "B" })?
@@ -65,7 +65,7 @@ test "blog: soft delete, alive() and restore" {
 }
 
 test "blog: optimistic version, Conflict on stale expected" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let u = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
         let v1 = User.patch_at(u.id, 0i64, .{ name: .Set("Ada 1") })?
@@ -83,7 +83,7 @@ test "blog: optimistic version, Conflict on stale expected" {
 }
 
 test "blog: relations has_many, belongs_to, many_to_many + QueryBudget" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let ada = User.create(.{ email: "ada@acme.dev", name: "Ada" })?
         let bob = User.create(.{ email: "bob@acme.dev", name: "Bob" })?
@@ -116,7 +116,7 @@ test "blog: relations has_many, belongs_to, many_to_many + QueryBudget" {
 }
 
 test "blog: transaction commit and rollback with _in(tx)" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let id = sql.tx() { tx =>
             User.create_in(tx, .{ email: "tx@acme.dev", name: "Tx" })?.id
@@ -138,7 +138,7 @@ test "blog: transaction commit and rollback with _in(tx)" {
 }
 
 test "blog: CLI plan, generate, verify under MemFs" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/migrations")?
         let plan: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
         assert clot.cli.run(tables().view_of(), plan) == 0u8

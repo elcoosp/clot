@@ -2,7 +2,7 @@
 namespace clot.cli
 
 pub fn cmd_plan(tables: [clot.Table], json: bool, dir: str, renames: [clot.migrate.Rename])
-    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     let plan: clot.Plan = match plan_against_replay(tables, dir, renames) {
         Option.Some(p) => p,
         Option.None => return 1u8,

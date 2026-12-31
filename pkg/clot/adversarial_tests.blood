@@ -180,7 +180,7 @@ priv fn adv_row(cols: [str], vals: [sql.Val]) -> sql.Rows {
 }
 
 test "adversarial: hostile string values round-trip and never reach SQL text" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let payloads: Vec<str> = [
             "",
@@ -232,7 +232,7 @@ test "adversarial: hostile values are bound parameters, never interpolated" {
 }
 
 test "adversarial: NUL and control bytes in str fields round-trip" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let nul: str = adv_nul_str()
         assert nul.len() == 4u64
@@ -251,7 +251,7 @@ test "adversarial: NUL and control bytes in str fields round-trip" {
 }
 
 test "adversarial: 64 KiB and Unicode values round-trip" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let long: str = std.text.repeat("ab", 32768u64)
         assert long.len() == 65536u64
@@ -269,7 +269,7 @@ test "adversarial: 64 KiB and Unicode values round-trip" {
 }
 
 test "adversarial: negative and extreme i64 ids" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let min_id: i64 = -9223372036854775808i64
         let max_id: i64 = 9223372036854775807i64
@@ -303,7 +303,7 @@ test "adversarial: negative and extreme i64 ids" {
 }
 
 test "adversarial: page edge cases — beyond max, negative after, limit 0 and u64 max" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let _ = AdvItem.create(.{ code: "a", label: "a", note: "n", score: 0i64 })?
         let _ = AdvItem.create(.{ code: "b", label: "b", note: "n", score: 1i64 })?
@@ -327,7 +327,7 @@ test "adversarial: page edge cases — beyond max, negative after, limit 0 and u
 }
 
 test "adversarial: page and query do not implicitly filter soft-deleted rows" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(AdvSoft.create_table_sql(), [])?
         let a = AdvSoft.create(.{ label: "a" })?
         let _b = AdvSoft.create(.{ label: "b" })?
@@ -340,7 +340,7 @@ test "adversarial: page and query do not implicitly filter soft-deleted rows" {
 }
 
 test "adversarial: soft_delete, restore and destroy on missing or repeated rows" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(AdvSoft.create_table_sql(), [])?
         let a = AdvSoft.create(.{ label: "a" })?
         assert AdvSoft.soft_delete(999i64)? == 0i64
@@ -360,7 +360,7 @@ test "adversarial: soft_delete, restore and destroy on missing or repeated rows"
 }
 
 test "adversarial: duplicate unique keys, upsert target and hostile conflict value" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let _ = sql.exec(AdvVer.create_table_sql(), [])?
         let _first = AdvItem.create(.{ code: "dup", label: "one", note: "n", score: 0i64 })?
@@ -393,7 +393,7 @@ test "adversarial: duplicate unique keys, upsert target and hostile conflict val
 }
 
 test "adversarial: create_many 0/1/500 rows and duplicate atomicity" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let empty: Vec<AdvItem.ClotNew> = Vec.new<AdvItem.ClotNew>()
         // Contract limit: spatter's values_many rejects an empty batch with Usage.
@@ -433,7 +433,7 @@ test "adversarial: create_many 0/1/500 rows and duplicate atomicity" {
 }
 
 test "adversarial: CAS stale versions, missing rows and i64 max version" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(AdvVer.create_table_sql(), [])?
         let row = AdvVer.create(.{ slug: "s", body: "b0" })?
         assert row.version == 0i64
@@ -493,7 +493,7 @@ test "adversarial: CAS stale versions, missing rows and i64 max version" {
 }
 
 test "adversarial: relations with duplicate parents return identical relations" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_rels()?
         let o = spatter.insert(AdvOwner.table()).values(.{ name: "Ada", manager_id: .None }).returning_one()?
         let _c1 = spatter.insert(AdvChild.table()).values(.{ owner_id: o.id, rank: .Some(1i64), label: "c1" }).returning_one()?
@@ -511,7 +511,7 @@ test "adversarial: relations with duplicate parents return identical relations" 
 }
 
 test "adversarial: relations order by a nullable column and limit boundaries" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_rels()?
         let o = spatter.insert(AdvOwner.table()).values(.{ name: "Ada", manager_id: .None }).returning_one()?
         let c_null = spatter.insert(AdvChild.table()).values(.{ owner_id: o.id, rank: .None, label: "null" }).returning_one()?
@@ -539,7 +539,7 @@ test "adversarial: relations order by a nullable column and limit boundaries" {
 }
 
 test "adversarial: relations with missing parents and self-referencing belongs_to" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_rels()?
         let root = spatter.insert(AdvOwner.table()).values(.{ name: "Root", manager_id: .None }).returning_one()?
         let child = spatter.insert(AdvOwner.table()).values(.{ name: "Child", manager_id: .Some(root.id) }).returning_one()?
@@ -559,7 +559,7 @@ test "adversarial: relations with missing parents and self-referencing belongs_t
 }
 
 test "adversarial: relations 501 parents chunk all four loaders (10 queries)" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_rels()?
         let owners_new: Vec<AdvOwner.ClotNew> = Vec.with_capacity(501u64)
         for i in 0..501u64 {
@@ -671,7 +671,7 @@ priv layer AdvLogBuf: std.Log, AdvLogBufCtrl {
 }
 
 test "adversarial: Observer counts failed ops; LogQueries omits values and hostile SQL" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let _seed = AdvItem.create(.{ code: "dup", label: "seed", note: "n", score: 0i64 })?
         provide { AdvLogBuf } {
@@ -736,7 +736,7 @@ test "adversarial: Observer counts failed ops; LogQueries omits values and hosti
 }
 
 test "adversarial: retry_write_backoff bounds and edge counts" {
-    provide { std.sys.Clock.Test, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Test, sql.sqlite.Memory } {
         std.sys.Clock.Test.reset()
         std.sys.Clock.Test.set_step(std.time.millis(0i64))
         let t0 = std.sys.Clock.Test.reading()
@@ -781,7 +781,7 @@ test "adversarial: retry_write_backoff huge delay does not overflow" {
 }
 
 test "adversarial: Option fields None/Some and patch Clear/Unchanged" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         adv_setup_items()?
         let a = AdvItem.create(.{ code: "opt", label: "l", note: "n", score: 1i64, opt: .Some("v") })?
         assert a.opt is .Some { value: o } && o == "v"

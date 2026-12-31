@@ -22,7 +22,7 @@ pub struct WpNote {
 }
 
 test "derive(clot.Entity): query, find, find_or_fail, exists, TableDef" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpUser.create_table_sql(), [])?
         let inserted = spatter.insert(WpUser.table())
             .values(.{ email: "ada@acme.dev", name: "Ada" })
@@ -41,7 +41,7 @@ test "derive(clot.Entity): query, find, find_or_fail, exists, TableDef" {
 }
 
 test "derive(clot.Entity): keyset page on the PK" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpUser.create_table_sql(), [])?
         for i in 0..5 {
             let _ = spatter.insert(WpUser.table())
@@ -63,7 +63,7 @@ test "derive(clot.Entity): keyset page on the PK" {
 }
 
 test "derive(clot.Entity): page with limit 0 returns an empty page" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpUser.create_table_sql(), [])?
         let _ = spatter.insert(WpUser.table()).values(.{ email: "u@x.dev", name: "n" }).exec()?
         let p = WpUser.page(.None, 0u64)?
@@ -73,7 +73,7 @@ test "derive(clot.Entity): page with limit 0 returns an empty page" {
 }
 
 test "derive(clot.Entity): soft_delete, alive(), restore" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpNote.create_table_sql(), [])?
         let n1 = spatter.insert(WpNote.table()).values(.{ body: "a" }).returning_one()?
         let _n2 = spatter.insert(WpNote.table()).values(.{ body: "b" }).returning_one()?
@@ -91,7 +91,7 @@ test "derive(clot.Entity): soft_delete, alive(), restore" {
 }
 
 test "derive(clot.Entity): create, create_many, patch" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpUser.create_table_sql(), [])?
         let u = WpUser.create(.{ email: "ada@acme.dev", name: "Ada" })?
         assert u.id == 1i64 && u.name == "Ada"
@@ -119,7 +119,7 @@ pub struct WpDoc {
 }
 
 test "derive(clot.Entity): timestamps remplissent created_at/updated_at" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = sql.exec(WpDoc.create_table_sql(), [])?
         let d = WpDoc.create(.{ title: "hello" })?
         assert d.id == 1i64 && d.title == "hello"

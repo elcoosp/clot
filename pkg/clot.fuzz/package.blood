@@ -1,17 +1,17 @@
 /// `clot.fuzz`: coag campaign targets for clot (scaffold, diff, migration files) and the CI fuzz gate.
 Package {
     name: "clot.fuzz"
-    version: "0.15.1"
-    caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
-    test_caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
+    version: "0.15.2"
+    caps: [.Random, .Clock, .Env, .Fs, .Scheduler, .Stdio]
+    test_caps: [.Random, .Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [
-        Dep { name: "clot", caps: [.Clock, .Env, .Fs] }
-        Dep { name: "verify", source: .Blood, caps: [] }
-        Dep { name: "coag.campaign", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "campaign" }, caps: [.Clock, .Env, .Fs, .Scheduler] }
-        Dep { name: "coag.corpus", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "corpus" }, caps: [.Fs] }
-        Dep { name: "coag.report", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "report" }, caps: [.Fs] }
+        Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }
+        Dep { name: "verify", source: .Blood, caps: [.Random, ] }
+        Dep { name: "coag.campaign", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "campaign" }, caps: [.Random, .Clock, .Env, .Fs, .Scheduler] }
+        Dep { name: "coag.corpus", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "corpus" }, caps: [.Random, .Fs] }
+        Dep { name: "coag.report", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "report" }, caps: [.Random, .Fs] }
     ]
     test_deps: [
-        Dep { name: "clot.test", caps: [.Clock, .Env, .Fs] }
+        Dep { name: "clot.test", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }
     ]
 }

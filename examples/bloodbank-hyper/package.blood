@@ -12,13 +12,13 @@ Package {
             source: .Git { url: "https://github.com/tunnckoCoreHQ/hyper-blood.git", tag: "v0.6.0", path: "pkg/hyper" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         }
-        Dep { name: "bloodbank", caps: [.Clock, .Env, .Fs] }
+        Dep { name: "bloodbank", caps: [.Random, .Clock, .Env, .Fs] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Dep { name: "clot", caps: [.Clock, .Env, .Fs] }
+        Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
-        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Random, .Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio, .Tty] }
     ]
     test_deps: [
-        Dep { name: "clot.test", caps: [.Clock, .Env, .Fs] }
+        Dep { name: "clot.test", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }
     ]
 }

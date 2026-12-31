@@ -122,7 +122,7 @@ test "parser hardening: BOM, leading/trailing comments, CRLF and empty statement
         ph_table("r", "-- hdr\nCREATE TABLE r(a INTEGER DEFAULT -1e-3); -- tail"),
         ph_table("s", "/* c */ CREATE TABLE s(\"x y\" TEXT, \"q\"\"q\" INTEGER) STRICT"),
     ]
-    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
+    let ok: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
     assert ok
 }
 
@@ -131,7 +131,7 @@ test "parser hardening: unusual identifiers and nested quotes/escapes match SQLi
         ph_table("u", "CREATE TABLE u (\"a b\" INTEGER PRIMARY KEY, \"üñï\" TEXT, \"q\"\"q\" TEXT, [br] TEXT, `bt` TEXT, \"select\" TEXT)"),
         ph_table("v", "CREATE TABLE v (\"a'b\" TEXT DEFAULT 'it''s', \"line\nbreak\" TEXT DEFAULT 'x\ny', \"back\\slash\" TEXT)"),
     ]
-    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
+    let ok: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
     assert ok
     let weird_names: Vec<str> = [
         "CREATE TABLE \"a b\" (\"x y\" INTEGER)",
@@ -165,7 +165,7 @@ test "parser hardening: weird defaults and composite constraints match SQLite" {
         ph_table("p", "CREATE TABLE p(\"a\" TEXT NOT NULL, \"b\" INTEGER NOT NULL, PRIMARY KEY (\"a\", \"b\")) WITHOUT ROWID, STRICT"),
         ph_table("c", "CREATE TABLE c(\"x\" TEXT, \"y\" INTEGER, FOREIGN KEY (\"x\", \"y\") REFERENCES p(\"a\", \"b\") ON DELETE CASCADE ON UPDATE SET NULL) STRICT"),
     ]
-    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
+    let ok: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } { ph_equiv(tables.clone())? }
     assert ok
     let cat: Catalog = ph_direct_one("CREATE TABLE d(\"a\" INTEGER DEFAULT -1e-3, \"b\" TEXT DEFAULT 'it''s', \"c\" BLOB DEFAULT x'00ff', \"d\" INTEGER DEFAULT (1+2), \"e\" TEXT DEFAULT ('a)'))")?
     let cols = cat.tables[0u64].columns

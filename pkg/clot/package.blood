@@ -2,17 +2,22 @@
 /// The package requests only `.Clock` (wrapped in `sql.Db` by the execution functions).
 Package {
     name: "clot"
-    version: "0.15.1"
-    caps: [.Clock, .Env, .Fs]
+    version: "0.15.2"
+    ffi: Ffi {}
+    caps: [.Random, .Clock, .Env, .Fs]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
-        Dep { name: "spatter", source: .Git { url: "https://github.com/rvcas/spatter", rev: "b8f8e0887ccedbe675e6743bdd0e703091c1d7c8" }, caps: [.Clock] }
+        Dep { name: "spatter", source: .Git { url: "https://github.com/rvcas/spatter", rev: "b8f8e0887ccedbe675e6743bdd0e703091c1d7c8" }, caps: [.Random, .Clock] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "crypto.awslc", source: .Blood, allow_ffi: true }
+        Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
     ]
     test_deps: [
-        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty] }
-        Dep { name: "sql.pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Random, .Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio, .Tty] }
+        Dep { name: "sql.pg", source: .Blood, caps: [.Random, .Clock, .Fs, .Net] }
         Dep { name: "verify", source: .Blood }
+        Dep { name: "crypto", source: .Blood }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
     ]
     batches: [
         Batch { name: "clot", include: ["pkg/clot/*.blood", "pkg/clot/migrate/*.blood", "pkg/clot/derive/*.blood"], exclude: ["pkg/clot/*_tests.blood", "pkg/clot/**/*_tests.blood"] }

@@ -22,7 +22,7 @@ pub fn web_cors() -> hyper.cors.Config {
 pub fn main() -> u8 needs { std.sys.Host } {
     let file: str = std.sys.Env.var("DATABASE") ?? "bloodbank.db"
     try {
-        provide { sql.sqlite.Open(file.clone(), .{}) } {
+        provide { std.sys.Random.Live, sql.sqlite.Open(file.clone(), .{}) } {
             install()?
         }
         provide {

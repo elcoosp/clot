@@ -18,7 +18,7 @@ pub struct TableRow {
 }
 
 test "install creates the tables and spatter inserts and selects" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = clot.test.install([
             clot.Table { name: Widget.table_name(), create_sql: Widget.create_table_sql() },
         ])?
@@ -42,13 +42,13 @@ test "install creates the tables and spatter inserts and selects" {
 }
 
 test "install is a no-op on an empty table list" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = clot.test.install([])?
     }
 }
 
 test "QueryBudget: insert and select stay within budget" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = clot.test.install([
             clot.Table { name: Widget.table_name(), create_sql: Widget.create_table_sql() },
         ])?
@@ -67,7 +67,7 @@ test "QueryBudget: insert and select stay within budget" {
 }
 
 test "QueryBudget: an over-budget select fails Usage" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = clot.test.install([
             clot.Table { name: Widget.table_name(), create_sql: Widget.create_table_sql() },
         ])?
@@ -86,7 +86,7 @@ test "QueryBudget: an over-budget select fails Usage" {
 }
 
 test "assert_queries rejects a count mismatch with Usage" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let _ = clot.test.install([
             clot.Table { name: Widget.table_name(), create_sql: Widget.create_table_sql() },
         ])?

@@ -242,7 +242,7 @@ test "parse_ddl: equivalence on spatter DDL and edge cases" {
         pt_table("d1", "CREATE TABLE \"d1\" (\"a\" TEXT, \"b\" TEXT, PRIMARY KEY (\"a\", \"b\"), UNIQUE (\"a\", \"b\"))"),
         pt_table("u2", "CREATE TABLE \"u2\" (\"a\" TEXT UNIQUE, UNIQUE (\"a\"))"),
     ]
-    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let ok: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         pt_equiv(tables.clone())?
     }
     assert ok
@@ -268,8 +268,8 @@ test "parse_ddl: equivalence on blog and inventory examples" {
         pt_table("warehouses", "CREATE TABLE IF NOT EXISTS \"warehouses\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"code\" TEXT NOT NULL UNIQUE, \"name\" TEXT NOT NULL) STRICT"),
         pt_table("stock_moves", "CREATE TABLE IF NOT EXISTS \"stock_moves\" (\"id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"product_id\" INTEGER NOT NULL REFERENCES \"products\" (\"id\") ON DELETE CASCADE, \"warehouse_id\" INTEGER NOT NULL REFERENCES \"warehouses\" (\"id\") ON DELETE CASCADE, \"qty\" INTEGER NOT NULL) STRICT"),
     ]
-    let ok_blog: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { pt_equiv(blog.clone())? }
-    let ok_inv: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { pt_equiv(inventory.clone())? }
+    let ok_blog: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } { pt_equiv(blog.clone())? }
+    let ok_inv: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } { pt_equiv(inventory.clone())? }
     assert ok_blog
     assert ok_inv
 }
@@ -278,7 +278,7 @@ test "parse_ddl: equivalence on 64 generated schemas (types, defaults, FK, STRIC
     let good: u64 = 0u64
     for seed in 1u64..65u64 {
         let tables: Vec<clot.Table> = pt_gen_tables(seed)
-        let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        let ok: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
             pt_equiv(tables.clone())?
         }
         assert ok
@@ -296,7 +296,7 @@ test "parse_ddl: WITHOUT ROWID INTEGER key PK numbers its index after the UNIQUE
         pt_table("wrn", "CREATE TABLE IF NOT EXISTS \"wrn\" (\"id\" INTEGER PRIMARY KEY, \"c0\" TEXT, UNIQUE (\"c0\"), UNIQUE (\"id\")) WITHOUT ROWID"),
         pt_table("wrk", "CREATE TABLE IF NOT EXISTS \"wrk\" (\"k\" TEXT PRIMARY KEY, \"c0\" TEXT UNIQUE) WITHOUT ROWID"),
     ]
-    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let ok: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         pt_equiv(tables.clone())?
     }
     assert ok

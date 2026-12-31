@@ -112,7 +112,7 @@ test "differential probe" {
             if line.len() == 0u64 { continue }
             if line.starts_with("#CASE ") {
                 if cur_id.len() > 0u64 {
-                    let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+                    let ok: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
                         pdp_emit(mut out, cur_id, model.clone(), live.clone())?
                     }
                     assert ok
@@ -136,7 +136,7 @@ test "differential probe" {
             }
         }
         if cur_id.len() > 0u64 {
-            let ok: bool = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+            let ok: bool = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
                 pdp_emit(mut out, cur_id, model.clone(), live.clone())?
             }
             assert ok

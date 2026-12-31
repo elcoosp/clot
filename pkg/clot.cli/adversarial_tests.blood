@@ -16,7 +16,7 @@ priv fn adv_renamed() -> clot.Table {
 }
 
 priv fn adv_run(tables: [clot.Table], args: Vec<str>) -> u8
-    needs { std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots } {
+    needs { std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, sql.Db, sql.sqlite.Sqlite, crypto.Crypto, tls.Tls } {
     run(tables.clone(), args)
 }
 
@@ -70,7 +70,7 @@ test "adv: argv with control bytes, NUL and DEL is escaped in usage errors" {
 }
 
 test "adv: run with hostile argv returns 2 and emits no raw control characters" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/migrations")?
         let cases: Vec<Vec<str>> = []
         cases.push([adv_with_scalar("bogus", 0u32, "")])
@@ -91,7 +91,7 @@ test "adv: run with hostile argv returns 2 and emits no raw control characters" 
 }
 
 test "adv: flags in wrong commands, unknown commands and missing values are exit 2" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let bad: Vec<Vec<str>> = []
         // unknown or missing commands
         bad.push([])
@@ -246,7 +246,7 @@ test "adv: --rename specs reject hostile forms and handle duplicates and long id
     let long_bad: str = "users.${long}:${long}A"
     assert parse_rename_spec(long_bad) is .None
 
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, old_name TEXT NOT NULL);\n"))?
@@ -279,7 +279,7 @@ test "adv: --rename specs reject hostile forms and handle duplicates and long id
 }
 
 test "adv: generate rejects hostile names, accepts unusual valid names, fails cleanly on huge names" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/migrations")?
         let bad: Vec<str> = [
             "", "../x", "../../etc/passwd", "/etc/passwd", "A", "add posts", "add-posts",
@@ -300,7 +300,7 @@ test "adv: generate rejects hostile names, accepts unusual valid names, fails cl
             assert std.sys.Fs.exists("${dir}/0001_${ok[i]}.sql")?
         }
     }
-    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let tmp = std.r#test.TempDir.with_prefix("clot-adv-gen")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root: str = std.r#test.TempDir.path(tmp)
@@ -323,7 +323,7 @@ test "adv: generate rejects hostile names, accepts unusual valid names, fails cl
 }
 
 test "adv: hostile path args fail cleanly, escape controls and leave no partial write" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/notadir", std.bytes.of_str("x"))?
         let notadir: Vec<str> = ["verify", "--dir", "/notadir"]
@@ -361,7 +361,7 @@ test "adv: hostile path args fail cleanly, escape controls and leave no partial 
 }
 
 test "adv: migration files with BOM, CRLF, mid-file marker, empty or binary content" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         // CRLF marker is accepted by verify, blocked without the flag, applied with it
         std.sys.Fs.make_dir_all("/m1")?
         std.sys.Fs.write("/m1/0001_drop.sql",
@@ -453,7 +453,7 @@ test "adv: migration files with BOM, CRLF, mid-file marker, empty or binary cont
 }
 
 test "adv: migration file names: wrong shapes, duplicates, ignored entries" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let bad_names: Vec<str> = [
             "1_init.sql", "000_init.sql", "00001_init.sql", "abcd_init.sql",
             "0001_Init.sql", "0001_add-posts.sql", "0001_add posts.sql", "0001_.sql",
@@ -498,7 +498,7 @@ test "adv: migration file names: wrong shapes, duplicates, ignored entries" {
 }
 
 test "adv: huge migration content is processed without truncation or crash" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/big")?
         let content: str = std.text.with_capacity(220000u64)
         std.text.push(mut content, adv_repeat("-- pad pad pad pad pad pad pad pad pad\n", 6000u64))
@@ -515,7 +515,7 @@ test "adv: huge migration content is processed without truncation or crash" {
 }
 
 test "adv: unicode paths, directory db, missing parent and garbage db are handled (SystemFs)" {
-    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let tmp = std.r#test.TempDir.with_prefix("clot-adv")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root: str = std.r#test.TempDir.path(tmp)
@@ -595,7 +595,7 @@ test "adv: unicode paths, directory db, missing parent and garbage db are handle
 }
 
 test "adv: introspect --pg malformed URLs exit 1 and never echo credentials" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let urls: Vec<str> = [
             "not-a-postgres-url?password=SECRET-1",
             "SECRET-2",
@@ -626,7 +626,7 @@ test "adv: introspect --pg malformed URLs exit 1 and never echo credentials" {
 }
 
 test "adv: doctor on odd cwd paths reports presence and exits 0" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let absent: Vec<str> = ["doctor"]
         assert adv_run([adv_users()], absent) == 0u8
         let out0: str = std.sys.Stdio.Capture.stdout_text()?
@@ -643,11 +643,11 @@ test "adv: doctor on odd cwd paths reports presence and exits 0" {
         assert out1.contains("db: app.db (present)")
         assert !std.sys.Stdio.Capture.stderr_text()?.contains("panic")
     }
-    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let args: Vec<str> = ["doctor"]
         assert adv_run([adv_users()], args) == 0u8
         let out: str = std.sys.Stdio.Capture.stdout_text()?
-        assert out.contains("toolchain: 0.0.25")
+        assert out.contains("toolchain: 0.0.28")
         assert out.contains("dialect: sqlite")
         assert out.contains("tables: 1")
         assert !std.sys.Stdio.Capture.stderr_text()?.contains("panic")
@@ -655,7 +655,7 @@ test "adv: doctor on odd cwd paths reports presence and exits 0" {
 }
 
 test "adv: --json and snapshot escape hostile identifiers with no raw control bytes" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/migrations")?
         let hostile = clot.Table {
             name: "t\n\"x\\",

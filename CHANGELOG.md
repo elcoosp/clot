@@ -4,7 +4,25 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.15.2] — 2026-12-31
+
+### Changed (contract: toolchain)
+
+- Upgraded to **Blood 0.0.28** (`workspace.blood`, `package.lock`, README/CI/doc pins); reviewed
+  `UPGRADE.md` and `api-diff.txt` and hand-fixed the migration.
+  - SQLite providers now need `std.sys.Random`; non-entry helper functions hold `sql.Db, sql.sqlite.Sqlite`
+    and `std.sys.Random` to wire their providers.
+  - PostgreSQL paths now need `tls.Tls` and `crypto.Crypto`; tests and example entry points wire
+    `crypto.awslc.{Sys,Live}` and `tls.awslc.{Sys,Live}` with `allow_ffi` on their direct and local deps.
+  - All workspace `Grant` entries now declare `source:`.
+  - `blood-lint.json` allows `unused_needs`: 0.0.28's checker requires provider services in `needs`, while
+    the linter reports them as unused.
+- Parked from the workspace until upstream is 0.0.28-compatible: `pkg/clot.cicatrix`, `pkg/clot.aorte` and
+  `pkg/clot.fuzz` (upstream cicatrix and coag package edges do not propagate the caps 0.0.28 requires).
+  `examples/bloodbank-web` and `examples/bloodbank-hyper` remain parked.
+
 ## [0.15.1] — 2026-12-29
+
 
 ### Changed (contract: toolchain)
 

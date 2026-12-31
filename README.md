@@ -8,8 +8,8 @@
     <a href="https://github.com/elcoosp/clot/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/clot/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
     <a href="https://github.com/elcoosp/clot/releases/latest"><img src="https://img.shields.io/github/v/release/elcoosp/clot?style=flat-square" alt="Latest release"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
-    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.26-B3122E?style=flat-square" alt="Blood toolchain 0.0.26"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-322%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.28-B3122E?style=flat-square" alt="Blood toolchain 0.0.28"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-313%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="docs/CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="docs/contributing.md"><img src="https://img.shields.io/badge/gates-10%20passing-B3122E?style=flat-square" alt="10 gates passing"/></a>
   </p>
@@ -25,11 +25,11 @@
 
 ## Quickstart
 
-Requires the **Blood 0.0.26** toolchain and `git`.
+Requires the **Blood 0.0.28** toolchain and `git`.
 
 ```bash
-curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.26/tools/install/install.sh
-sh install.sh --version 0.0.26
+curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.28/tools/install/install.sh
+sh install.sh --version 0.0.28
 export PATH="$HOME/.blood/bin:$PATH"
 
 git clone https://github.com/elcoosp/clot && cd clot
@@ -59,7 +59,7 @@ no changes
 - **No N+1**: `R.load(parents)` batches `has_many`, `has_one`, `belongs_to` and `many_to_many` in chunked `IN` queries (one query per relation, two for `many_to_many`); per-parent limits run in SQL through `ROW_NUMBER() OVER (PARTITION BY …)`.
 - **Optimistic locking and soft delete**: `version: true` turns `save`/`patch_at` into compare-and-swap returning `Conflict { expected, actual }`; `@derive(clot.SoftDelete)` adds `alive`, `soft_delete` and `restore` without hiding rows implicitly.
 - **SQLite first, PostgreSQL opt-in**: the same derivations compile for the `sqlite` (default) or `pg` dialect, with introspection for both (`clot introspect --db PATH` or `--pg URL`) and a matching portable window SQL for relations.
-- **Safety checked in tests**: values are bound, identifiers are quoted at query and derive time, CLI errors escape control characters. 322 workspace tests, 50 byte-for-byte migration golden plans, 12 compile-fail refusal cases, and differential fuzzing against `sqlite3` (4 000 ORM operations and thousands of DDL cases, 0 divergences).
+- **Safety checked in tests**: values are bound, identifiers are quoted at query and derive time, CLI errors escape control characters. 313 workspace tests, 50 byte-for-byte migration golden plans, 12 compile-fail refusal cases, and differential fuzzing against `sqlite3` (4 000 ORM operations and thousands of DDL cases, 0 divergences).
 - **Small runtime surface**: `fails { sql.Error }` errors are never wrapped, `clot.test` provides an in-memory harness and `sql.QueryBudget`, and `clot.LogQueries` / `clot.Observer` expose per-query observability without reading the clock.
 
 ## How it works
@@ -142,7 +142,7 @@ Exit codes: **0** ok, **1** blocked / drift / problem, **2** usage. The CLI is a
 
 ## Benchmarks
 
-Release build, Blood 0.0.26, single-threaded SQLite, Mac mini (Apple M4), 100 iterations. Full tables, p95, baselines, caveats and methodology live in [`docs/benchmarks.md`](docs/benchmarks.md); the reproduction script is [`./bench/run.sh`](bench/README.md).
+Release build, Blood 0.0.28, single-threaded SQLite, Mac mini (Apple M4), 100 iterations. Full tables, p95, baselines, caveats and methodology live in [`docs/benchmarks.md`](docs/benchmarks.md); the reproduction script is [`./bench/run.sh`](bench/README.md).
 
 | Scenario | ORM p50 | Baseline | Ratio |
 | --- | ---: | --- | ---: |
@@ -191,7 +191,7 @@ the middle of a character (`utf8_boundary` trap on a `café`-style identifier), 
 ## Status
 
 > [!WARNING]
-> **Pre-alpha (v0.15.0) on the Blood 0.0.26 toolchain.** Blood itself promises no backward compatibility before 1.0 and its crypto/TLS packages are unaudited, so treat clot as a hardened technical preview rather than a production guarantee.
+> **Pre-alpha (v0.15.2) on the Blood 0.0.28 toolchain.** Blood itself promises no backward compatibility before 1.0 and its crypto/TLS packages are unaudited, so treat clot as a hardened technical preview rather than a production guarantee.
 
 - **Runtime targets**: SQLite (`sql.sqlite`) is the supported path. The `pg` dialect, `clot introspect --pg` and PostgreSQL migrations are experimental and dev-only until the toolchain's crypto/TLS stack is audited.
 - **Tested in CI**: Ubuntu (`ubuntu-latest`) with 7 blocking jobs — `check`, `test`, `pbt`, `refusals`, `pg` (PostgreSQL 18 service), `bench --quick`, `docs`. Development is verified on macOS arm64. Windows is not tested.

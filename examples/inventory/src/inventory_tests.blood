@@ -13,7 +13,7 @@ priv fn tx_adjust(product_id: i64, delta: i64)
 }
 
 test "inventory: full scenario (adjust, Conflict, rollback, pagination, soft delete, loader)" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let p1 = Product.create(.{ sku: "SKU-1", name: "Nail", price: 10i64, stock: 10i64 })?
 
@@ -81,7 +81,7 @@ test "inventory: full scenario (adjust, Conflict, rollback, pagination, soft del
 }
 
 test "inventory: QueryBudget (pagination, loader, history, transaction)" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         setup()?
         let p1 = Product.create(.{ sku: "SKU-1", name: "Nail", price: 10i64, stock: 10i64 })?
         let _p2 = Product.create(.{ sku: "SKU-2", name: "Screw", price: 5i64, stock: 20i64 })?

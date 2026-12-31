@@ -33,13 +33,13 @@ cp -R -- "$repo/pkg/clot" "$ws/pkg/clot" || exit 1
 cp -R -- "$repo/refusals/." "$ws/refusals/" || exit 1
 cat > "$ws/workspace.blood" <<'EOF'
 Workspace {
-    toolchain: "0.0.26"
+    toolchain: "0.0.28"
     members: ["pkg/clot", "refusals/*"]
     grants: [
-        Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }
-        Grant { via: ["sql.pg", "pg"], caps: [.Clock, .Fs, .Net, .Random] }
-        Grant { via: ["sql.pg", "pg", "tls"], caps: [.Fs] }
-        Grant { via: ["sql.pg", "pg", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["sql.sqlite", "bsqlite"], source: .Blood, caps: [.Clock, .Fs, .Process, .Random, .Stdio, .Tty] }
+        Grant { via: ["sql.pg", "pg"], source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
+        Grant { via: ["sql.pg", "pg", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+        Grant { via: ["tls.awslc", "tls"], source: .Blood, caps: [.Fs] }
     ]
 }
 EOF

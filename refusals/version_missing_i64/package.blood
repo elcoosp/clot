@@ -1,4 +1,4 @@
 Package {
     name: "refusal_version_missing_i64"
-    deps: [Dep { name: "clot", caps: [.Clock, .Env, .Fs] }]
+    deps: [Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }]
 }

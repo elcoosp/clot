@@ -6,10 +6,11 @@ pub fn cmd_introspect(db_path: str, pg_url: str, out_path: str)
     -> u8 needs {
         std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net,
         std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
+        sql.Db, sql.sqlite.Sqlite, tls.Tls, crypto.Crypto,
     } {
     let cat: Option<clot.migrate.Catalog> = if pg_url.is_empty() {
         try {
-            let c: clot.migrate.Catalog = provide { sql.sqlite.Open(db_path.clone(), .{}) } {
+            let c: clot.migrate.Catalog = provide { std.sys.Random.Live, sql.sqlite.Open(db_path.clone(), .{}) } {
                 clot.migrate.live_catalog()?
             }
             Option.Some(c)

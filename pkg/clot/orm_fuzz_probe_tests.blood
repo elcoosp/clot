@@ -482,7 +482,7 @@ test "orm differential probe" {
             let out_path: str = std.os.env("CLOT_ORM_PROBE_OUT")?
             let text: str = std.sys.Fs.read_text(in_path)?
             let lines: Vec<str> = std.text.split(text, "\n")
-            let out: str = provide { sql.sqlite.Memory } {
+            let out: str = provide { std.sys.Random.Live, sql.sqlite.Memory } {
                 op_main(lines.view_of())?
             }
             std.sys.write_text(out_path, out)?

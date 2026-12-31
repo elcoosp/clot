@@ -2,7 +2,7 @@
 namespace clot.cli
 
 pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
-    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
         Option.None => {

@@ -95,7 +95,7 @@ priv fn expected_catalog() -> Catalog {
 }
 
 test "catalog: model DDL -> expected catalog, canonical text and stable hash" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let cat = model_catalog([orgs_table(), users_table()])?
         assert cat == expected_catalog()
         let txt = canonical(cat)
@@ -108,15 +108,15 @@ test "catalog: model DDL -> expected catalog, canonical text and stable hash" {
 }
 
 test "catalog: two identical databases hash identically" {
-    let h1 = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let h1 = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let cat = model_catalog([orgs_table(), users_table()])?
         hash(cat)
     }
-    let c2 = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let c2 = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let cat = model_catalog([orgs_table(), users_table()])?
         canonical(cat)
     }
-    let h2 = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let h2 = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let cat = model_catalog([orgs_table(), users_table()])?
         hash(cat)
     }
@@ -125,11 +125,11 @@ test "catalog: two identical databases hash identically" {
 }
 
 test "catalog: extra column changes the hash" {
-    let h_base = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let h_base = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let cat = model_catalog([orgs_table()])?
         hash(cat)
     }
-    let h_extra = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let h_extra = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let cat = model_catalog([clot.Table {
             name: "orgs",
             create_sql: "CREATE TABLE orgs(id INTEGER PRIMARY KEY, name TEXT NOT NULL, extra TEXT)",
@@ -140,11 +140,11 @@ test "catalog: extra column changes the hash" {
 }
 
 test "catalog: canonical is independent of creation order" {
-    let a = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let a = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let cat = model_catalog([orgs_table(), users_table()])?
         canonical(cat)
     }
-    let b = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let b = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         let cat = model_catalog([users_table(), orgs_table()])?
         canonical(cat)
     }
@@ -152,7 +152,7 @@ test "catalog: canonical is independent of creation order" {
 }
 
 test "catalog: default normalization distinguishes default 0 from absent" {
-    let cat = provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    let cat = provide { std.sys.Random.Live, std.sys.Clock.Fixed, sql.sqlite.Memory } {
         model_catalog([clot.Table {
             name: "t",
             create_sql: "CREATE TABLE t(id INTEGER PRIMARY KEY, zero INTEGER DEFAULT 0, nildef TEXT DEFAULT NULL, opt TEXT)",
