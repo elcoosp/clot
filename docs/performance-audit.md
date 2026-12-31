@@ -113,7 +113,7 @@ cost at realistic size; **Low** = hygiene/small constant factor; **Info** = veri
 | # | Severity | Area | Finding | Status |
 | --- | --- | --- | --- | --- |
 | F1 | High | `relations.blood` / DDL | Relation window and ordered queries have no index on the FK (`fk`, `order`, `pk`), so SQLite does a full table `SCAN` per chunk plus a temp B-tree for the window partition | **proposed** (not owned) |
-| F2 | Medium | `relations.blood` | `rel_belongs_to` is O(rows × parents) and clones a row per match; `rel_many_to_many` uses linear `contains` scans (O(n²)) and re-checks `Map` membership | **proposed** |
+| F2 | Medium | `relations.blood` | `rel_belongs_to` is O(rows × parents) and clones a row per match; `rel_many_to_many` uses linear `contains` scans (O(n²)) and re-checks `Map` membership | **implemented** |
 | F3 | Medium | `derive/relations.blood` | Generated `R.load` clones each relation `Vec<Vec<C>>` (all child rows) when building `With<M, R>` | **proposed** |
 | F4 | Medium | `bench` | `observe.find_logqueries` is order-biased (cold first series vs baseline in a second fresh DB) and can show a phantom 2.4× ratio | **proposed / documented** |
 | F5 | Low | `observe.blood` | Per-word `str` allocations while extracting the table name from `SELECT` when a log sink is enabled | **fixed** |
@@ -192,20 +192,16 @@ Patch options (pick one):
 Risk: an extra index costs write time and disk; `diff` must not treat a user's index as
 drift. Option 1 avoids all of it.
 
-### F2 — `relations.blood` grouping O(n²) and clones (Medium, proposed)
+### F2 — `relations.blood` grouping O(n²) and clones (Medium, implemented)
 
-- `rel_belongs_to` (`relations.blood:265-275`) loops over every returned row and then over
-  every parent (`for i in 0..n`), comparing `keys[i] == pk`, and clones the row into
-  `out[i]` on first match. Patch: build one `Map<i64, C>` from `pk` to row, then one pass
-  over `keys` with `by_pk.lookup(k)`; clone once per populated parent. Complexity
-  O(rows + parents) instead of O(rows × parents); same first-wins semantics because rows are
-  ordered by pk.
-- `rel_many_to_many` (`relations.blood:332-336`, `364-372`) uses `per_parent_to[pi].contains`
+- `rel_belongs_to` (`relations.blood:265-275`) looped over every returned row and then over
+  every parent, comparing `keys[i] == pk`, and cloned the row into `out[i]` on first match.
+  Fixed: the rows are collected into one `Map<i64, C>` and one pass over `keys` fills the
+  result via `lookup`; complexity is O(rows + parents).
+- `rel_many_to_many` (`relations.blood:332-336`, `364-372`) used `per_parent_to[pi].contains`
   and `to_ids.contains` on `Vec<i64>` (O(k²) for a parent with k links; O(n²) for many
-  targets). Patch: keep `Vec` for first-seen order and a `Map<i64, bool>` (or the same
-  `Map<i64, u64>` used elsewhere) for membership; push only when absent. Also
-  `rel_group:189-195`, `rel_many_to_many:301-306` and `:356-361` call `contains` followed by
-  `ensure` (two hash lookups); use one `lookup`/`ensure` path.
+  targets). Fixed: a `Set<i64>` per parent and one global set preserve first-seen order with
+  single hash lookups.
 - `chunk_ids` (`relations.blood:16-22`) allocates a fresh `Vec<i64>` per chunk although
   `ids` already exists; `rel_window_query` and `in_array` accept slices. Pass
   `ids.view_of()[start..end]`. Risk: none (slice view).

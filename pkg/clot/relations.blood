@@ -254,15 +254,17 @@ pub fn clot.internal.rel_belongs_to<D: spatter.Dialect, C: spatter.TableMeta + s
         return out
     }
     let ids: Vec<i64> = Vec.with_capacity(n)
+    let seen_ids: Set<i64> = Set.new<i64>()
     for i in 0..n {
         match keys[i] {
-            .Some(v) => if !ids.contains(v) { ids.push(v) },
+            .Some(v) => if seen_ids.insert(v) { ids.push(v) },
             .None => {},
         }
     }
     if ids.len() == 0u64 {
         return out
     }
+    let by_pk: Map<i64, C> = Map.with_capacity<i64, C>(ids.len())
     let start: u64 = 0
     while start < ids.len() {
         let end: u64 = next_chunk_end(start, ids.len())
@@ -273,16 +275,20 @@ pub fn clot.internal.rel_belongs_to<D: spatter.Dialect, C: spatter.TableMeta + s
             .all()?
         for r in move rows {
             let pk: i64 = clot.InternalPk.pk_value(r)
-            for i in 0..n {
-                match keys[i] {
-                    .Some(k) => if k == pk && out[i] is .None {
-                        out[i] = .Some(r.clone())
-                    },
-                    .None => {},
-                }
+            if !by_pk.contains(pk) {
+                let _ = by_pk.ensure(pk, r)
             }
         }
         start = end
+    }
+    for i in 0..n {
+        match keys[i] {
+            .Some(k) => match by_pk.lookup(k) {
+                .Some(row) => out[i] = .Some(row.clone()),
+                .None => {},
+            },
+            .None => {},
+        }
     }
     out
 }
@@ -314,10 +320,13 @@ pub fn clot.internal.rel_many_to_many<D: spatter.Dialect, M: clot.InternalPk, C:
         }
     }
     let per_parent_to: Vec<Vec<i64>> = Vec.with_capacity(n)
+    let seen_per_parent: Vec<Set<i64>> = Vec.with_capacity(n)
     for _ in 0..n {
         per_parent_to.push(Vec.new<i64>())
+        seen_per_parent.push(Set.new<i64>())
     }
-    let to_ids: Vec<i64> = Vec.new<i64>()
+    let to_ids: Vec<i64> = Vec.with_capacity(n)
+    let seen_to_ids: Set<i64> = Set.new<i64>()
     let via_s: str = via.clone()
     let from_s: str = from_col.clone()
     let to_s: str = to_col.clone()
@@ -338,10 +347,10 @@ pub fn clot.internal.rel_many_to_many<D: spatter.Dialect, M: clot.InternalPk, C:
             let to_id: i64 = rec.to_id
             match pos.lookup(from_id) {
                 .Some(pi) => {
-                    if !per_parent_to[pi].contains(to_id) {
+                    if seen_per_parent[pi].insert(to_id) {
                         per_parent_to[pi].push(to_id)
                     }
-                    if !to_ids.contains(to_id) {
+                    if seen_to_ids.insert(to_id) {
                         to_ids.push(to_id)
                     }
                 },
