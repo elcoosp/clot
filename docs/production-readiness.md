@@ -279,15 +279,13 @@ Documentation drift still present (outside this WP's editing scope):
 2. **PostgreSQL dev-only + crypto/TLS unaudited**: blocking for a prod PG target. CI now exercises
    PG integration against `postgres:18-alpine` (with `sslmode=disable`), but the engine and the
    `sql.pg` crypto/TLS stack remain unaudited; keep PG off the production path.
-3. **Docs drift on the headline version**: `README.md`, `docs/spec.md`, `docs/architecture.md` and
-   `docs/contributing.md` still describe v0.2/v0.3 state (167 tests, non-blocking pbt, no PG/bench
-   in CI, `model_catalog_direct` not wired, no `.Scheduler`). `check_docs.sh` passes because none
-   of these are in its stale-pattern list; a human reader gets the wrong picture.
-4. **CI polish remaining**: the Blood installer is unpinned (HEAD), and the release bench report is
-   not regenerated in CI (only `--quick`). `clot.yml` lacks `timeout-minutes`.
-5. **Writer contention is tested in-memory only**: `PoolTasks` tests prove the retry/CAS logic and
-   `Busy` path, but there is no WAL/disk contention or backoff; SQLite single-writer remains a
-   deployment constraint.
+3. **Docs drift on the headline version**: README and the status/claims pages were refreshed for
+   v0.15.3 on Blood 0.0.29 (`sh tools/check_docs.sh` passes), while historical WP reports still
+   describe their original states; read `docs/STATUS.md` for the current picture.
+4. **CI polish remaining**: the release bench report is not regenerated in CI (only `--quick`).
+5. **Writer contention**: WAL-file contention, reopen and concurrent CAS now have
+   `pkg/clot/disk_concurrency_tests.blood`, but `tx_retry_write` still has no backoff and SQLite
+   single-writer remains a deployment constraint.
 
 ## Nice-to-have
 
