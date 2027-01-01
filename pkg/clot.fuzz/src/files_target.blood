@@ -16,6 +16,7 @@ priv fn fl_safe_ups() -> Vec<str> {
     v.push("CREATE TABLE b(x TEXT);")
     v.push("ALTER TABLE a ADD COLUMN c TEXT;")
     v.push("-- clot: destructive (drop)\nDROP TABLE a;")
+    v.push("DO $$body$$ BEGIN DROP TABLE a; END $$body$$;")
     v
 }
 

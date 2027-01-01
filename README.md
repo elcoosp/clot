@@ -176,7 +176,9 @@ property family driven by coag's deterministic tape, shrinker and `bt1_` witness
 blood test pkg/clot.fuzz -k "coag gate"
 
 # longer soak: 50 000 execs per campaign, another seed, no ratchet
-CLOT_FUZZ_SOAK=1 CLOT_FUZZ_EXECS=50000 CLOT_FUZZ_SEED=7 blood test pkg/clot.fuzz -k "coag gate"
+CLOT_FUZZ_SOAK=1 CLOT_FUZZ_EXECS=50000 CLOT_FUZZ_SEED=7 blood test pkg/clot.fuzz -k "coag gate" \
+  --timeout='clot.fuzz.coag gate: scaffold, diff and files campaigns pass with no coverage regression=600'
+
 
 # refresh the reference ledger after a deliberate coverage change
 CLOT_FUZZ_BASELINE=1 blood test pkg/clot.fuzz -k "coag baseline"
