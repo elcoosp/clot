@@ -203,6 +203,21 @@ test "run: check reports a pending migration and migrate is idempotent" {
     }
 }
 
+test "run: migrate reports the SQL error class when a migration fails" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/0001_bad.sql",
+            std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY);\nCREATE TABLE users(id INTEGER PRIMARY KEY);\n"))?
+        let args: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations"]
+        assert run_args([users_table()], args) == 1u8
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        let prefix: str = "clot migrate: SQL failure on /app.db: "
+        assert err.contains(prefix)
+        assert err.len() > prefix.len()
+        assert !err.contains("panic")
+    }
+}
+
 test "run: generate increments the version and regenerates the module" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/migrations")?

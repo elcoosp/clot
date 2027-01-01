@@ -1,6 +1,24 @@
 /// `clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]`.
 namespace clot.cli
 
+priv fn sql_error_label(e: sql.Error) -> str from {} {
+    match e {
+        sql.Error.Connection => "connection",
+        sql.Error.Busy => "busy",
+        sql.Error.Timeout => "timeout",
+        sql.Error.UniqueViolation => "unique violation",
+        sql.Error.ForeignKeyViolation => "foreign key violation",
+        sql.Error.Constraint => "constraint violation",
+        sql.Error.Syntax { at } => "syntax error at byte ${at}",
+        sql.Error.NotFound => "not found",
+        sql.Error.Decode => "decode error",
+        sql.Error.Transaction => "transaction error",
+        sql.Error.MigrationMismatch { .. } => "migration mismatch",
+        sql.Error.Usage => "usage error",
+        sql.Error.Internal => "internal error",
+    }
+}
+
 priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bool)
     -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
@@ -35,8 +53,8 @@ priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bo
         }
         Option.Some(n)
     } catch {
-        _ => {
-            std.sys.Stdio.eprintln("clot migrate: SQL failure on ${safe_text(db_path)}")
+        e => {
+            std.sys.Stdio.eprintln("clot migrate: SQL failure on ${safe_text(db_path)}: ${sql_error_label(e)}")
             Option.None
         }
     }

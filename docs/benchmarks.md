@@ -295,3 +295,45 @@ indicative. This run includes the F3 `R.load` move-based relation codegen.
 
 The `relations.load1000` baseline is a naive per-parent query; the ORM batch path is ~0.20× its
 p50. `workload.blog_memory` ran 1 800 operations at 16 442 ops/s; file-WAL at 6 023 ops/s.
+
+
+## Verification run after Blood 0.0.30 upgrade (2027-01-01)
+
+Release build on the pinned Blood **0.0.30** toolchain, Mac mini M4, macOS arm64, SQLite **Memory**
+for micro-scenarios and a temporary WAL file for `workload.blog_file_wal`. `CLOT_BENCH_ITERS=200`,
+50 iterations for `create_many500`/`relations.load1000`, 10 for the 100-table replay baseline, 5
+warmup. The host was shared and loaded during this run (load average ≈ 31–39), so use `min` as the
+stable bound and treat p50s as indicative. `bench/run.sh` now records the pinned toolchain version
+in `results.json` from `workspace.blood` instead of a hard-coded value.
+
+| Scenario | iters | min (ns) | p50 (ns) | p95 (ns) | max (ns) | baseline p50 | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `crud.create` | 200 | 8 083 | 8 250 | 8 666 | 46 167 | 8 125 | 1.02 |
+| `crud.find` | 200 | 5 166 | 5 292 | 5 500 | 5 708 | 5 209 | 1.02 |
+| `crud.patch` | 200 | 7 458 | 7 666 | 19 000 | 66 083 | 18 709 | 0.41 |
+| `crud.page25` | 200 | 10 292 | 24 625 | 29 167 | 79 125 | 10 208 | 2.41 |
+| `crud.create_many500` | 50 | 447 292 | 454 333 | 484 000 | 544 083 | 443 959 | 1.02 |
+| `relations.load1000` | 50 | 12 077 333 | 54 172 333 | 123 424 083 | 174 494 583 | 206 017 000 | 0.26 |
+| `migrate.catalog_direct_3` | 200 | 3 958 | 4 208 | 11 458 | 215 042 | 157 166 | 0.03 |
+| `migrate.catalog_direct_100` | 200 | 138 416 | 150 250 | 2 178 250 | 72 255 125 | 15 265 166 | 0.01 |
+| `migrate.diff_100` | 200 | 2 083 | 5 958 | 12 375 | 1 144 083 | — | — |
+| `migrate.canonical_hash_100` | 200 | 74 375 | 76 584 | 164 334 | 484 875 | 63 500 | 1.21 |
+| `observe.find_logqueries` | 200 | 5 208 | 5 375 | 5 541 | 8 667 | 5 375 | 1.00 |
+| `migrate.plan_blog` | 200 | 16 334 | 33 792 | 84 000 | 7 338 792 | — | — |
+
+Realistic workloads (same run):
+
+| Workload | iters | wall | ops/s | iter p50 | iter p95 | baseline ops/s | ratio (iter p50) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `workload.blog_memory` | 200 | 437.7 ms | 4 112 | 1 054 µs | 8 422 µs | 5 524 | 2.10 |
+| `workload.blog_file_wal` | 50 | 130.6 ms | 3 446 | 779 µs | 8 405 µs | 5 197 | 1.18 |
+
+Per-step p50 (memory / file-WAL, µs): `create_user` 19.0 / 26.1, `create_posts` 93.9 / 136.3,
+`tag_posts` 265.6 / 303.4, `load_relations` 221.4 / 111.7, `paginate` 20.0 / 18.1,
+`patch_post` 26.9 / 28.0, `upsert_user` 32.3 / 32.9, `soft_delete_restore` 33.4 / 48.7,
+`stock_tx` 56.0 / 55.6.
+
+Honest reading: there is no 0.0.30 API behaviour change; `min` values match the 0.0.29 run
+(`crud.find` 5.2 µs, `relations.load1000` 12.1 ms, `migrate.catalog_direct_100` 138 µs). The
+higher p50s on `crud.page25` and the workloads track the host load, not a code regression; re-run
+on an idle host for publication-grade figures.

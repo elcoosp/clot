@@ -39,6 +39,11 @@ if [ -z "${CLOT_BENCH_CPU:-}" ]; then
     fi
 fi
 export CLOT_BENCH_CPU
+if [ -z "${CLOT_BENCH_BLOOD_VERSION:-}" ]; then
+    CLOT_BENCH_BLOOD_VERSION="$(sed -n 's/^[[:space:]]*toolchain:[[:space:]]*"\([^"]*\)".*/\1/p' workspace.blood | head -n 1)"
+    if [ -z "$CLOT_BENCH_BLOOD_VERSION" ]; then CLOT_BENCH_BLOOD_VERSION="unknown"; fi
+fi
+export CLOT_BENCH_BLOOD_VERSION
 
 if [ "$DEV" = 1 ]; then
     exec blood test bench --dev --show-output
