@@ -117,12 +117,12 @@ pub fn next_version(files: [clot.MigrationFile]) -> i64 from {} {
     max + 1i64
 }
 
-/// Conservative lexical detection: outside comments (`--`, `/* */`) and literals (`'...'`, `"..."`,
-/// `` `...` ``), true if the text contains a keyword `DROP`, `TRUNCATE`, `RENAME`, or the sequence
-/// `DELETE FROM`. False positives are accepted; literals and comments are ignored.
-/// Limitations: PostgreSQL dollar-quoted strings (`$$...$$`) are not recognized (their content is
-/// analyzed, which can produce a false positive), and a keyword composed via a COMMENT ON is not
-/// detected (none are, it is not executed SQL). Quoted identifiers are ignored.
+/// Conservative lexical detection: outside comments (`--`, `/* */`), literals (`'...'`, `"..."`,
+/// `` `...` ``) and PostgreSQL dollar-quoted strings (`$$...$$`, `$tag$...$tag$`), true if the text
+/// contains a keyword `DROP`, `TRUNCATE`, `RENAME`, or the sequence `DELETE FROM`. False positives
+/// are accepted; literals and comments are ignored.
+/// Limitations: a keyword composed via a COMMENT ON is not detected (none are, it is not executed
+/// SQL). Quoted identifiers are ignored.
 pub fn is_destructive(sql_text: str) -> bool from {} {
     let n = sql_text.len()
     let bs: [u8] = sql_text
@@ -141,6 +141,28 @@ pub fn is_destructive(sql_text: str) -> bool from {} {
             while i + 1u64 < n && !(bs[i] == 42u8 && bs[i + 1u64] == 47u8) { i += 1u64 }
             if i + 1u64 < n { i += 2u64 } else { i = n }
             continue
+        }
+        if c == 36u8 && (i == 0u64 || !is_word_byte(bs[i - 1u64])) {
+            match dollar_delim_end(bs, n, i) {
+                .Some(after_open) => {
+                    let delim = sql_text[i..after_open]
+                    let dl = after_open - i
+                    let j = after_open
+                    let found = false
+                    while j + dl <= n {
+                        if sql_text[j..j + dl] == delim {
+                            i = j + dl
+                            found = true
+                            break
+                        }
+                        j += 1u64
+                    }
+                    if !found { i = n }
+                    seen_delete = false
+                    continue
+                },
+                .None => {},
+            }
         }
         if c == 39u8 || c == 34u8 || c == 96u8 {
             let q = c
@@ -196,6 +218,17 @@ pub fn has_marker(sql_text: str) -> bool from {} {
         }
     }
     false
+}
+
+/// End of a PostgreSQL dollar-quote delimiter starting at `start` (`$$`, `$tag$`), or `.None`.
+priv fn dollar_delim_end(bs: [u8], n: u64, start: u64) -> Option<u64> from {} {
+    let j = start + 1u64
+    if j >= n { return .None }
+    if bs[j] == 36u8 { return .Some(j + 1u64) }
+    if !is_word_start(bs[j]) { return .None }
+    let k = j + 1u64
+    while k < n && is_word_byte(bs[k]) { k += 1u64 }
+    if k < n && bs[k] == 36u8 { .Some(k + 1u64) } else { .None }
 }
 
 priv fn is_ascii_space(c: u8) -> bool {

@@ -234,7 +234,7 @@ Scope: `examples/bloodbank-shared/src/operations.blood` (server-side validation)
   in the file is executed (including other undetected destructive statements).
 - `.sql` files and `create_sql` DDLs are executed as-is: the usual code-review model applies.
 - Destructive detection is lexical: false positives accepted; PostgreSQL dollar-quoted
-  strings (`$$…$$`) are not recognized; a keyword formed via `COMMENT ON` is not analyzed. It
+  strings (`$$…$$`, `$tag$…$tag$`) are ignored like literals; a keyword formed via `COMMENT ON` is not analyzed. It
   is not a full SQL parser.
 - No encryption at rest, authentication, or access control: local SQLite, password
   / network are left to the host application.
