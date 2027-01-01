@@ -212,7 +212,7 @@ Expected gains: belongs_to on wide parent sets goes from quadratic comparisons t
 build; many_to_many removes quadratic duplicate scans; chunk allocation savings are small.
 Risk: low for all except the generated-code change in F3.
 
-### F3 — `R.load` clones all relation groups (Medium, proposed)
+### F3 — `R.load` clones all relation groups (Medium, implemented)
 
 In `derive/relations.blood:468-480`, the generated `load` builds each relation result
 (`Vec<Vec<C>>`, `Vec<Option<C>>`) and then for each parent emits
@@ -222,9 +222,11 @@ payloads), every child row is copied once more after decoding and grouping. `loa
 (1 000 parents × 2 children) spends most of its ~20 ms min in this phase. Patch: consume the
 per-relation vectors while building `out` (e.g., keep a `Vec<Option<R>>` and `take`, or
 pop each `rels_i[i]` by move from a reversed iterator) instead of indexing + `.clone()`.
-This is a generated-code change in an excluded file; needs the relations/entity golden tests
-updated. Expected: removes one full copy of the result set per load. Risk: medium (codegen,
-ownership rules), requires golden regeneration.
+Implemented: `derive/relations.blood` now pops each relation vector from the end while walking
+parents in reverse (`std.Vec.try_pop`/`reverse` are allow-listed in the `@deriver` uses), moves
+each value into the `clot.With` struct and reverses `out` once. The generated code still clones
+the parent model from the read-only slice, but no longer deep-clones relation values. Relation
+tests and goldens pass; no timing re-run was attempted on the loaded host.
 
 ### F4 — Bench order bias in `observe.find_logqueries` (Medium, implemented)
 

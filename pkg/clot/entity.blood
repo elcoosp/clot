@@ -221,6 +221,9 @@ pub trait SoftDelete {}
         clot.internal.rel_first,
         clot.internal.rel_belongs_to,
         clot.internal.rel_many_to_many,
+        clot.internal.rel_take,
+        std.Vec.try_pop,
+        std.Vec.reverse,
     ],
 )
 pub trait Relations {}

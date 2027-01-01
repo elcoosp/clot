@@ -227,6 +227,15 @@ pub fn clot.internal.rel_group<M: clot.InternalPk, C: std.Clone>(
 }
 
 /// `has_one`: first row (after sorting) per parent, otherwise `.None`.
+/// Move one element out of a relation vector, failing `sql.Error.Internal` only if the
+/// loader returned fewer entries than parents (it never does).
+pub fn clot.internal.rel_take<T>(move v: Option<T>) -> T fails { sql.Error } {
+    match v {
+        .Some(x) => x,
+        .None => fail sql.Error.Internal,
+    }
+}
+
 pub fn clot.internal.rel_first<C: std.Clone>(move groups: Vec<Vec<C>>) -> Vec<Option<C>> {
     let out: Vec<Option<C>> = Vec.with_capacity(groups.len())
     for g in move groups {
