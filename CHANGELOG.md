@@ -10,7 +10,7 @@ follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental AP
 
 - `examples/bloodbank-bloody` `GET /stock` now computes counts and volumes from one
   `list_units("available")` read instead of two independent queries, so concurrent writers
-  cannot make units and volume disagree.
+  cannot make units and volume disagree (regression test asserts the route uses one query).
 
 ### Changed (contract: toolchain)
 
