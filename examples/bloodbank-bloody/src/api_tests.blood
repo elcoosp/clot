@@ -100,21 +100,25 @@ test "stock: count and volume come from one query" {
         std.sys.Stdio.Capture,
     } {
         ensure_schema()?
+        let now = now_ms()
+        let day = 86_400_000i64
         provide { BloodBank } {
             provide { bloody.App("Blood Bank", "0.1.0") } {
-                let now = now_ms()
-                let day = 86_400_000i64
                 seed_donor("single@example.com", "O-")
                 let unit_body = "{\"code\":\"BU-1\",\"donor_id\":1,\"blood_group\":\"O-\",\"component\":\"whole\",\"volume_ml\":450,\"collected_at\":${now - 2i64 * day},\"expires_at\":${now + 3i64 * day}}"
                 let made = http.call(.Post, "/units", json_headers(), unit_body)
                 assert made.status == 201
-                let stock = provide { sql.QueryBudget(1u64) } {
-                    http.call(.Get, "/stock", "", "")
-                }
-                assert stock.status == 200
-                assert text(stock).contains("\"blood_group\":\"O-\",\"units\":1,\"volume_ml\":450")
             }
         }
+        let stock = provide { sql.QueryBudget(1u64) } {
+            provide { BloodBank } {
+                provide { bloody.App("Blood Bank", "0.1.0") } {
+                    http.call(.Get, "/stock", "", "")
+                }
+            }
+        }
+        assert stock.status == 200
+        assert text(stock).contains("\"blood_group\":\"O-\",\"units\":1,\"volume_ml\":450")
     }
 }
 
