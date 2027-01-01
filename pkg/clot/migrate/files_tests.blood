@@ -19,6 +19,10 @@ test "next_version takes max + 1 or 1" {
         clot.MigrationFile { version: 7i64, name: "b", up: "SELECT 2", destructive: false },
     ]
     assert next_version(files) == 8i64
+    let saturated = [clot.MigrationFile {
+        version: 9223372036854775807i64, name: "max", up: "SELECT 1", destructive: false,
+    }]
+    assert next_version(saturated) == 9223372036854775807i64
 }
 
 test "files reads, sorts by version and marks destructives" {

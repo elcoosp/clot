@@ -108,13 +108,14 @@ pub fn file_name(version: i64, name: str) -> str from {} {
     s
 }
 
-/// Next version: max + 1, or 1 for an empty list.
+/// Next version: max + 1, or 1 for an empty list; saturates at `i64::MAX` so a hostile
+/// input file cannot overflow the addition.
 pub fn next_version(files: [clot.MigrationFile]) -> i64 from {} {
     let max: i64 = 0i64
     for i in 0..files.len() {
         if files[i].version > max { max = files[i].version }
     }
-    max + 1i64
+    if max >= 9223372036854775807i64 { 9223372036854775807i64 } else { max + 1i64 }
 }
 
 /// Conservative lexical detection: outside comments (`--`, `/* */`) and literals (`'...'`, `"..."`,
