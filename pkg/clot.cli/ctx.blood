@@ -82,17 +82,11 @@ priv fn plan_against_replay(tables: [clot.Table], dir: str, renames: [clot.migra
     }
     let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
         Option.Some(c) => c,
-        Option.None => {
-            errln("clot: unable to build the model catalog")
-            return Option.None
-        },
+        Option.None => return Option.None,
     }
     let target: clot.migrate.Catalog = match replay_catalog(files.view_of()) {
         Option.Some(c) => c,
-        Option.None => {
-            errln("clot: unable to replay migrations from ${safe_text(dir)}")
-            return Option.None
-        },
+        Option.None => return Option.None,
     }
     Option.Some(clot.migrate.diff(tables, model, target, renames))
 }

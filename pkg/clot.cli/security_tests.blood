@@ -167,7 +167,9 @@ test "security: CLI cleanly refuses a table with non-identifier name (sql.ident)
         }]
         let plan_args: Vec<str> = ["plan", "--dir", "/migrations", "--json"]
         assert sec_run_args(model, plan_args) == 1u8
-        assert std.sys.Stdio.Capture.stderr_text()?.contains("unable to replay migrations")
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("unable to replay migrations")
+        assert !err.contains("unable to replay migrations from")
     }
 }
 

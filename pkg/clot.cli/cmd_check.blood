@@ -12,17 +12,11 @@ pub fn cmd_check(tables: [clot.Table], db_path: str, dir: str, json: bool)
     }
     let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
         Option.Some(c) => c,
-        Option.None => {
-            errln("clot: unable to build the model catalog")
-            return 1u8
-        },
+        Option.None => return 1u8,
     }
     let target: clot.migrate.Catalog = match replay_catalog(files.view_of()) {
         Option.Some(c) => c,
-        Option.None => {
-            errln("clot: unable to replay migrations from ${safe_text(dir)}")
-            return 1u8
-        },
+        Option.None => return 1u8,
     }
     let live: clot.migrate.Catalog = match live_catalog_of(db_path) {
         Option.Some(c) => c,

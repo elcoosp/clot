@@ -27,10 +27,7 @@ pub fn cmd_verify(dir: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio 
 pub fn cmd_snapshot(tables: [clot.Table], dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let model: clot.migrate.Catalog = match model_catalog_of(tables.clone()) {
         Option.Some(c) => c,
-        Option.None => {
-            errln("clot: unable to build the model catalog")
-            return 1u8
-        },
+        Option.None => return 1u8,
     }
     let content: str = snapshot_json(model)
     let path: str = if dir.is_empty() || dir == "." {
