@@ -41,6 +41,8 @@ CI: `.github/workflows/ci.yml` — all jobs are blocking:
 | `pg` | `postgres:18-alpine` service, `PG_URL` on `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"` | 10 min |
 | `bench` | `./bench/run.sh --quick` (20 iterations) | 10 min |
 | `docs` | `sh tools/check_docs.sh` (stale API patterns + cited paths) | 5 min |
+| `fuzz` | `python3 fuzz/differential.py --cases 500 --seed 1` + `python3 fuzz/orm_differential.py --steps 300 --seed 1,2,3` | 15 min |
+| `halyard` | `halyard plan --format json` (dogfood plan, uploaded artifact) | 10 min |
 
 Every job starts with `actions/checkout` pinned to a full commit SHA (`v7` tag in a trailing comment),
 with `persist-credentials: false` so the workflow token is not left in `.git/config`. The Blood install

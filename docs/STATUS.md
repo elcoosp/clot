@@ -118,7 +118,7 @@ Usage documentation: step-by-step guide [`docs/usage.md`](usage.md) (CLI, codes 
 
 ## Gates and CI
 
-- Main CI (`.github/workflows/ci.yml`): 7 **blocking** jobs, all with `timeout-minutes`; every job starts with
+- Main CI (`.github/workflows/ci.yml`): 9 **blocking** jobs, all with `timeout-minutes`; every job starts with
   `actions/checkout@v7` and (where Blood runs) `blood pkg fetch` after installing the toolchain.
   - `check` (10 min): `blood check`, `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench`.
   - `test` (20 min): `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`
@@ -131,6 +131,9 @@ Usage documentation: step-by-step guide [`docs/usage.md`](usage.md) (CLI, codes 
     introspects it and drops it. Verified locally (Mac mini, Docker) with the same URL.
   - `bench` (10 min): `./bench/run.sh --quick` (20 iterations).
   - `docs` (5 min): `sh tools/check_docs.sh` (stale API patterns + cited paths).
+  - `fuzz` (15 min): `python3 fuzz/differential.py --cases 500 --seed 1` and
+    `python3 fuzz/orm_differential.py --steps 300 --seed 1,2,3` (differential gates).
+  - `halyard` (10 min): `halyard plan --format json` (dogfood plan, uploaded artifact).
 - `blood pkg fetch` is mandatory on a fresh checkout: without the package provenance receipts Blood refuses
   every command (`missing or invalid package provenance receipt for bsqlite`).
 - The `pg integration` test (`pg_integration_tests.blood`) remains a no-op locally without `PG_URL`.

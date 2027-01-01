@@ -200,6 +200,39 @@ jobs:
       - name: Docs convergence (no stale symbols, cited paths exist)
         run: sh tools/check_docs.sh
 
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.30/tools/install/install.sh
+          sh install.sh --version 0.0.30
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Verify Blood version
+        run: |
+          expected=$(sed -n 's/^[[:space:]]*toolchain:[[:space:]]*"\([^"]*\)".*/\1/p' workspace.blood)
+          test -n "$expected"
+          blood --version | grep -q "blood $expected"
+      - name: Fetch packages
+        run: blood pkg fetch
+      - name: Migration differential fuzz
+        run: python3 fuzz/differential.py --cases 500 --seed 1 2>&1 | tee fuzz-differential.log
+      - name: ORM differential fuzz
+        run: python3 fuzz/orm_differential.py --steps 300 --seed 1,2,3 2>&1 | tee fuzz-orm.log
+      - name: Upload fuzz output on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-output
+          path: |
+            fuzz-differential.log
+            fuzz-orm.log
+          if-no-files-found: ignore
+
   halyard:
     runs-on: ubuntu-latest
     timeout-minutes: 10
