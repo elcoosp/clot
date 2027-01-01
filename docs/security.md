@@ -233,8 +233,9 @@ Scope: `examples/bloodbank-shared/src/operations.blood` (server-side validation)
 - **`--allow-destructive` is a conscious choice**: with a marked file and the flag, all SQL
   in the file is executed (including other undetected destructive statements).
 - `.sql` files and `create_sql` DDLs are executed as-is: the usual code-review model applies.
-- Destructive detection is lexical: false positives accepted; PostgreSQL dollar-quoted
-  strings (`$$…$$`, `$tag$…$tag$`) are ignored like literals; a keyword formed via `COMMENT ON` is not analyzed. It
+- Destructive detection is lexical: false positives accepted; PostgreSQL dollar-quoted bodies
+  (`$$…$$`, `$tag$…$tag$`) are scanned like code so a `DO`/`EXECUTE` body cannot hide a keyword; a
+  keyword formed via `COMMENT ON` is not analyzed. It
   is not a full SQL parser.
 - No encryption at rest, authentication, or access control: local SQLite, password
   / network are left to the host application.

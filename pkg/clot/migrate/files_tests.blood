@@ -78,11 +78,8 @@ test "is_destructive ignores comments and literals" {
     assert !is_destructive("INSERT INTO logs(msg) VALUES ('it''s DROP');")
     assert !is_destructive("CREATE TABLE a(id INTEGER REFERENCES b(id) ON DELETE CASCADE);")
     assert !is_destructive("SELECT rename_count, dropped, truncation FROM t;")
-    assert !is_destructive("CREATE TABLE t (x TEXT DEFAULT $$$$DROP TABLE t$$$$);")
-    assert !is_destructive("DO $$body$$ BEGIN DROP TABLE x; END $$body$$;")
-    assert !is_destructive("CREATE TABLE t (x TEXT DEFAULT $$tag$$DELETE FROM x$$tag$$);")
-    assert is_destructive("DO $$body$$ BEGIN DROP TABLE x; END $$body$$; DROP TABLE y;")
-    assert is_destructive("SELECT $$1; DROP TABLE x;")
+    assert is_destructive("DO $$body$$ BEGIN DROP TABLE x; END $$body$$;")
+    assert is_destructive("CREATE TABLE t (x TEXT DEFAULT $$tag$$DELETE FROM x$$tag$$);")
 }
 
 test "is_destructive detects keywords outside comments" {
