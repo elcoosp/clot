@@ -306,7 +306,7 @@ Removed by WP-7.3 (audit): `clot.Error.NotFound`, `.Blocked`, `.Destructive`, `.
 
 `clot plan [--json] [--dir DIR] [--rename SPEC]...` ·
 `clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...` ·
-`clot migrate [--db PATH] [--dir migrations] [--dry-run] [--allow-destructive]` ·
+`clot migrate [--db PATH] [--dir migrations] [--dry-run] [--allow-destructive] [--json]` ·
 `clot check [--db PATH] [--dir DIR] [--json]` · `clot verify [--json] [--dir DIR]` ·
 `clot snapshot [--dir DIR]` · `clot doctor` — exit **0** ok, **1** blocked/drift/problem, **2** usage.
 `clot introspect (--db PATH | --pg URL) [--out FILE]` — **Experimental**; `--pg` is PostgreSQL, dev-only

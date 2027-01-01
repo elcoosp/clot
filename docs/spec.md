@@ -483,7 +483,8 @@ migration, forward-only, `MigrationMismatch` on edit. clot **does not reinvent t
 1. refusal if a file contains a destructive keyword (`DROP`, `ALTER … RENAME`, `DELETE`, `TRUNCATE`) without
    `-- clot: destructive` on the first non-empty line;
 2. refusal if a `-- clot: destructive` exists without `--allow-destructive`;
-3. `migrate --dry-run` prints `[sql.Migration]` as JSON and exits without applying anything.
+3. `migrate --dry-run` prints `[sql.Migration]` as JSON and exits without applying anything;
+   `migrate --json` prints `{"applied":N}` after applying.
 
 ### 5.6 CLI — contract
 
@@ -494,7 +495,7 @@ called from the app's `main`. Usage (exit code: **0** ok, **1** blocked/drift/pr
 |---|---|---|
 | `clot plan [--json] [--dir DIR] [--rename SPEC]...` | tables + migration replay | Proposed SQL; `problems`; exit 1 if problems |
 | `clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...` | same | `migrations/NNNN_NAME.sql` + `migrations.gen.blood`; never a file if problems |
-| `clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]` | `--db` defaults to SQLite `app.db` | applies via `sql.migrate` |
+| `clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive] [--json]` | `--db` defaults to SQLite `app.db` | applies via `sql.migrate`; `--json` prints `{"applied":N}` |
 | `clot check [--db PATH] [--dir DIR] [--json]` | live vs replay vs model | exit 1 if drift or pending migration |
 | `clot verify [--dir DIR] [--json]` | files only | order, checksums, markers; exit 1 on violation |
 | `clot snapshot [--dir DIR]` | model + dialect | `schema.lock.json` (canonical) |
