@@ -534,7 +534,7 @@ The CLI is **stateless** (no server, no cache), with deterministic JSON output (
 ## 7. Tests, properties, gates
 
 Blood conventions: sibling `*_tests.blood`; `provide { std.sys.Clock.Fixed, sql.sqlite.Memory, … }`.
-Status as of 2026-12-25 (v0.10.0): **241 tests** green on `pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory`, plus 1 `bench` test in its own CI job; plus 50 golden fixtures, 10 refusal cases, differential fuzz and the `PG_URL` integration tests (2).
+Status as of 2027-01-01 (v0.15.4): **325 tests** in the workspace command (including the 1 bench test); plus 50 golden fixtures, 12 refusal cases (11 compile-fail + 1 control), differential fuzz (git migration + ORM) and the `PG_URL` integration tests.
 
 | Level | Content | Tool |
 |---|---|---|
@@ -544,14 +544,14 @@ Status as of 2026-12-25 (v0.10.0): **241 tests** green on `pkg/clot pkg/clot.cli
 | Query count | `provide { …, sql.QueryBudget(N) }` in every loader/crud test, `clot.test.assert_queries` | native |
 | Property (`verify`) | `P-diff`, `P-safety`, `P-create`, `P-catalog` (`migrate/pbt_tests`), `P-pagination`, `P-loader` (`pbt_tests`) | `verify.property(seed:, trials:)` |
 | Convergence fuzz | `convergence_tests`: 24 LCG seeds, `diff → apply → canonical`; no `sqlite3` differential (limitation) | `blood test -k convergence` |
-| Compile-fail refusals | `refusals/*`: 9 cases + 1 positive control | `sh tools/check_refusals.sh` |
+| Compile-fail refusals | `refusals/*`: 11 cases + 1 positive control | `sh tools/check_refusals.sh` |
 | Stress | 500 `create_in` in one tx, 200/25 pagination, CAS, Busy retry | `concurrency_tests` |
 | Bench | CRUD, relations, catalog, diff, `LogQueries` | `./bench/run.sh` → `docs/benchmarks.md` |
 
 **Real gates (source: `docs/contributing.md` §3)**:
 
-- `G1` `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` zero findings — blocking (CI job `check`).
-- `G2` `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` green — blocking (CI job `test`; the bench has its own blocking job `bench`).
+- `G1` `blood check` + `blood lint` over all workspace packages (including `bench`) zero findings — blocking (CI job `check`).
+- `G2` `blood test` over the workspace packages green — blocking (CI job `test`; the bench has its own blocking job `bench`).
 - `G3` migration goldens (≥ 40 scenarios) byte-for-byte — `fixtures/*` (50 scenarios, exact
   `text_plan`/`json_report` goldens) asserted by `pkg/clot.cli/fixtures_tests.blood`
   (`sh fixtures/regen.sh` regenerates); plus `migrate/diff_tests`, `files_tests`.
@@ -561,14 +561,15 @@ Status as of 2026-12-25 (v0.10.0): **241 tests** green on `pkg/clot pkg/clot.cli
 - `G6` `QueryBudget` test per loader (1 req/relation, 2 for M2M, 0 if `parents` empty) — blocking.
 - `G7` `verify.property` properties green — CI job `pbt`, **blocking**.
 - `G8` README examples compiled as tests — `examples/blog`, `examples/inventory`, `bench`.
-- `G9` bench: diff 3 tables ≤ 10 ms; 100 tables ≤ 40 ms — `./bench/run.sh` (outside CI).
-- `G10` toolchain `0.0.25` pinned in `workspace.blood` — blocking.
+- `G9` bench: diff 3 tables ≤ 10 ms; 100 tables ≤ 40 ms — `./bench/run.sh` (quick mode in CI job `bench`; full release bench is the weekly informational `bench.yml`).
+- `G10` toolchain `0.0.30` pinned in `workspace.blood` — blocking.
 - `docs` `sh tools/check_docs.sh`: stale API patterns + cited paths — blocking (CI job `docs`).
 
-**Actual CI** (`.github/workflows/ci.yml`): job `blood` (`check`, `lint`, `test`), job `refusals`
-(`tools/check_refusals.sh`), optional `pbt-fuzz` job (`-k P-` then `-k convergence`); `.github/workflows/clot.yml`
-runs the `examples/ci` example (`generate`, `verify`, `migrate`, `check`). No live PG (test gated by `PG_URL`,
-no-op without a server), no release bench.
+**Actual CI** (`.github/workflows/ci.yml`): 9 blocking jobs — `check`, `test`, `pbt`, `refusals`,
+`pg` (`postgres:18-alpine` service), `bench` (`./bench/run.sh --quick`), `docs`, `fuzz`
+(`differential.py` + `orm_differential.py`) and `halyard`. `.github/workflows/clot.yml` runs the
+`examples/ci` example (`generate`, `verify`, `migrate`, `check`). The full 200-iteration release bench is
+the weekly informational `.github/workflows/bench.yml` workflow.
 
 ---
 

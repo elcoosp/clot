@@ -93,3 +93,19 @@ test "safe_text escapes C0 controls and DEL visibly" {
     assert safe_text("plain") == "plain"
     assert safe_text("→") == "→"
 }
+
+test "sql_error_label covers every sql.Error variant" {
+    assert sql_error_label(sql.Error.Connection) == "connection"
+    assert sql_error_label(sql.Error.Busy) == "busy"
+    assert sql_error_label(sql.Error.Timeout) == "timeout"
+    assert sql_error_label(sql.Error.UniqueViolation) == "unique violation"
+    assert sql_error_label(sql.Error.ForeignKeyViolation) == "foreign key violation"
+    assert sql_error_label(sql.Error.Constraint) == "constraint violation"
+    assert sql_error_label(sql.Error.Syntax { at: 7u64 }) == "syntax error at byte 7"
+    assert sql_error_label(sql.Error.NotFound) == "not found"
+    assert sql_error_label(sql.Error.Decode) == "decode error"
+    assert sql_error_label(sql.Error.Transaction) == "transaction error"
+    assert sql_error_label(sql.Error.MigrationMismatch { version: 2i64 }) == "migration mismatch"
+    assert sql_error_label(sql.Error.Usage) == "usage error"
+    assert sql_error_label(sql.Error.Internal) == "internal error"
+}

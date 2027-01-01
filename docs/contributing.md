@@ -24,7 +24,7 @@ then check with `blood --version` (expects `blood 0.0.30`).
 Helper scripts (all run by CI or usable locally):
 
 ```sh
-sh tools/check_refusals.sh       # compile-fail harness refusals/ (9 cases + control)
+sh tools/check_refusals.sh       # compile-fail harness refusals/ (11 cases + control)
 ./bench/run.sh                   # release bench -> bench/results.json
 ./bench/run.sh --dev             # dev bench
 ./fuzz/run.sh                    # convergence fuzz (24 seeds, ~46 s in dev)
@@ -37,7 +37,7 @@ CI: `.github/workflows/ci.yml` — all jobs are blocking:
 | `check` | `blood check` + `blood lint pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory bench` | 10 min |
 | `test` | `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory` (bench has its own job) | 20 min |
 | `pbt` | `blood test pkg/clot -k "P-"` then `blood test pkg/clot -k convergence` | 15 min |
-| `refusals` | `sh tools/check_refusals.sh` (compile-fail `refusals/*`, 9 cases + control) | 10 min |
+| `refusals` | `sh tools/check_refusals.sh` (compile-fail `refusals/*`, 11 cases + control) | 10 min |
 | `pg` | `postgres:18-alpine` service, `PG_URL` on `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"` | 10 min |
 | `bench` | `./bench/run.sh --quick` (20 iterations) | 10 min |
 | `docs` | `sh tools/check_docs.sh` (stale API patterns + cited paths) | 5 min |

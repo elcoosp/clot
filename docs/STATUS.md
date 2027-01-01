@@ -22,6 +22,9 @@ close to or better than 0.0.21 (no regression).
 refreshed `package.lock` and the toolchain pins; `blood load .` ok; `blood check` ok; `blood lint` 0 findings;
 `blood test` 323 picked / 322 passed (bench timed out at 30 s on the loaded host); `sh tools/check_docs.sh` ok;
 `sh tools/check_refusals.sh` 12/12; `blood pkg lock --frozen` ok (34 verified dependencies).
+Post-upgrade waves: the workspace now lists **325 tests** (CLI migration error-detail and SQL error-label tests added), the
+`fuzz` CI job gates the differential fuzzers, and `bench/run.sh` records the toolchain from `workspace.blood`
+and defaults `BLOOD_TEST_TIMEOUT_MS=600000`.
 
 2026-12-31 Blood 0.0.28 upgrade: `blood check` ok, `blood lint` 0 findings, `sh tools/check_docs.sh` ok,
 `sh tools/check_refusals.sh` 12/12, `blood test` 313 picked / 312 passed (the release bench hit its 600 s timeout
@@ -125,7 +128,7 @@ Usage documentation: step-by-step guide [`docs/usage.md`](usage.md) (CLI, codes 
     (the bench has its own job).
   - `pbt` (15 min): `blood test pkg/clot -k "P-"` then `blood test pkg/clot -k convergence`
     (`-k` does not accept the alternation `P-|convergence`: two steps). Blocking.
-  - `refusals` (10 min): compile-fail harness `tools/check_refusals.sh` (9 cases in `refusals/*` expected to fail with `rejected derive_attr` + reason, 1 positive control).
+  - `refusals` (10 min): compile-fail harness `tools/check_refusals.sh` (11 cases in `refusals/*` expected to fail with `rejected derive_attr` + reason, 1 positive control).
   - `pg` (10 min): `postgres:18-alpine` service (port 5432, `pg_isready` healthcheck), `PG_URL` on
     `127.0.0.1:5432`, `blood test pkg/clot -k "pg integration"`. The test creates a temporary schema,
     introspects it and drops it. Verified locally (Mac mini, Docker) with the same URL.
