@@ -218,6 +218,19 @@ test "run: migrate reports the SQL error class when a migration fails" {
     }
 }
 
+test "run: generate refuses at the migration version limit" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
+        std.sys.Fs.make_dir_all("/migrations")?
+        std.sys.Fs.write("/migrations/9999_old.sql",
+            std.bytes.of_str("CREATE TABLE old(id INTEGER PRIMARY KEY);\n"))?
+        let args: Vec<str> = ["generate", "too_many", "--dir", "/migrations", "--gen", "/migrations.gen.blood"]
+        assert run_args([users_table()], args) == 1u8
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("migration version limit")
+        assert !std.sys.Fs.exists("/migrations/10000_too_many.sql")?
+        assert !std.sys.Fs.exists("/migrations/0000_too_many.sql")?
+    }
+}
+
 test "run: generate increments the version and regenerates the module" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         std.sys.Fs.make_dir_all("/migrations")?

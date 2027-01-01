@@ -534,7 +534,7 @@ The CLI is **stateless** (no server, no cache), with deterministic JSON output (
 ## 7. Tests, properties, gates
 
 Blood conventions: sibling `*_tests.blood`; `provide { std.sys.Clock.Fixed, sql.sqlite.Memory, … }`.
-Status as of 2027-01-01 (v0.15.4): **325 tests** in the workspace command (including the 1 bench test); plus 50 golden fixtures, 12 refusal cases (11 compile-fail + 1 control), differential fuzz (git migration + ORM) and the `PG_URL` integration tests.
+Status as of 2027-01-01 (v0.15.4): **326 tests** in the workspace command (including the 1 bench test); plus 50 golden fixtures, 12 refusal cases (11 compile-fail + 1 control), differential fuzz (git migration + ORM) and the `PG_URL` integration tests.
 
 | Level | Content | Tool |
 |---|---|---|

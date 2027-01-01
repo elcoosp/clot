@@ -22,7 +22,7 @@ close to or better than 0.0.21 (no regression).
 refreshed `package.lock` and the toolchain pins; `blood load .` ok; `blood check` ok; `blood lint` 0 findings;
 `blood test` 323 picked / 322 passed (bench timed out at 30 s on the loaded host); `sh tools/check_docs.sh` ok;
 `sh tools/check_refusals.sh` 12/12; `blood pkg lock --frozen` ok (34 verified dependencies).
-Post-upgrade waves: the workspace now lists **325 tests** (CLI migration error-detail and SQL error-label tests added), the
+Post-upgrade waves: the workspace now lists **326 tests** (CLI migration error-detail, SQL error-label and version-limit tests added), the
 `fuzz` CI job gates the differential fuzzers, and `bench/run.sh` records the toolchain from `workspace.blood`
 and defaults `BLOOD_TEST_TIMEOUT_MS=600000`.
 

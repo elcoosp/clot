@@ -9,7 +9,7 @@
     <a href="https://github.com/elcoosp/clot/releases/latest"><img src="https://img.shields.io/github/v/release/elcoosp/clot?style=flat-square" alt="Latest release"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.30-B3122E?style=flat-square" alt="Blood toolchain 0.0.30"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-325%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-326%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="docs/CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="docs/contributing.md"><img src="https://img.shields.io/badge/gates-10%20passing-B3122E?style=flat-square" alt="10 gates passing"/></a>
   </p>
@@ -59,7 +59,7 @@ no changes
 - **No N+1**: `R.load(parents)` batches `has_many`, `has_one`, `belongs_to` and `many_to_many` in chunked `IN` queries (one query per relation, two for `many_to_many`); per-parent limits run in SQL through `ROW_NUMBER() OVER (PARTITION BY …)`.
 - **Optimistic locking and soft delete**: `version: true` turns `save`/`patch_at` into compare-and-swap returning `Conflict { expected, actual }`; `@derive(clot.SoftDelete)` adds `alive`, `soft_delete` and `restore` without hiding rows implicitly.
 - **SQLite first, PostgreSQL opt-in**: the same derivations compile for the `sqlite` (default) or `pg` dialect, with introspection for both (`clot introspect --db PATH` or `--pg URL`) and a matching portable window SQL for relations.
-- **Safety checked in tests**: values are bound, identifiers are quoted at query and derive time, CLI errors escape control characters. 325 workspace tests, 50 byte-for-byte migration golden plans, 12 refusal cases (11 compile-fail + 1 control), and differential fuzzing against `sqlite3` (4 000 ORM operations and thousands of DDL cases, 0 divergences).
+- **Safety checked in tests**: values are bound, identifiers are quoted at query and derive time, CLI errors escape control characters. 326 workspace tests, 50 byte-for-byte migration golden plans, 12 refusal cases (11 compile-fail + 1 control), and differential fuzzing against `sqlite3` (4 000 ORM operations and thousands of DDL cases, 0 divergences).
 - **Small runtime surface**: `fails { sql.Error }` errors are never wrapped, `clot.test` provides an in-memory harness and `sql.QueryBudget`, and `clot.LogQueries` / `clot.Observer` expose per-query observability without reading the clock.
 
 ## How it works
