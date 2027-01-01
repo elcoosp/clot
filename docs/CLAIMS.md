@@ -7,7 +7,7 @@ Every claim in the README maps to a check you can rerun. Last verified: 2026-12-
 | 323 workspace tests pass | `blood test pkg/clot pkg/clot.cli pkg/clot.test pkg/clot.aorte pkg/clot.cicatrix pkg/clot.fuzz examples/blog examples/ci examples/inventory examples/bloodbank-shared examples/bloodbank-bloody bench` → 323 picked, 322 passed (bench timeout on the loaded host) (`STATUS.md`) |
 | Zero `unsafe` | Blood has no `unsafe` keyword; `blood check` enforces types and ownership on the whole workspace |
 | No `DROP` / `RENAME` / `TRUNCATE` / `DELETE` without a marker | `clot.migrate` returns a blocking `Problem`; 50 golden migration scenarios and 12 compile-fail refusal cases cover it (`pkg/clot.cli/fixtures_tests.blood`, `sh tools/check_refusals.sh`) |
-| Fuzzing: 0 divergences | `fuzz/differential.py` (500 cases seed 1 → 0 failure), `orm_differential.py` (3×300 steps → 0 divergence); `pkg/clot.fuzz` coag gate is parked until upstream is 0.0.29-compatible |
+| Fuzzing: 0 divergences | `fuzz/differential.py` (500 cases seed 1 → 0 failure), `orm_differential.py` (3×300 steps → 0 divergence); `pkg/clot.fuzz` coag gate is re-enabled on Blood 0.0.29 (coag v0.3.3) |
 | No N+1 on relations | `relations.load1000`: 81.2 ms p50 vs 474.6 ms for a naive N+1 baseline (`docs/benchmarks.md`) |
 | Never-drop migration diff on 100 equal tables | `migrate.diff_100` 2.3 µs p50 (`bench/src/bench_tests.blood` → `bench/results.json`) |
 | 12 verified recipes | `docs/cookbook.md` |

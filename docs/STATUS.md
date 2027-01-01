@@ -1,4 +1,4 @@
-# clot status — v0.15.2 (pre-alpha, 2026-12-31)
+# clot status — v0.15.3 (pre-alpha, 2027-01-01)
 
 Base: `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` and the WP reports.
 Toolchain: Blood **0.0.29** (upgraded from 0.0.28 on 2026-12-31).
@@ -27,9 +27,13 @@ Re-enabled on 0.0.29: `pkg/clot.aorte` (aorte **v0.1.2**, `67ac477b`, 4 tests),
 (coag **v0.3.3**, `dd6fe326`, 5 tests). `examples/bloodbank-web` and
 `examples/bloodbank-hyper` remain parked until upstream is 0.0.29-compatible.
 
-Parked from the workspace until upstream is 0.0.26-compatible:
-- `examples/bloodbank-web` — upstream `bloodx` fails the stricter 0.0.26 access check (`bloodx.view:150`).
-- `examples/bloodbank-hyper` — upstream hyper-blood v0.6.0 fails the same access check (`hyper.store.change`).
+Parked from the workspace until upstream is 0.0.29-compatible:
+- `examples/bloodbank-web` — upstream `bloodx` still fails the stricter access check (`bloodx.view:150`).
+- `examples/bloodbank-hyper` — upstream hyper-blood v0.9.0 cannot be wired under Blood 0.0.29:
+  `hyper.App` requires a `shareable service` for the API, whose live layer cannot need the
+  non-shareable `sql.Db`/`sql.sqlite.Sqlite`, while `provide { sql.sqlite.Open }` is rejected
+  inside non-entry functions (`service_wiring`, `layer_service_mismatch`). This is an upstream
+  hyper service-shareability gap, not a clot regression; the example remains out of `workspace.blood`.
 
 Re-enabled on 0.0.26 after upstream fixes: `pkg/clot.cicatrix` (cicatrix **v0.1.1**, `d2d6d9ae`, facade moved to
 `facade/`) and `pkg/clot.aorte` (aorte `67ac477b`, multicall no longer needs `.Process`).
@@ -50,7 +54,7 @@ Usage documentation: step-by-step guide [`docs/usage.md`](usage.md) (CLI, codes 
 | `clot.cli` — `plan`, `generate`, `migrate`, `check`, `verify`, `snapshot`, `doctor`, `--rename` | Shipped (WP-2.4/2.5/2.6, WP-9.3) | `cli_tests`, `args_tests`, `format_tests`, `e2e_tests` (production walkthrough on a temporary SQLite file: generate/verify/migrate/check, WAL, entities, idempotence, drift) | Library (`clot.cli.run`); no standalone binary; lint 0 warnings; `e2e_tests` writes to real disk (`TempDir` directory cleaned by `defer`) |
 | `introspect_pg` — PostgreSQL catalog | Shipped, dev-only (WP-4.1/4.1b) | `pg_tests` via `sql.Recorder`; real `pg_integration_tests` (`pg integration`) gated by `PG_URL`, no-op without a server | No PG server in CI (gated test); unaudited; `current_schema()` only; simple `indexdef`; type precision lost; composite FKs approximated |
 | `pkg/verify` properties | Shipped (WP-4.5a) | `P-diff`, `P-safety`, `P-create`, `P-catalog` (`migrate/pbt_tests`), `P-pagination`, `P-loader` (`pbt_tests`) | Modest number of trials (fast tests, not ≥ 200 trials) |
-| Concurrency, transactions, retries (`docs/concurrency.md`) | Shipped (WP-7.2, WP-10.4) | `concurrency_tests` (12): multi-op tx commit/rollback, `tx_retry_write` scripted Busy/success/exhaustion, CAS `Conflict { expected, actual }`, 500 `create_in`, 200/25 pagination, deterministic `scope`/`fork`, real PoolTasks: 4 writers × 25 (100 rows), concurrent CAS (1 winner + 1 Conflict), CAS with re-read (version 2), Busy not retried (`MemoryWith(busy_ms: 0)`) | In-memory SQLite (pool serializes writers, `busy_ms` 5000 by default); `.Scheduler` added to `test_caps` of `pkg/clot`; immediate retries without backoff; no WAL file test (covered by `sql.sqlite`) |
+| Concurrency, transactions, retries (`docs/concurrency.md`) | Shipped (WP-7.2, WP-10.4) | `concurrency_tests` (12): multi-op tx commit/rollback, `tx_retry_write` scripted Busy/success/exhaustion, CAS `Conflict { expected, actual }`, 500 `create_in`, 200/25 pagination, deterministic `scope`/`fork`, real PoolTasks: 4 writers × 25 (100 rows), concurrent CAS (1 winner + 1 Conflict), CAS with re-read (version 2), Busy not retried (`MemoryWith(busy_ms: 0)`); `disk_concurrency_tests` (6): WAL file reopen, PoolTasks 4×25 on a WAL file, read/write Busy contention, two `Open` connections write-lock contention, rollback visibility and concurrent CAS | In-memory and WAL-file SQLite (`busy_ms` 5000 by default); `.Scheduler` in `test_caps`; immediate retries without backoff |
 | Convergence fuzz | Shipped (WP-4.5b) | `convergence_tests` (24 LCG seeds; ~46 s in dev) | Internal convergence `diff → apply → canonical`, not differential against the `sqlite3` CLI; 3000 cases target not reached |
 | Differential fuzz `sqlite3` | Shipped (WP-10.3, WP-11.3) | `fuzz/differential.py` + probe `differential_probe_tests.blood`: 500 cases seed 1, 2000 cases seeds 1–3, 5000 cases seed 42 → 0 failures; problem-free plans applied and verified | `catalog_from_ddl` == `sqlite3` introspection; problem-free plans verified by real application; problems verified against real differences; generated DDL aligned with spatter (`STRICT`, `WITHOUT ROWID`, `CHECK`, composite PKs, `AUTOINCREMENT`, NULL/boolean defaults); no `GENERATED` (not producible by spatter), restricted evolutions (no `RENAME`/data) |
 | Bench | Shipped (WP-4.5b, WP-7.1, WP-8.1, WP-9.1, WP-13.2) | `bench/src/bench_tests.blood` | Release 200 iters, SQLite Memory, Mac mini M4 ([`docs/benchmarks.md`](benchmarks.md)): p50 `crud.create` 9.3 µs, `find` 7.2 µs, `patch` 9.2 µs, `page(25)` 12.4 µs, `create_many(500)` 0.52 ms, `R.load(1000)` 10.8 ms vs N+1 61.9 ms (0.17×), direct catalog 100 tables 0.107 ms vs replay 36.5 ms, `diff` 100 tables 2.3 µs (equal-catalog fast path, WP-13.2), `LogQueries` ~+0 µs; spatter/sql baselines in `bench/results.json`; limits: single-threaded Memory, no disk/PG/inter-ORM |
