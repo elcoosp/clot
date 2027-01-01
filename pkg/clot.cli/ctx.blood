@@ -24,7 +24,7 @@ priv fn model_catalog_of(tables: [clot.Table]) -> Option<clot.migrate.Catalog> n
         Option.Some(cat)
     } catch {
         e => {
-            std.sys.Stdio.eprintln("clot: model catalog build failed: ${e}")
+            std.sys.Stdio.eprintln("clot: model catalog build failed: ${sql_error_label(e)}")
             Option.None
         }
     }
@@ -41,8 +41,8 @@ priv fn replay_catalog(files: [clot.MigrationFile]) -> Option<clot.migrate.Catal
         }
         Option.Some(cat)
     } catch {
-        _ => {
-            std.sys.Stdio.eprintln("clot: unable to replay migrations")
+        e => {
+            std.sys.Stdio.eprintln("clot: unable to replay migrations: ${sql_error_label(e)}")
             Option.None
         }
     }
@@ -56,8 +56,8 @@ priv fn live_catalog_of(db_path: str) -> Option<clot.migrate.Catalog> needs { st
         }
         Option.Some(cat)
     } catch {
-        _ => {
-            std.sys.Stdio.eprintln("clot: unable to read database: ${safe_text(db_path)}")
+        e => {
+            std.sys.Stdio.eprintln("clot: unable to read database: ${safe_text(db_path)}: ${sql_error_label(e)}")
             Option.None
         }
     }

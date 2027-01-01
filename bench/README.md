@@ -16,10 +16,12 @@ The human-readable report with the latest run's numbers is [`docs/benchmarks.md`
 CLOT_BENCH_ITERS=500 ./bench/run.sh   # custom N
 ```
 
-`run.sh` exports `CLOT_BENCH_MODE`, `CLOT_BENCH_OS`, `CLOT_BENCH_ARCH`, and `CLOT_BENCH_CPU`
-(`uname`, `sysctl machdep.cpu.brand_string`) then runs `blood test bench --release --show-output`.
-Without `run.sh`, `blood test bench --release --show-output` also works, but the environment
-fields are `unknown`.
+`run.sh` exports `CLOT_BENCH_MODE`, `CLOT_BENCH_OS`, `CLOT_BENCH_ARCH`, `CLOT_BENCH_CPU`
+(`uname`, `sysctl machdep.cpu.brand_string`) and `CLOT_BENCH_BLOOD_VERSION` (parsed from
+`workspace.blood`), then runs `blood test bench --release --show-output`. It also defaults
+`BLOOD_TEST_TIMEOUT_MS` to 600000 so a full 200-iteration run does not hit the test runner's
+30 s default on a loaded host. Without `run.sh`, `blood test bench --release --show-output` also
+works, but the environment fields are `unknown`.
 
 The single test `bench/src/bench_tests.blood` (package `bench`, release) writes
 `bench/results.json` and prints the table. The full release run (200 iterations) takes ~5 s of

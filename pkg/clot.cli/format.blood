@@ -59,6 +59,25 @@ pub fn safe_text(s: str) -> str from {} {
     out
 }
 
+
+pub fn sql_error_label(e: sql.Error) -> str from {} {
+    match e {
+        sql.Error.Connection => "connection",
+        sql.Error.Busy => "busy",
+        sql.Error.Timeout => "timeout",
+        sql.Error.UniqueViolation => "unique violation",
+        sql.Error.ForeignKeyViolation => "foreign key violation",
+        sql.Error.Constraint => "constraint violation",
+        sql.Error.Syntax { at } => "syntax error at byte ${at}",
+        sql.Error.NotFound => "not found",
+        sql.Error.Decode => "decode error",
+        sql.Error.Transaction => "transaction error",
+        sql.Error.MigrationMismatch { .. } => "migration mismatch",
+        sql.Error.Usage => "usage error",
+        sql.Error.Internal => "internal error",
+    }
+}
+
 pub fn problem_kind_name(k: clot.ProblemKind) -> str from {} {
     match k {
         clot.ProblemKind.MissingInDb => "MissingInDb",

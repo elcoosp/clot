@@ -44,6 +44,10 @@ if [ -z "${CLOT_BENCH_BLOOD_VERSION:-}" ]; then
     if [ -z "$CLOT_BENCH_BLOOD_VERSION" ]; then CLOT_BENCH_BLOOD_VERSION="unknown"; fi
 fi
 export CLOT_BENCH_BLOOD_VERSION
+if [ -z "${BLOOD_TEST_TIMEOUT_MS:-}" ]; then
+    BLOOD_TEST_TIMEOUT_MS=600000
+fi
+export BLOOD_TEST_TIMEOUT_MS
 
 if [ "$DEV" = 1 ]; then
     exec blood test bench --dev --show-output

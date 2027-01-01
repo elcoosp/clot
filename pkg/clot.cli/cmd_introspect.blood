@@ -15,8 +15,8 @@ pub fn cmd_introspect(db_path: str, pg_url: str, out_path: str)
             }
             Option.Some(c)
         } catch {
-            _ => {
-                std.sys.Stdio.eprintln("clot introspect: unable to read database: ${safe_text(db_path)}")
+            e => {
+                std.sys.Stdio.eprintln("clot introspect: unable to read database: ${safe_text(db_path)}: ${sql_error_label(e)}")
                 Option.None
             },
         }
@@ -31,8 +31,8 @@ pub fn cmd_introspect(db_path: str, pg_url: str, out_path: str)
             }
             Option.Some(c)
         } catch {
-            _ => {
-                std.sys.Stdio.eprintln("clot introspect: unable to read PostgreSQL database")
+            e => {
+                std.sys.Stdio.eprintln("clot introspect: unable to read PostgreSQL database: ${sql_error_label(e)}")
                 Option.None
             },
         }
