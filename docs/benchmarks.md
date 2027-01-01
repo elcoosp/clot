@@ -2,8 +2,8 @@
 
 Execution report for the `bench` benchmark (WP-9.1). The numbers below come from
 `bench/results.json` after a real run; they are not estimates. The workspace is now pinned to
-Blood **0.0.25**; the tables below were measured on Blood 0.0.23 and are kept until the next
-benchmark run. To re-measure:
+Blood **0.0.29**; the main tables below were measured on Blood 0.0.23 and are kept for reference;
+the 0.0.29 verification run is at the end of this file. To re-measure:
 
 ```sh
 ./bench/run.sh            # release, 200 iterations (default)
@@ -267,3 +267,31 @@ Honest reading: the 0.0.23 upgrade changes no API behaviour, but on a loaded hos
 up (page25, create_many500, workload iteration) while `min` values stay close or better than the
 0.0.21 reference (`crud.create` min 7.5 µs vs 9.1 µs, `crud.find` min 4.5 µs vs 6.9 µs). The
 upgrade is not a performance regression; re-run on an idle host for publication-grade numbers.
+
+## Verification run after Blood 0.0.29 upgrade (2027-01-01)
+
+Release build on the pinned Blood **0.0.29** toolchain, Mac mini M4, macOS arm64, SQLite **Memory**
+for micro-scenarios and a temporary WAL file for `workload.blog_file_wal`. `CLOT_BENCH_ITERS=200`,
+50 iterations for `create_many500`/`relations.load1000`, 10 for the 100-table replay baseline, 5
+warmup. Host load was ~19 (shared machine), so use `min` as the stable bound and treat p50s as
+indicative. This run includes the F3 `R.load` move-based relation codegen.
+
+| Scenario | iters | min (ns) | p50 (ns) | p95 (ns) | max (ns) | baseline p50 | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `crud.create` | 200 | 7 833 | 8 042 | 8 708 | 46 709 | 8 042 | 1.00 |
+| `crud.find` | 200 | 5 166 | 5 292 | 5 458 | 5 791 | 5 166 | 1.02 |
+| `crud.patch` | 200 | 7 292 | 7 500 | 7 791 | 54 459 | 7 500 | 1.00 |
+| `crud.page25` | 200 | 10 041 | 10 250 | 10 459 | 10 875 | 10 250 | 1.00 |
+| `crud.create_many500` | 50 | 435 459 | 445 334 | 468 292 | 540 417 | 446 875 | 1.00 |
+| `relations.load1000` | 50 | 11 191 166 | 11 963 916 | 13 436 833 | 13 720 000 | 59 124 583 | 0.20 |
+| `migrate.catalog_direct_3` | 200 | 4 042 | 4 208 | 4 250 | 4 292 | 111 000 | 0.04 |
+| `migrate.catalog_direct_100` | 200 | 138 625 | 144 166 | 145 125 | 175 000 | 6 560 500 | 0.02 |
+| `migrate.diff_100` | 200 | 2 041 | 2 166 | 2 167 | 3 166 | — | — |
+| `migrate.canonical_hash_100` | 200 | 76 000 | 77 625 | 79 333 | 91 500 | 34 958 | 2.22 |
+| `observe.find_logqueries` | 200 | 5 166 | 5 333 | 5 459 | 5 708 | 5 333 | 1.00 |
+| `migrate.plan_blog` | 200 | 15 708 | 15 917 | 16 167 | 18 625 | — | — |
+| `workload.blog_memory` | 200 | — | 465 417 | 989 000 | — | 439 542 | 1.06 |
+| `workload.blog_file_wal` | 50 | — | 732 084 | 1 112 792 | — | 742 000 | 0.99 |
+
+The `relations.load1000` baseline is a naive per-parent query; the ORM batch path is ~0.20× its
+p50. `workload.blog_memory` ran 1 800 operations at 16 442 ops/s; file-WAL at 6 023 ops/s.

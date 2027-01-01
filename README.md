@@ -142,22 +142,22 @@ Exit codes: **0** ok, **1** blocked / drift / problem, **2** usage. The CLI is a
 
 ## Benchmarks
 
-Release build, Blood 0.0.29, single-threaded SQLite, Mac mini (Apple M4), 100 iterations. Full tables, p95, baselines, caveats and methodology live in [`docs/benchmarks.md`](docs/benchmarks.md); the reproduction script is [`./bench/run.sh`](bench/README.md).
+Release build, Blood 0.0.29, single-threaded SQLite, Mac mini (Apple M4), 200 iterations (50 for `create_many500` and `relations.load1000`). Full tables, p95, baselines, caveats and methodology live in [`docs/benchmarks.md`](docs/benchmarks.md); the reproduction script is [`./bench/run.sh`](bench/README.md).
 
 | Scenario | ORM p50 | Baseline | Ratio |
 | --- | ---: | --- | ---: |
-| `crud.create` (1 row) | 7.8 µs | spatter `insert … returning_one` | 1.01× |
-| `crud.find` (by pk) | 4.6 µs | spatter `select … opt` | 0.96× |
-| `crud.patch` (1 column) | 7.5 µs | spatter `update … returning_one` | 0.99× |
-| `crud.page25` (keyset) | 25.3 µs | spatter `select order limit 26` | 1.00× |
-| `relations.load1000` (2 000 children) | 81.2 ms | naive N+1 (1 000 SELECTs) | 0.17× |
-| `migrate.diff_100` (equal catalogs) | 2.3 µs | — | — |
-| `migrate.catalog_direct_100` | 0.21 ms | SQLite replay of the same catalog | 0.001× |
-| `workload.blog_memory` (9-step app loop) | 1.06 ms/iter, 4 300 ops/s | hand-written spatter/SQL loop | 0.96× |
-| `workload.blog_file_wal` (same loop on disk) | 0.64 ms/iter, 4 196 ops/s | same baseline | 0.87× |
+| `crud.create` (1 row) | 8.0 µs | spatter `insert … returning_one` | 1.00× |
+| `crud.find` (by pk) | 5.3 µs | spatter `select … opt` | 1.02× |
+| `crud.patch` (1 column) | 7.5 µs | spatter `update … returning_one` | 1.00× |
+| `crud.page25` (keyset) | 10.3 µs | spatter `select order limit 26` | 1.00× |
+| `relations.load1000` (2 000 children) | 12.0 ms | naive N+1 (1 000 SELECTs) | 0.20× |
+| `migrate.diff_100` (equal catalogs) | 2.2 µs | — | — |
+| `migrate.catalog_direct_100` | 0.14 ms | SQLite replay of the same catalog | 0.02× |
+| `workload.blog_memory` (9-step app loop) | 0.47 ms/iter, 16 400 ops/s | hand-written spatter/SQL loop | 1.06× |
+| `workload.blog_file_wal` (same loop on disk) | 0.73 ms/iter, 6 000 ops/s | same baseline | 0.99× |
 
 > [!NOTE]
-> The host was shared and loaded (load average ≈ 37–55) during the 2026-12-25 run, so p50 values are indicative; `min` is the stable lower bound and sits at or below the original 0.0.21 release (`crud.create` min 7.5 µs vs 9.1 µs). The `N+1` baseline is a naive per-parent query, included to show batching, not a rival ORM.
+> The host was shared and loaded during the 2027-01-01 run (load average ≈ 19), so p50 values are indicative; `min` is the stable lower bound. The `N+1` baseline is a naive per-parent query, included to show batching, not a rival ORM.
 
 ## Fuzzing
 
