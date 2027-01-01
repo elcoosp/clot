@@ -17,8 +17,8 @@ follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental AP
 - Upgraded to **Blood 0.0.29** (`workspace.blood`, refreshed `package.lock`, README/CI/doc pins,
   doctor/refusal pins, toolchain assertions).
 - Added `caps: [.Random]` to every `crypto.awslc` dependency for the OS-seeded DRBG.
-- Re-enabled `pkg/clot.cicatrix` (cicatrix v0.2.0) and `pkg/clot.fuzz` (coag v0.3.3) with
-  refreshed caps/grants; 5 tests pass on 0.0.29.
+- Re-enabled `pkg/clot.aorte` (aorte v0.1.2, 4 tests), `pkg/clot.cicatrix` (cicatrix v0.2.0)
+  and `pkg/clot.fuzz` (coag v0.3.3, 5 tests) with refreshed caps/grants.
 - Package versions bumped to 0.15.3.
 
 ## [0.15.2] — 2026-12-31

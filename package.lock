@@ -1,6 +1,16 @@
 Lock {
   deps: [
     LockedDep {
+      name: "aorte"
+      url: "https://github.com/elcoosp/aorte.git"
+      version: "0.1.0"
+      commit: "67ac477b1044b2c9034601e20a4598674013e752"
+      hash: "blake3:2d308b8299489d93f77b9248a9aacea41726e1e09d32174e70328648b8eac064"
+      path: "aorte"
+      deps: ["config", "verify"]
+      caps: [.Env, .Fs, .Random, .Stdio, .Tty]
+    }
+    LockedDep {
       name: "bloody"
       url: "https://github.com/onurceri/bloodyapi"
       version: "0.1.0"
@@ -140,6 +150,17 @@ Lock {
       commit: "dd6fe3260de7ac8b005d37df896ef1190c4b0534"
       hash: "blake3:cd95c1aa94bc79ae1c7ff2019df7a560c438d30f4cbcdb0f5f95b0a21f5f6ba0"
       path: "tape"
+    }
+    LockedDep {
+      name: "config"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.29"
+      commit: "e81cbcb1b714fe58b5f7105029795fb684385674"
+      hash: "blake3:60b627a3ed6d37c12329e9eb8a8f281cbe458cfc6757cd43daedfffacdb9870c"
+      path: "pkg/config"
+      deps: ["toml"]
+      caps: [.Env, .Fs]
     }
     LockedDep {
       name: "crypto"
@@ -289,6 +310,14 @@ Lock {
       path: "pkg/tls/io"
       deps: ["tls"]
       caps: [.Fs, .Net]
+    }
+    LockedDep {
+      name: "toml"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "e81cbcb1b714fe58b5f7105029795fb684385674"
+      hash: "blake3:e609907271f593f73a298009db1c7599a6af0f85f33134dc0a01f820fcc58b24"
+      path: "pkg/toml"
     }
     LockedDep {
       name: "verify"
