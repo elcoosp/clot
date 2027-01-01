@@ -2,7 +2,7 @@
 /// derived from `clot.cli.help_text()` — no second command table.
 Package {
     name: "clot.aorte"
-    version: "0.15.3"
+    version: "0.15.4"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     deps: [
         Dep { name: "clot.cli", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true }

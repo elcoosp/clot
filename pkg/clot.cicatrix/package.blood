@@ -1,7 +1,7 @@
 /// `clot.cicatrix`: cicatrix adapter — memoized migration diff, generated files and report.
 Package {
     name: "clot.cicatrix"
-    version: "0.15.3"
+    version: "0.15.4"
     caps: [.Random, .Clock, .Fs, .Env]
     test_caps: [.Random, .Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [

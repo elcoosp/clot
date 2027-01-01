@@ -4,6 +4,32 @@ All notable changes to clot are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning
 follows [Semantic Versioning](https://semver.org/lang/en/) (0.x: experimental API).
 
+## [0.15.4] — 2027-01-01
+
+### Fixed
+
+- `retry_write_backoff` clamps the millisecond sleep delay to the largest value whose nanosecond
+  form fits `i64` before calling `std.time.millis`; huge `max_ms` values no longer trap in
+  `Clock.sleep` after an earlier `integer_overflow`.
+- `is_destructive` intentionally scans PostgreSQL dollar-quoted bodies as code, so a
+  `DO $$ ... DROP ... $$` or `EXECUTE` body cannot hide a destructive statement without the
+  marker (false positives remain accepted by design).
+
+### Performance
+
+- Generated `R.load` now pops relation vectors from the end and moves values into the result
+  instead of deep-cloning every parent's relation group; `clot.internal.rel_take`,
+  `std.Vec.try_pop` and `std.Vec.reverse` are in the deriver allow-list. Relation tests and
+  goldens pass; 0.0.29 release bench: `relations.load1000` 11.96 ms p50 vs 59.12 ms N+1 baseline
+  (0.20×).
+
+### Changed
+
+- Blood 0.0.29 benchmark run recorded in `docs/benchmarks.md` and README; stale 0.0.23/0.0.25
+  numbers replaced. `examples/bloodbank-hyper` remains parked (upstream hyper v0.9.0 shareable
+  service wiring is incompatible with Blood 0.0.29), documented in `docs/STATUS.md`.
+- Package versions bumped to 0.15.4.
+
 ## [0.15.3] — 2026-12-31
 
 ### Fixed

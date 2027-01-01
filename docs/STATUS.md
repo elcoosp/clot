@@ -1,4 +1,4 @@
-# clot status — v0.15.3 (pre-alpha, 2027-01-01)
+# clot status — v0.15.4 (pre-alpha, 2027-01-01)
 
 Base: `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` and the WP reports.
 Toolchain: Blood **0.0.29** (upgraded from 0.0.28 on 2026-12-31).

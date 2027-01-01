@@ -193,7 +193,7 @@ the middle of a character (`utf8_boundary` trap on a `café`-style identifier), 
 ## Status
 
 > [!WARNING]
-> **Pre-alpha (v0.15.3) on the Blood 0.0.29 toolchain.** Blood itself promises no backward compatibility before 1.0 and its crypto/TLS packages are unaudited, so treat clot as a hardened technical preview rather than a production guarantee.
+> **Pre-alpha (v0.15.4) on the Blood 0.0.29 toolchain.** Blood itself promises no backward compatibility before 1.0 and its crypto/TLS packages are unaudited, so treat clot as a hardened technical preview rather than a production guarantee.
 
 - **Runtime targets**: SQLite (`sql.sqlite`) is the supported path. The `pg` dialect, `clot introspect --pg` and PostgreSQL migrations are experimental and dev-only until the toolchain's crypto/TLS stack is audited.
 - **Tested in CI**: Ubuntu (`ubuntu-latest`) with 7 blocking jobs — `check`, `test`, `pbt`, `refusals`, `pg` (PostgreSQL 18 service), `bench --quick`, `docs`. Development is verified on macOS arm64. Windows is not tested.

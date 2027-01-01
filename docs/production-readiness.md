@@ -280,7 +280,7 @@ Documentation drift still present (outside this WP's editing scope):
    PG integration against `postgres:18-alpine` (with `sslmode=disable`), but the engine and the
    `sql.pg` crypto/TLS stack remain unaudited; keep PG off the production path.
 3. **Docs drift on the headline version**: README and the status/claims pages were refreshed for
-   v0.15.3 on Blood 0.0.29 (`sh tools/check_docs.sh` passes), while historical WP reports still
+   v0.15.4 on Blood 0.0.29 (`sh tools/check_docs.sh` passes), while historical WP reports still
    describe their original states; read `docs/STATUS.md` for the current picture.
 4. **CI polish remaining**: the release bench report is not regenerated in CI (only `--quick`).
 5. **Writer contention**: WAL-file contention, reopen and concurrent CAS now have

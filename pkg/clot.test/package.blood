@@ -1,7 +1,7 @@
 /// clot test harness: schema installation, query budget, fixtures.
 Package {
     name: "clot.test"
-    version: "0.15.3"
+    version: "0.15.4"
     ffi: Ffi {}
     caps: [.Random, .Clock, .Env, .Fs]
     test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
