@@ -1,7 +1,7 @@
 # clot status — v0.15.4 (pre-alpha, 2027-01-01)
 
 Base: `docs/roadmap.md` §0, `docs/contracts.md`, `bench/README.md`, `fuzz/README.md` and the WP reports.
-Toolchain: Blood **0.0.29** (upgraded from 0.0.28 on 2026-12-31).
+Toolchain: Blood **0.0.30** (upgraded from 0.0.29 on 2027-01-01).
 Verified on 2026-12-27 on Blood 0.0.25 (waves 20–23): `blood check` ok; `blood lint` 0 findings; `blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory examples/bloodbank-shared examples/bloodbank-bloody`
 → 328 tests passed in the workspace (aorte dogfood, hyper demo and the coag gate `pkg/clot.fuzz` included); `sh tools/check_docs.sh` → ok (exit 0); `sh tools/check_refusals.sh` → 12/12 + control;
 differential fuzz 500 cases seed 1 → 0 failure; ORM differential fuzz 3×300 steps → 0 divergence; hyper demo (root workspace, hyper-blood v0.5.0) 5/5 tests. `PG_URL` integration against `postgres:18-alpine` → 3/3 passed.
@@ -18,6 +18,11 @@ close to or better than 0.0.21 (no regression).
 `blood lint` 0 findings; `blood test` 313 picked / 312 passed (bench timeout on the loaded host);
 `sh tools/check_docs.sh` ok; `sh tools/check_refusals.sh` 12/12.
 
+2027-01-01 Blood 0.0.30 upgrade: `blood pkg update` + `blood rewrite --to 0.0.30 --from 0.0.29 --apply`
+refreshed `package.lock` and the toolchain pins; `blood load .` ok; `blood check` ok; `blood lint` 0 findings;
+`blood test` 323 picked / 322 passed (bench timed out at 30 s on the loaded host); `sh tools/check_docs.sh` ok;
+`sh tools/check_refusals.sh` 12/12; `blood pkg lock --frozen` ok (34 verified dependencies).
+
 2026-12-31 Blood 0.0.28 upgrade: `blood check` ok, `blood lint` 0 findings, `sh tools/check_docs.sh` ok,
 `sh tools/check_refusals.sh` 12/12, `blood test` 313 picked / 312 passed (the release bench hit its 600 s timeout
 on the loaded host), `blood pkg lock --frozen` ok.
@@ -25,11 +30,11 @@ on the loaded host), `blood pkg lock --frozen` ok.
 Re-enabled on 0.0.29: `pkg/clot.aorte` (aorte **v0.1.2**, `67ac477b`, 4 tests),
 `pkg/clot.cicatrix` (cicatrix **v0.2.0**, `cf6e9ce1`) and `pkg/clot.fuzz`
 (coag **v0.3.3**, `dd6fe326`, 5 tests). `examples/bloodbank-web` and
-`examples/bloodbank-hyper` remain parked until upstream is 0.0.29-compatible.
+`examples/bloodbank-hyper` remain parked until upstream is 0.0.30-compatible.
 
-Parked from the workspace until upstream is 0.0.29-compatible:
+Parked from the workspace until upstream is 0.0.30-compatible:
 - `examples/bloodbank-web` — upstream `bloodx` still fails the stricter access check (`bloodx.view:150`).
-- `examples/bloodbank-hyper` — upstream hyper-blood v0.9.0 cannot be wired under Blood 0.0.29:
+- `examples/bloodbank-hyper` — upstream hyper-blood v0.9.0 cannot be wired under Blood 0.0.30:
   `hyper.App` requires a `shareable service` for the API, whose live layer cannot need the
   non-shareable `sql.Db`/`sql.sqlite.Sqlite`, while `provide { sql.sqlite.Open }` is rejected
   inside non-entry functions (`service_wiring`, `layer_service_mismatch`). This is an upstream

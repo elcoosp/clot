@@ -6,7 +6,7 @@
 
 ## 1. Prerequisites and commands
 
-Blood toolchain **0.0.29**, pinned in `workspace.blood` (gate G10). Do not change the version without
+Blood toolchain **0.0.30**, pinned in `workspace.blood` (gate G10). Do not change the version without
 a "contract" PR.
 
 ```sh
@@ -18,8 +18,8 @@ blood test pkg/clot pkg/clot.cli pkg/clot.test examples/blog examples/inventory 
 ```
 
 Installing Blood if needed (pinned ref and version must match `workspace.blood`):
-`curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.29/tools/install/install.sh && sh install.sh --version 0.0.29`
-then check with `blood --version` (expects `blood 0.0.29`).
+`curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.30/tools/install/install.sh && sh install.sh --version 0.0.30`
+then check with `blood --version` (expects `blood 0.0.30`).
 
 Helper scripts (all run by CI or usable locally):
 
@@ -44,7 +44,7 @@ CI: `.github/workflows/ci.yml` — all jobs are blocking:
 
 Every job starts with `actions/checkout` pinned to a full commit SHA (`v7` tag in a trailing comment),
 with `persist-credentials: false` so the workflow token is not left in `.git/config`. The Blood install
-step downloads the installer from the pinned `v0.0.29` tag, installs with `--version 0.0.29`, and is
+step downloads the installer from the pinned `v0.0.30` tag, installs with `--version 0.0.30`, and is
 followed by a `Verify Blood version` step that parses `toolchain` from `workspace.blood` and asserts
 `blood --version` reports it. The jobs that
 run Blood then call `blood pkg fetch` right after installing the toolchain: on a fresh runner the package
@@ -69,13 +69,13 @@ artifacts via `actions/upload-artifact` (pinned SHA). No `run:` step interpolate
 Supply chain: `.github/dependabot.yml` opens a weekly grouped PR for the `github-actions` ecosystem so
 the pinned SHAs are refreshed (the trailing `# vN` comment tells Dependabot which tag the SHA
 corresponds to). The Blood installer is the one mutable reference: it is fetched from the moving
-`v0.0.29` tag URL (not a SHA) because the toolchain pin is a contract (G10) and the tag is the
+`v0.0.30` tag URL (not a SHA) because the toolchain pin is a contract (G10) and the tag is the
 documented install entry point; `Verify Blood version` catches a mismatched install. The `pg` job uses
 a throwaway local `postgres:18-alpine` service with a fixed dev password; no repository or
 environment secret is read by any workflow, so workflow logs contain no secret material.
 
 `examples/bloodbank-hyper` is parked out of the root workspace: hyper-blood v0.9.0 cannot satisfy
-Blood 0.0.29's shareable-service wiring for its SQLite-backed API yet (see `docs/STATUS.md`).
+Blood 0.0.30's shareable-service wiring for its SQLite-backed API yet (see `docs/STATUS.md`).
 
 ## 2. Development loop
 
@@ -107,7 +107,7 @@ blood test pkg/clot -k "<pattern>"        # targeted iteration on a test name
 | G7 | `pkg/verify.property` properties green | `blood test pkg/clot -k P-` (job `pbt`, blocking) |
 | G8 | README examples compiled as tests | `examples/blog`, `examples/inventory`, `bench` |
 | G9 | Bench: diff 3 tables ≤ 10 ms; 100 tables ≤ 40 ms | CI job `bench` (`./bench/run.sh --quick`) + guards in `bench_tests` |
-| G10 | Toolchain `0.0.29` pinned | `workspace.blood` |
+| G10 | Toolchain `0.0.30` pinned | `workspace.blood` |
 
 A WP is Done only if G1, G2, G4, G5 and the added tests are green; explicitly report any
 unverified gate. CI runs the real PostgreSQL test (`pg integration`) in the `pg` job

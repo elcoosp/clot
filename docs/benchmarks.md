@@ -2,7 +2,7 @@
 
 Execution report for the `bench` benchmark (WP-9.1). The numbers below come from
 `bench/results.json` after a real run; they are not estimates. The workspace is now pinned to
-Blood **0.0.29**; the main tables below were measured on Blood 0.0.23 and are kept for reference;
+Blood **0.0.30**; the main tables below were measured on Blood 0.0.23 and are kept for reference;
 the 0.0.29 verification run is at the end of this file. To re-measure:
 
 ```sh
