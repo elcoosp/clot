@@ -115,7 +115,6 @@ test "adv: flags in wrong commands, unknown commands and missing values are exit
         bad.push(["generate", "x", "--pg", "postgres://x"])
         bad.push(["generate", "x", "--dry-run"])
         bad.push(["generate", "x", "y"])
-        bad.push(["migrate", "--json"])
         bad.push(["migrate", "--pg", "postgres://x"])
         bad.push(["migrate", "--gen", "g"])
         bad.push(["migrate", "--out", "o"])
@@ -210,6 +209,7 @@ test "adv: repeated flags keep the last value and repeated booleans stay boolean
         dir: "/y",
         dry_run: true,
         allow_destructive: false,
+        json: false,
     }
     let d: Vec<str> = ["check", "--db", "/a", "--db", "/b", "--dir", "/x", "--dir", "/y", "--json", "--json"]
     assert parse_args(d) == Command.Check { db: "/b", dir: "/y", json: true }

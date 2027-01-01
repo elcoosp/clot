@@ -1,7 +1,7 @@
 /// `clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]`.
 namespace clot.cli
 
-priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bool)
+priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bool, json: bool)
     -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, sql.Db, sql.sqlite.Sqlite } {
     let files: Vec<clot.MigrationFile> = match load_files(dir) {
         Option.Some(f) => f,
@@ -42,9 +42,17 @@ priv fn cmd_migrate(db_path: str, dir: str, dry_run: bool, allow_destructive: bo
     }
     match applied {
         Option.Some(n) => {
-            let out: str = "applied migrations: "
-            out.push_u64(n)
-            out.push("\n")
+            let out: str = if json {
+                let s: str = "{\"applied\":"
+                s.push_u64(n)
+                s.push("}\n")
+                s
+            } else {
+                let s: str = "applied migrations: "
+                s.push_u64(n)
+                s.push("\n")
+                s
+            }
             if write_out(out) { 0u8 } else { 1u8 }
         },
         Option.None => 1u8,

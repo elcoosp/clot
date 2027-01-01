@@ -16,7 +16,7 @@ Exit codes: **0** ok, **1** blocked / drift / problem, **2** usage (invalid comm
 |---|---|
 | `plan [--json] [--dir DIR] [--rename SPEC]...` | model × replay diff of `NNNN_NAME.sql`; exit 1 only when there are problems |
 | `generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...` | writes `NNNN_NAME.sql` and regenerates the Blood module; nothing on problems, a disallowed destructive step, or no step |
-| `migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]` | applies through `sql.migrate`; `--dry-run` prints migrations as JSON |
+| `migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive] [--json]` | applies through `sql.migrate`; `--dry-run` prints migrations as JSON, `--json` prints `{"applied":N}` |
 | `check [--db PATH] [--dir DIR] [--json]` | compares model, migration replay and live database; exit 1 on drift, pending migration or migration to generate |
 | `verify [--dir DIR] [--json]` | `clot.migrate.verify_files`; exit 1 on violation |
 | `snapshot [--dir DIR]` | writes `schema.lock.json` (global hash + per-table hash, sorted by name) |

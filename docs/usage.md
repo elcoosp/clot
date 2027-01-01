@@ -153,14 +153,15 @@ Output (exit **0**):
 applied migrations: 1
 ```
 
-- `migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]` applies migrations via
+- `migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive] [--json]` applies migrations via
   `sql.migrate` (ledger `schema_migrations`, forward-only). Defaults: `--db app.db`, `--dir migrations`.
 - Running the command again is idempotent: `applied migrations: 0` (exit 0).
 - `--dry-run` applies nothing and prints the migrations as JSON:
   `[{"version":1,"name":"init","up":"-- clot: generated\n…"}]`.
 - If a file carries the destructive marker and `--allow-destructive` is absent: exit **1**,
   stderr `clot migrate: destructive migration present; rerun with --allow-destructive`.
-- SQL failure (unreadable database, constraint): exit **1**, stderr `clot migrate: SQL failure on <path>`.
+- SQL failure (unreadable database, constraint): exit **1**, stderr `clot migrate: SQL failure on <path>: <error class>`.
+- `--json` prints `{"applied":N}` on success (the dry-run output is unchanged).
 
 ## 6. Check in CI: `check`
 

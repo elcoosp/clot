@@ -172,10 +172,10 @@ test "run: migrate then check on a sql.sqlite database" {
         std.sys.Fs.make_dir_all("/migrations")?
         std.sys.Fs.write("/migrations/0001_init.sql",
             std.bytes.of_str("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);\n"))?
-        let m: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations"]
+        let m: Vec<str> = ["migrate", "--db", "/app.db", "--dir", "/migrations", "--json"]
         assert run_args([users_table()], m) == 0u8
         let mout: str = std.sys.Stdio.Capture.stdout_text()?
-        assert mout.contains("applied migrations: 1")
+        assert mout == "{\"applied\":1}\n"
 
         let c: Vec<str> = ["check", "--db", "/app.db", "--dir", "/migrations", "--json"]
         assert run_args([users_table()], c) == 0u8

@@ -35,13 +35,15 @@ test "parse_args: migrate, check, verify, snapshot, doctor" {
         dir: "migrations",
         dry_run: false,
         allow_destructive: false,
+        json: false,
     }
-    let b: Vec<str> = ["migrate", "--db", "x.db", "--dir", "m", "--dry-run", "--allow-destructive"]
+    let b: Vec<str> = ["migrate", "--db", "x.db", "--dir", "m", "--dry-run", "--allow-destructive", "--json"]
     assert parse_args(b) == Command.Migrate {
         db: "x.db",
         dir: "m",
         dry_run: true,
         allow_destructive: true,
+        json: true,
     }
     let c: Vec<str> = ["check", "--db", "x.db", "--json"]
     assert parse_args(c) == Command.Check { db: "x.db", dir: "migrations", json: true }

@@ -15,7 +15,7 @@ pub enum Command {
     Help,
     Plan { json: bool, dir: str, renames: Vec<RenameSpec> },
     Generate { name: str, allow_destructive: bool, dir: str, gen_path: str, renames: Vec<RenameSpec> },
-    Migrate { db: str, dir: str, dry_run: bool, allow_destructive: bool },
+    Migrate { db: str, dir: str, dry_run: bool, allow_destructive: bool, json: bool },
     Check { db: str, dir: str, json: bool },
     Verify { dir: str, json: bool },
     Snapshot { dir: str },
@@ -110,12 +110,13 @@ pub fn parse_args(argv: Vec<str>) -> Command from {} {
         }
     }
     if cmd == "migrate" {
-        if json || has_pg || has_gen || has_out || has_name || has_renames { return invalid("usage: migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]") }
+        if has_pg || has_gen || has_out || has_name || has_renames { return invalid("usage: migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive] [--json]") }
         return Command.Migrate {
             db: if has_db { db } else { "app.db" },
             dir: if has_dir { dir } else { "migrations" },
             dry_run: dry,
             allow_destructive: allow,
+            json: json,
         }
     }
     if cmd == "check" {

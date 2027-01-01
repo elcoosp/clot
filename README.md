@@ -131,7 +131,7 @@ Write payloads are `User.ClotNew` / `User.ClotPatch`. `@derive(clot.Relations)` 
 |---|---|
 | `plan [--json] [--dir DIR] [--rename SPEC]...` | diff the model against the migration replay |
 | `generate NAME [--allow-destructive] ...` | write `NNNN_NAME.sql` and regenerate `migrations.gen.blood` |
-| `migrate [--db PATH] [--dry-run] [--allow-destructive]` | apply migrations through `sql.migrate` |
+| `migrate [--db PATH] [--dry-run] [--allow-destructive] [--json]` | apply migrations through `sql.migrate` |
 | `check [--db PATH] [--json]` | compare model, replay and live database |
 | `verify [--dir DIR] [--json]` | validate migration files (order, names, marker) |
 | `snapshot [--dir DIR]` | write `schema.lock.json` (global and per-table hashes) |

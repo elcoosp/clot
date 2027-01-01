@@ -21,8 +21,8 @@ pub fn run(tables: [clot.Table], argv: Vec<str>) -> u8
         Command.Plan { json, dir, renames } => cmd_plan(tables.clone(), json, dir, to_renames(renames.view_of())),
         Command.Generate { name, allow_destructive, dir, gen_path, renames } =>
             cmd_generate(tables.clone(), name, allow_destructive, dir, gen_path, to_renames(renames.view_of())),
-        Command.Migrate { db, dir, dry_run, allow_destructive } =>
-            cmd_migrate(db, dir, dry_run, allow_destructive),
+        Command.Migrate { db, dir, dry_run, allow_destructive, json } =>
+            cmd_migrate(db, dir, dry_run, allow_destructive, json),
         Command.Check { db, dir, json } => cmd_check(tables.clone(), db, dir, json),
         Command.Verify { dir, json } => cmd_verify(dir, json),
         Command.Snapshot { dir } => cmd_snapshot(tables.clone(), dir),
@@ -32,7 +32,7 @@ pub fn run(tables: [clot.Table], argv: Vec<str>) -> u8
 }
 
 pub fn help_text() -> str from {} {
-    "clot — Blood ORM (migrations)\n\nUsage:\n  clot plan [--json] [--dir DIR] [--rename SPEC]...\n  clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...\n  clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive]\n  clot check [--db PATH] [--dir DIR] [--json]\n  clot verify [--dir DIR] [--json]\n  clot snapshot [--dir DIR]\n  clot introspect --db PATH [--out FILE]\n  clot introspect --pg URL [--out FILE]   (experimental, dev-only PostgreSQL)\n  clot doctor\n  clot --help\n\nOptions:\n  --db PATH        SQLite database (default: app.db)\n  --dir DIR        migrations directory (default: migrations)\n  --gen PATH       generated module (default: migrations.gen.blood)\n  --out PATH       introspect output file (default: stdout)\n  --pg URL         PostgreSQL URL for introspect (experimental, dev-only)\n  --json           deterministic JSON output\n  --dry-run        applies nothing (prints migrations as JSON)\n  --allow-destructive  allows marked destructive migrations\n  --rename T.F:T   renames column F of T to T (repeatable, plan/generate; destructive)\n\nExit codes: 0 ok, 1 blocked/drift/problem, 2 usage.\n"
+    "clot — Blood ORM (migrations)\n\nUsage:\n  clot plan [--json] [--dir DIR] [--rename SPEC]...\n  clot generate NAME [--allow-destructive] [--dir DIR] [--gen PATH] [--rename SPEC]...\n  clot migrate [--db PATH] [--dir DIR] [--dry-run] [--allow-destructive] [--json]\n  clot check [--db PATH] [--dir DIR] [--json]\n  clot verify [--dir DIR] [--json]\n  clot snapshot [--dir DIR]\n  clot introspect --db PATH [--out FILE]\n  clot introspect --pg URL [--out FILE]   (experimental, dev-only PostgreSQL)\n  clot doctor\n  clot --help\n\nOptions:\n  --db PATH        SQLite database (default: app.db)\n  --dir DIR        migrations directory (default: migrations)\n  --gen PATH       generated module (default: migrations.gen.blood)\n  --out PATH       introspect output file (default: stdout)\n  --pg URL         PostgreSQL URL for introspect (experimental, dev-only)\n  --json           deterministic JSON output\n  --dry-run        applies nothing (prints migrations as JSON)\n  --allow-destructive  allows marked destructive migrations\n  --rename T.F:T   renames column F of T to T (repeatable, plan/generate; destructive)\n\nExit codes: 0 ok, 1 blocked/drift/problem, 2 usage.\n"
 }
 
 priv fn to_renames(specs: [RenameSpec]) -> Vec<clot.migrate.Rename> from {} {
