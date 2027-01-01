@@ -258,6 +258,8 @@ pub fn retry_write_backoff<T>(
 - Runs the one-attempt write closure `body` up to `attempts` total attempts, sleeping
   `min(max_ms, base_ms * 2^(k-1))` ms via `std.sys.Clock.sleep` before retry `k` (1-based) on
   `sql.Error.Busy` / `sql.Error.Timeout`; non-retryable errors propagate immediately.
+- The sleep duration is clamped to `9_223_372_036_854` ms (the largest millisecond value whose
+  nanosecond form fits `i64`), so huge `base_ms`/`max_ms` cannot trap or wrap in `std.time.millis`.
 - `attempts == 0` fails `sql.Error.Usage` without calling `body`. Every attempt must run a fresh
   idempotent transaction (`sql.tx_write` / `sql.tx_retry_write(1u64, …)`), wrapped in
   `try { ... }` to return `Result<T, sql.Error>`.

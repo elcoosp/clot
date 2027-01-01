@@ -770,6 +770,8 @@ test "adversarial: retry_write_backoff bounds and edge counts" {
 }
 
 test "adversarial: retry_write_backoff huge delay does not overflow" {
+    assert clot.internal.retry_sleep_ms(18446744073709551615u64) == 9223372036854i64
+    assert clot.internal.retry_sleep_ms(250u64) == 250i64
     provide { std.sys.Clock.Fixed } {
         let tries = 0u64
         let v = clot.retry_write_backoff(2u64, 18446744073709551615u64, 18446744073709551615u64, || {

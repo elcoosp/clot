@@ -1,11 +1,20 @@
 /// Bounded exponential backoff for write transaction retries.
 namespace clot
 
+/// Clamp a retry delay in milliseconds before converting it to the signed clock unit.
+pub fn clot.internal.retry_sleep_ms(delay: u64) -> i64 from {} {
+    if delay > 9223372036854u64 { 9223372036854i64 } else { delay.to_i64() }
+}
+
 /// Run the one-attempt write closure `body` up to `attempts` times, sleeping between retryable
 /// `sql.Error.Busy` / `sql.Error.Timeout` failures with a bounded exponential backoff: the delay
 /// before retry `k` (1-based) is `min(max_ms, base_ms * 2^(k-1))`, applied via
 /// `std.sys.Clock.sleep` (instant under `std.sys.Clock.Fixed`, observable under
 /// `std.sys.Clock.Test`).
+///
+/// The sleep delay is clamped to the largest millisecond value that converts to nanoseconds
+/// without overflowing (`i64::MAX / 1_000_000`), so a huge `max_ms` can never trap or wrap in
+/// `std.time.millis`.
 ///
 /// `body` performs one complete attempt and returns its outcome, typically a write transaction in
 /// `sql.tx_write` (mode `Immediate`) converted to a value with `try { ... }`:
@@ -36,7 +45,7 @@ pub fn retry_write_backoff<T>(
             Result.Err(err) => {
                 remaining -= 1u64
                 if remaining == 0u64 || !sql.is_retryable(err) { fail err }
-                if delay > 0u64 { std.sys.Clock.sleep(std.time.millis(delay.to_i64())) }
+                if delay > 0u64 { std.sys.Clock.sleep(std.time.millis(clot.internal.retry_sleep_ms(delay))) }
                 if delay < max_ms {
                     if delay > max_ms - delay { delay = max_ms } else { delay = delay * 2u64 }
                 }
