@@ -2,11 +2,14 @@
 /// Pinned toolchain: the spec is verified against Blood 0.0.28.
 Workspace {
     toolchain: "0.0.29"
-    members: ["pkg/clot", "pkg/clot.cli", "pkg/clot.test", "examples/blog", "examples/ci", "examples/inventory", "examples/bloodbank-shared", "examples/bloodbank-bloody", "bench"]
+    members: ["pkg/clot", "pkg/clot.cli", "pkg/clot.test", "pkg/clot.cicatrix", "pkg/clot.fuzz", "examples/blog", "examples/ci", "examples/inventory", "examples/bloodbank-shared", "examples/bloodbank-bloody", "bench"]
     grants: [
         Grant { via: ["sql.sqlite", "bsqlite"], source: .Blood, caps: [.Clock, .Fs, .Process, .Random, .Stdio, .Tty] }
         Grant { via: ["sql.pg", "pg"], source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
         Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+        Grant { via: ["cicatrix.engine", "cicatrix.disk"], source: .Git { url: "https://github.com/elcoosp/cicatrix.git", path: "disk" }, caps: [.Fs] }
+        Grant { via: ["coag.campaign", "coag.cov"], source: .Git { url: "https://github.com/elcoosp/coag.git", path: "cov" }, caps: [.Fs] }
+        Grant { via: ["coag.campaign", "coag.fit"], source: .Git { url: "https://github.com/elcoosp/coag.git", path: "fit" }, caps: [.Fs] }
     ]
 }

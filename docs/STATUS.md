@@ -22,8 +22,10 @@ close to or better than 0.0.21 (no regression).
 `sh tools/check_refusals.sh` 12/12, `blood test` 313 picked / 312 passed (the release bench hit its 600 s timeout
 on the loaded host), `blood pkg lock --frozen` ok.
 
-Parked from the workspace until upstream is 0.0.28-compatible: `pkg/clot.cicatrix`, `pkg/clot.aorte` and
-`pkg/clot.fuzz` (upstream cicatrix/coag package edges do not propagate the `.Random`/`.Fs` caps required by 0.0.28).
+Re-enabled on 0.0.29 after upstream fixes: `pkg/clot.cicatrix` (cicatrix **v0.2.0**, `cf6e9ce1`)
+and `pkg/clot.fuzz` (coag **v0.3.3**, `dd6fe326`); 5 tests pass.
+
+Parked from the workspace until upstream is 0.0.29-compatible: `pkg/clot.aorte` (aorte v0.1.2).
 
 Parked from the workspace until upstream is 0.0.26-compatible:
 - `examples/bloodbank-web` — upstream `bloodx` fails the stricter 0.0.26 access check (`bloodx.view:150`).

@@ -21,6 +21,127 @@ Lock {
       caps: [.Clock, .Fs, .Random, .Stdio]
     }
     LockedDep {
+      name: "cicatrix"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.2.0"
+      commit: "cf6e9ce1400ff85031c73c90db2be4254be06cde"
+      hash: "blake3:51869f8da9461c8e4ae6a20e24edc2d6cc4b37d037e6b388817a3b64d4d7bc82"
+      path: "facade"
+      deps: ["cicatrix.core"]
+    }
+    LockedDep {
+      name: "cicatrix.core"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.2.0"
+      commit: "cf6e9ce1400ff85031c73c90db2be4254be06cde"
+      hash: "blake3:c770b07f0817bfc953a73ce53e1d45861b88e3a3e850cddad6a5d14beb55cf6f"
+      path: "core"
+      deps: ["thrombin"]
+    }
+    LockedDep {
+      name: "cicatrix.disk"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.2.0"
+      commit: "cf6e9ce1400ff85031c73c90db2be4254be06cde"
+      hash: "blake3:7a6496ddfecd7fae05e01f5850b60bbc2ba62e3142a3dcd0b2b33f42bfc3701e"
+      path: "disk"
+      deps: ["cicatrix", "cicatrix.core", "cicatrix.memo"]
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "cicatrix.engine"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.2.0"
+      commit: "cf6e9ce1400ff85031c73c90db2be4254be06cde"
+      hash: "blake3:d0c063d6edf22f4060f47944239f99eeec3296cf8b199cc962fadb1ebfd04e68"
+      path: "engine"
+      deps: ["cicatrix.core", "cicatrix.disk", "cicatrix.graph", "cicatrix.memo", "cicatrix.obs"]
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "cicatrix.graph"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.2.0"
+      commit: "cf6e9ce1400ff85031c73c90db2be4254be06cde"
+      hash: "blake3:1c170a22c84ea624ddb3d994faffca97ce05e3ea16e1a97c6635df68a06ae966"
+      path: "graph"
+      deps: ["cicatrix.core", "cicatrix.memo"]
+    }
+    LockedDep {
+      name: "cicatrix.memo"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.2.0"
+      commit: "cf6e9ce1400ff85031c73c90db2be4254be06cde"
+      hash: "blake3:2df8df990ea6d1098eda891cf1df76c72a7711e20ab64a0912ef0205c5dab195"
+      path: "memo"
+      deps: ["cicatrix.core"]
+    }
+    LockedDep {
+      name: "cicatrix.obs"
+      url: "https://github.com/elcoosp/cicatrix.git"
+      version: "0.2.0"
+      commit: "cf6e9ce1400ff85031c73c90db2be4254be06cde"
+      hash: "blake3:0dc9807aba49e4516f2143b4dfd3f2cc7ddbbe183e39cf4228545abcac30c40f"
+      path: "obs"
+      deps: ["cicatrix.core", "cicatrix.memo"]
+    }
+    LockedDep {
+      name: "coag.campaign"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.3.3"
+      commit: "dd6fe3260de7ac8b005d37df896ef1190c4b0534"
+      hash: "blake3:d527cc4b684a70db6f199de7f0cf46741a0e05693b720e28adaf10701df75cc0"
+      path: "campaign"
+      deps: ["coag.corpus", "coag.cov", "coag.fit", "coag.report", "coag.tape", "verify"]
+      caps: [.Clock, .Env, .Fs, .Scheduler]
+    }
+    LockedDep {
+      name: "coag.corpus"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.3.3"
+      commit: "dd6fe3260de7ac8b005d37df896ef1190c4b0534"
+      hash: "blake3:0dbf3eda3f9b488e9adf9034a474f985c4a28b51ccab7162641fd1563506e332"
+      path: "corpus"
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "coag.cov"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.3.3"
+      commit: "dd6fe3260de7ac8b005d37df896ef1190c4b0534"
+      hash: "blake3:59560b0c8493eba2c1e2379994b11005a151f5a6e287557a2e9062ddf604ea84"
+      path: "cov"
+      deps: ["coag.corpus", "verify"]
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "coag.fit"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.3.3"
+      commit: "dd6fe3260de7ac8b005d37df896ef1190c4b0534"
+      hash: "blake3:1d6d3625f3507cf800d356ab88323f7531fba33dff2cdbdbe637c98a51890694"
+      path: "fit"
+      deps: ["coag.corpus", "coag.cov"]
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "coag.report"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.3.3"
+      commit: "dd6fe3260de7ac8b005d37df896ef1190c4b0534"
+      hash: "blake3:dd49778cb884cbd8602443bf74ec1e3212a2ce7d87c9aadbacacc681375decc3"
+      path: "report"
+      caps: [.Fs]
+    }
+    LockedDep {
+      name: "coag.tape"
+      url: "https://github.com/elcoosp/coag.git"
+      version: "0.3.3"
+      commit: "dd6fe3260de7ac8b005d37df896ef1190c4b0534"
+      hash: "blake3:cd95c1aa94bc79ae1c7ff2019df7a560c438d30f4cbcdb0f5f95b0a21f5f6ba0"
+      path: "tape"
+    }
+    LockedDep {
       name: "crypto"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -129,6 +250,15 @@ Lock {
       caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
     }
     LockedDep {
+      name: "thrombin"
+      url: "https://github.com/elcoosp/thrombin"
+      version: "0.2.0"
+      ref: "refs/tags/v0.2.0"
+      commit: "2f13c7e89d2b90450eec946b2ef8da31e558081e"
+      hash: "blake3:a527a7600579c5c99170ac28809fad4bd810fceb7e99335acdd8b0e2cb8c23e0"
+      path: "thrombin"
+    }
+    LockedDep {
       name: "tls"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -168,7 +298,6 @@ Lock {
       commit: "e81cbcb1b714fe58b5f7105029795fb684385674"
       hash: "blake3:1d51e4a7b07146efa5da59b147a654fb5365c3b8f05d533f193259522ed531b1"
       path: "pkg/verify"
-      test_only: true
     }
   ]
 }

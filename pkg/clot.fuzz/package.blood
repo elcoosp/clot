@@ -6,10 +6,10 @@ Package {
     test_caps: [.Random, .Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [
         Dep { name: "clot", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }
-        Dep { name: "verify", source: .Blood, caps: [.Random, ] }
-        Dep { name: "coag.campaign", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "campaign" }, caps: [.Random, .Clock, .Env, .Fs, .Scheduler] }
-        Dep { name: "coag.corpus", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "corpus" }, caps: [.Random, .Fs] }
-        Dep { name: "coag.report", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "de60d4c096b4d5224091556265917881773c158a", path: "report" }, caps: [.Random, .Fs] }
+        Dep { name: "verify", source: .Blood }
+        Dep { name: "coag.campaign", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "dd6fe3260de7ac8b005d37df896ef1190c4b0534", path: "campaign" }, caps: [.Clock, .Env, .Fs, .Scheduler] }
+        Dep { name: "coag.corpus", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "dd6fe3260de7ac8b005d37df896ef1190c4b0534", path: "corpus" }, caps: [.Fs] }
+        Dep { name: "coag.report", source: .Git { url: "https://github.com/elcoosp/coag.git", rev: "dd6fe3260de7ac8b005d37df896ef1190c4b0534", path: "report" }, caps: [.Fs] }
     ]
     test_deps: [
         Dep { name: "clot.test", caps: [.Random, .Clock, .Env, .Fs], allow_ffi: true }
