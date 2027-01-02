@@ -74,6 +74,7 @@ priv fn parse_file_name(file: str) -> ParsedName fails { clot.Error } {
     let name = file[5u64..(n - 4u64)].clone()
     if !migration_name_valid(name) { fail clot.Error.Usage }
     let version: i64 = d0 * 1000i64 + d1 * 100i64 + d2 * 10i64 + d3
+    if version == 0i64 { fail clot.Error.Usage }
     ParsedName { version: version, name: name }
 }
 

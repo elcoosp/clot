@@ -455,7 +455,7 @@ test "adv: migration files with BOM, CRLF, mid-file marker, empty or binary cont
 test "adv: migration file names: wrong shapes, duplicates, ignored entries" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, sql.sqlite.Memory } {
         let bad_names: Vec<str> = [
-            "1_init.sql", "000_init.sql", "00001_init.sql", "abcd_init.sql",
+            "1_init.sql", "000_init.sql", "0000_init.sql", "00001_init.sql", "abcd_init.sql",
             "0001_Init.sql", "0001_add-posts.sql", "0001_add posts.sql", "0001_.sql",
             "0001_café.sql", "0001_init.sql.sql",
         ]
